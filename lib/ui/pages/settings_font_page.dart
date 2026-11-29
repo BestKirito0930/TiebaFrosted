@@ -304,7 +304,7 @@ class _FontPreview extends StatelessWidget {
         .tuneText(AppTextStyle.body, FontCategory.body)
         .copyWith(color: scheme.onSurface);
     final replyStyle = context
-        .tuneText(AppTextStyle.body, FontCategory.reply)
+        .tuneText(AppTextStyle.subheadline, FontCategory.reply)
         .copyWith(color: scheme.onSurface);
     final metaStyle = AppTextStyle.caption1
         .of(context)

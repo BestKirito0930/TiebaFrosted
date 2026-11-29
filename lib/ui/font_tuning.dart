@@ -13,8 +13,12 @@ extension FrostedFontTuning on BuildContext {
         (settings) => settings.tuningOf(category),
       );
 
-  TextStyle tuneText(AppTextStyle base, FontCategory category) {
-    final style = base.of(this);
+  TextStyle tuneText(
+    AppTextStyle base,
+    FontCategory category, {
+    bool emphasized = false,
+  }) {
+    final style = base.of(this, emphasized: emphasized);
     final tuning = fontTuningOf(category);
     if (tuning.isNeutral) return style;
     return style.copyWith(

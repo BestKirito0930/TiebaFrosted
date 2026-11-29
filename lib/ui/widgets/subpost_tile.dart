@@ -91,6 +91,7 @@ class SubPostTile extends StatelessWidget {
                               .tuneText(
                                 AppTextStyle.subheadline,
                                 FontCategory.author,
+                                emphasized: true,
                               )
                               .copyWith(color: scheme.onSurface),
                         ),
@@ -180,7 +181,7 @@ class SubPostTile extends StatelessWidget {
           children: [
             GestureDetector(
               onTap: onAuthorTap,
-              child: Avatar(url: subPost.author.portrait, size: 34),
+              child: Avatar(url: subPost.author.portrait, size: 32),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -200,6 +201,7 @@ class SubPostTile extends StatelessWidget {
                                 .tuneText(
                                   AppTextStyle.subheadline,
                                   FontCategory.author,
+                                  emphasized: true,
                                 )
                                 .copyWith(color: scheme.onSurface),
                           ),
@@ -215,14 +217,17 @@ class SubPostTile extends StatelessWidget {
                   TiebaRichContent(
                     nodes: subPost.content,
                     style: context
-                        .tuneText(AppTextStyle.body, FontCategory.subpost)
+                        .tuneText(
+                          AppTextStyle.subheadline,
+                          FontCategory.subpost,
+                        )
                         .copyWith(color: scheme.onSurface),
                     onLinkTap: onLinkTap,
                     onAtTap: onAtTap,
                     onImageTap: onImageTap,
                   ),
                   if (meta.isNotEmpty || onAgreeTap != null) ...[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 6),
                     Row(
                       children: [
                         if (meta.isNotEmpty)
@@ -231,7 +236,7 @@ class SubPostTile extends StatelessWidget {
                               meta,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: AppTextStyle.footnote
+                              style: AppTextStyle.caption1
                                   .of(context)
                                   .copyWith(color: scheme.onSurfaceVariant),
                             ),
@@ -257,7 +262,7 @@ class SubPostTile extends StatelessWidget {
                                   children: [
                                     Text(
                                       '赞',
-                                      style: AppTextStyle.footnote
+                                      style: AppTextStyle.caption1
                                           .of(context)
                                           .copyWith(
                                             color: subPost.agree.isAgreed
@@ -271,7 +276,7 @@ class SubPostTile extends StatelessWidget {
                                         text: formatCount(
                                           subPost.agree.displayCount,
                                         ),
-                                        style: AppTextStyle.footnote
+                                        style: AppTextStyle.caption1
                                             .of(context)
                                             .copyWith(
                                               color: subPost.agree.isAgreed
@@ -280,8 +285,8 @@ class SubPostTile extends StatelessWidget {
                                             ),
                                       ),
                                     ],
-                                    const SizedBox(width: 5),
-                                    _buildAgreeGlyph(context, scheme, size: 16),
+                                    const SizedBox(width: 4),
+                                    _buildAgreeGlyph(context, scheme, size: 15),
                                   ],
                                 ),
                               ),

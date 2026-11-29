@@ -65,6 +65,8 @@ class PostTile extends StatelessWidget {
 
   bool get _isLz => lzUserId > 0 && post.author.id == lzUserId;
 
+  bool get _isMainPost => isFirstFloor && post.floor <= 1;
+
   /// 楼中楼总数：接口给的计数优先，缺失时退回已带下来的预览条数。
   int get _subPostTotal =>
       post.subPostNumber > 0 ? post.subPostNumber : post.subPosts.length;
@@ -74,8 +76,7 @@ class PostTile extends StatelessWidget {
     final settings = context.watch<FrostedSettings>();
     // 首楼（主楼）始终是一张卡片：融合样式只改回复区。楼中楼页顶部那块
     // 虽然也带 isFirstFloor，但它是被点开的普通楼层，仍跟随融合排版。
-    final keepCard = isFirstFloor && post.floor <= 1;
-    if (settings.commentStyle == CommentStyle.merged && !keepCard) {
+    if (settings.commentStyle == CommentStyle.merged && !_isMainPost) {
       return _buildMerged(context, settings);
     }
     return _buildCard(context, settings);
@@ -126,8 +127,11 @@ class PostTile extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               style: context
                                   .tuneText(
-                                    AppTextStyle.headline,
+                                    _isMainPost
+                                        ? AppTextStyle.headline
+                                        : AppTextStyle.subheadline,
                                     FontCategory.author,
+                                    emphasized: !_isMainPost,
                                   )
                                   .copyWith(color: scheme.onSurface),
                             ),
@@ -240,6 +244,8 @@ class PostTile extends StatelessWidget {
   }
 
   /// 融合样式：没有卡片底、没有独立操作栏，楼层像官方客户端一样贴在页面底色上。
+  /// 字号与卡片样式回复区对齐（作者与回复正文 15pt，时间/赞 12pt，楼中楼横条 13pt），
+  /// 保持在主楼正文（17pt）之下。
   Widget _buildMerged(BuildContext context, FrostedSettings settings) {
     final scheme = context.colorScheme;
     final showUsername = context.select<FrostedSettings, bool>(
@@ -268,9 +274,9 @@ class PostTile extends StatelessWidget {
           children: [
             GestureDetector(
               onTap: onAuthorTap,
-              child: Avatar(url: post.author.portrait, size: 40),
+              child: Avatar(url: post.author.portrait, size: 36),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -289,8 +295,9 @@ class PostTile extends StatelessWidget {
                                   overflow: TextOverflow.ellipsis,
                                   style: context
                                       .tuneText(
-                                        AppTextStyle.body,
+                                        AppTextStyle.subheadline,
                                         FontCategory.author,
+                                        emphasized: true,
                                       )
                                       .copyWith(color: scheme.onSurface),
                                 ),
@@ -322,9 +329,9 @@ class PostTile extends StatelessWidget {
                           .copyWith(color: scheme.onSurface),
                     ),
                   ],
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 5),
                   _buildContent(context, settings, scheme, merged: true),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
                   Row(
                     children: [
                       if (meta.isNotEmpty)
@@ -333,7 +340,7 @@ class PostTile extends StatelessWidget {
                             meta,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: AppTextStyle.footnote
+                            style: AppTextStyle.caption1
                                 .of(context)
                                 .copyWith(color: scheme.onSurfaceVariant),
                           ),
@@ -345,7 +352,7 @@ class PostTile extends StatelessWidget {
                     ],
                   ),
                   if (showSubPosts) ...[
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 8),
                     _buildMergedSubPosts(context, scheme),
                   ],
                 ],
@@ -376,10 +383,8 @@ class PostTile extends StatelessWidget {
         hideMedia: settings.hideMedia,
         style: context
             .tuneText(
-              merged || isFirstFloor
-                  ? AppTextStyle.body
-                  : AppTextStyle.subheadline,
-              isFirstFloor ? FontCategory.body : FontCategory.reply,
+              _isMainPost ? AppTextStyle.body : AppTextStyle.subheadline,
+              _isMainPost ? FontCategory.body : FontCategory.reply,
             )
             .copyWith(color: scheme.onSurface),
         onLinkTap: onLinkTap,
@@ -514,28 +519,28 @@ class PostTile extends StatelessWidget {
             children: [
               Text(
                 '赞',
-                style: AppTextStyle.footnote.of(context).copyWith(color: color),
+                style: AppTextStyle.caption1.of(context).copyWith(color: color),
               ),
               if (post.agree.displayCount > 0) ...[
                 const SizedBox(width: 4),
                 CountRoll(
                   text: formatCount(post.agree.displayCount),
-                  style: AppTextStyle.footnote
+                  style: AppTextStyle.caption1
                       .of(context)
                       .copyWith(color: color),
                 ),
               ],
-              const SizedBox(width: 5),
+              const SizedBox(width: 4),
               if (context.disableAnimations)
                 GlyphIcon(
                   FrostedGlyphs.thumbUp,
-                  size: 17,
+                  size: 16,
                   color: color,
                   fill: post.agree.isAgreed ? 1 : 0,
                 )
               else
                 IconTheme(
-                  data: IconThemeData(size: 17, color: color),
+                  data: IconThemeData(size: 16, color: color),
                   child: AnimatedGlyph(
                     glyph: FrostedGlyphs.thumbUp,
                     filled: post.agree.isAgreed,
@@ -556,10 +561,10 @@ class PostTile extends StatelessWidget {
       child: SizedBox(
         width: double.infinity,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
           child: Text(
             '查看全部 $_subPostTotal 条回复',
-            style: AppTextStyle.subheadline
+            style: AppTextStyle.footnote
                 .of(context)
                 .copyWith(color: scheme.primary, fontWeight: FontWeight.w600),
           ),

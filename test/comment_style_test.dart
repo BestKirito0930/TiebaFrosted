@@ -4,11 +4,14 @@ import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tieba_frosted/core/html_text.dart';
+import 'package:tieba_frosted/data/font_scale.dart';
 import 'package:tieba_frosted/data/models.dart';
 import 'package:tieba_frosted/data/settings.dart';
 import 'package:tieba_frosted/ui/theme.dart';
 import 'package:tieba_frosted/ui/widgets/common.dart';
 import 'package:tieba_frosted/ui/widgets/post_tile.dart';
+import 'package:tieba_frosted/ui/widgets/rich_text.dart';
+import 'package:tieba_frosted/ui/widgets/subpost_tile.dart';
 
 const _post = TiebaPost(
   id: 42,
@@ -105,9 +108,65 @@ void main() {
     // 融合样式不再渲染楼层的等级徽标。
     expect(find.text('Lv.12'), findsNothing);
 
+    // 融合样式字号与卡片式回复对齐（作者/回复 15pt，时间地点 12pt，楼中楼横条 13pt）。
+    expect(
+      tester.widget<Text>(find.text('爱丽丝')).style?.fontSize,
+      closeTo(15.0, 0.01),
+    );
+    expect(
+      tester.widget<Text>(find.text('爱丽丝')).style?.fontWeight,
+      FontWeight.w600,
+    );
+    expect(
+      tester.widget<TiebaRichContent>(find.byType(TiebaRichContent)).style?.fontSize,
+      closeTo(15.0, 0.01),
+    );
+    expect(
+      tester.widget<Text>(find.textContaining('陕西')).style?.fontSize,
+      closeTo(12.0, 0.01),
+    );
+    expect(
+      tester.widget<Text>(find.text('查看全部 4 条回复')).style?.fontSize,
+      closeTo(13.0, 0.01),
+    );
+
     await tester.tap(find.text('查看全部 4 条回复'));
     await tester.pump();
     expect(subPosts, 1);
+  });
+
+  testWidgets('楼中楼融合样式与卡片式保持 15pt 并响应分类字号微调', (tester) async {
+    const sub = TiebaSubPost(
+      id: 99,
+      time: 1764000000,
+      author: TiebaUser(id: 7, name: 'alice', nameShow: '爱丽丝', ipAddress: '陕西'),
+      content: [RichTextNode('楼中楼回复正文')],
+    );
+    final settings = await _host(
+      tester,
+      const SubPostTile(subPost: sub),
+      style: CommentStyle.merged,
+    );
+
+    expect(
+      tester.widget<Text>(find.text('爱丽丝')).style?.fontSize,
+      closeTo(15.0, 0.01),
+    );
+    expect(
+      tester.widget<TiebaRichContent>(find.byType(TiebaRichContent)).style?.fontSize,
+      closeTo(15.0, 0.01),
+    );
+    expect(
+      tester.widget<Text>(find.textContaining('陕西')).style?.fontSize,
+      closeTo(12.0, 0.01),
+    );
+
+    await settings.adjustFontTuning(FontCategory.subpost, scaleSteps: 2);
+    await tester.pump();
+    expect(
+      tester.widget<TiebaRichContent>(find.byType(TiebaRichContent)).style?.fontSize,
+      closeTo(15.0 * 1.1, 0.01),
+    );
   });
 
   testWidgets('融合样式下首楼仍是一张卡片', (tester) async {
