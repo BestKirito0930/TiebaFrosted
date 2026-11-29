@@ -16,6 +16,7 @@ import 'package:tieba_frosted/data/settings.dart';
 import 'package:tieba_frosted/data/store.dart';
 import 'package:tieba_frosted/data/updater.dart';
 import 'package:tieba_frosted/ui/routes.dart';
+import 'package:tieba_frosted/ui/pages/settings_font_page.dart';
 import 'package:tieba_frosted/ui/theme.dart';
 
 void main() {
@@ -253,19 +254,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(settings.blurEffects, beforeBlur);
 
-    // 6. 全局字体缩放滑块与重置按钮
-    final slider = find.byType(Slider);
-    await tester.ensureVisible(slider);
+    // 6. 排版缩放已拆到「字体与字号」页，这里只验证入口可达
+    final fontRow = find.text('字体与字号');
+    await tester.ensureVisible(fontRow);
     await tester.pumpAndSettle();
-    await tester.drag(slider, const Offset(120, 0));
+    await tester.tap(fontRow);
     await tester.pumpAndSettle();
-    expect(settings.fontScale, greaterThan(1.0));
-    expect(find.text('重置 100%'), findsOneWidget);
-
-    await tester.tap(find.text('重置 100%'));
-    await tester.pumpAndSettle();
-    expect(settings.fontScale, 1.0);
-    expect(find.text('重置 100%'), findsNothing);
+    expect(find.byType(Slider), findsOneWidget);
+    expect(find.byType(SettingsFontPage), findsOneWidget);
   });
 }
 

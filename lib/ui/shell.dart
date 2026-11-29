@@ -6,24 +6,27 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../data/dock_tabs.dart';
 import '../data/native_channels.dart';
 import '../data/settings.dart';
 import '../data/store.dart';
 import '../data/updater.dart';
 import 'chrome.dart';
+import 'dock_tab_ui.dart';
 import 'pages/feed_page.dart';
 import 'pages/home_page.dart';
 import 'pages/me_page.dart';
 import 'pages/notifications_page.dart';
 import 'routes.dart';
 import 'widgets/common.dart';
-import 'widgets/glyphs.dart';
 import 'widgets/remote_image.dart';
 
 /// 应用主壳：四格页面（首页 / 动态 / 消息 / 我的）+ Prism 液态玻璃悬浮底栏。
 ///
 /// 四格页面常驻 IndexedStack 保活（首次切换不触发重载），
 /// 「首页」「动态」「消息」支持双击底栏图标回顶并手动刷新。
+/// 四格的先后由「设置 → 底栏项目排序」决定，选中态按 [DockTab] 身份跟踪，
+/// 因此重排后当前页不会跳到别的格子上。
 class FrostedShell extends StatefulWidget {
   const FrostedShell({super.key});
 
@@ -32,9 +35,9 @@ class FrostedShell extends StatefulWidget {
 }
 
 class _FrostedShellState extends State<FrostedShell> {
-  int _index = 0;
+  DockTab _currentTab = DockTab.home;
   final GlobalKey _dockKey = GlobalKey();
-  int? _lastTapIndex;
+  DockTab? _lastTapTab;
   DateTime? _lastTapAt;
   Timer? _longPressTimer;
   Offset? _pressStart;
@@ -43,7 +46,9 @@ class _FrostedShellState extends State<FrostedShell> {
   @override
   void initState() {
     super.initState();
-    _index = context.read<FrostedSettings>().startTab;
+    final tabs = context.read<FrostedSettings>().dockTabs;
+    final startTab = context.read<FrostedSettings>().startTab;
+    _currentTab = tabs[startTab.clamp(0, tabs.length - 1)];
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_handleInitialDeepLink());
       unawaited(_notifyUpdateIfAny());
@@ -83,10 +88,18 @@ class _FrostedShellState extends State<FrostedShell> {
     super.dispose();
   }
 
-  void _onDockSelected(int index) {
+  void _onDockSelected(int position) {
     context.read<ChromeController>().setHidden(false);
-    if (index == _index) return;
-    setState(() => _index = index);
+    final tab = _tabAt(position);
+    if (tab == null || tab == _currentTab) return;
+    setState(() => _currentTab = tab);
+  }
+
+  /// 底栏第 [position] 格当前装的是哪一页；顺序来自设置，随时可能变。
+  DockTab? _tabAt(int position) {
+    final tabs = context.read<FrostedSettings>().dockTabs;
+    if (position < 0 || position >= tabs.length) return null;
+    return tabs[position];
   }
 
   void _handleDockPointerDown(PointerDownEvent event) {
@@ -94,7 +107,8 @@ class _FrostedShellState extends State<FrostedShell> {
     final box = _dockKey.currentContext?.findRenderObject();
     if (box is! RenderBox) return;
     _pressStart = event.position;
-    if (_dockIndexAt(box.globalToLocal(event.position), box.size) != 3) return;
+    final tab = _tabAt(_dockIndexAt(box.globalToLocal(event.position), box.size));
+    if (tab != DockTab.me) return;
     if (!context.read<FrostedSettings>().quickSwitchAccount) return;
     if (!context.read<FrostedStore>().isLoggedIn) return;
     _longPressTimer = Timer(const Duration(milliseconds: 480), () {
@@ -120,36 +134,39 @@ class _FrostedShellState extends State<FrostedShell> {
     _cancelLongPress();
     final box = _dockKey.currentContext?.findRenderObject();
     if (box is! RenderBox) return;
-    final index = _dockIndexAt(box.globalToLocal(event.position), box.size);
-    if (index < 0) return;
-    // 「首页」「动态」「消息」支持双击底栏手动刷新并回顶，「我的」保持单击切页。
-    if (index > 2) {
-      _lastTapIndex = null;
+    final position = _dockIndexAt(box.globalToLocal(event.position), box.size);
+    final tab = _tabAt(position);
+    if (tab == null) return;
+    // 「首页」「动态」「消息」支持双击底栏图标回顶并手动刷新，「我的」保持单击切页。
+    if (tab == DockTab.me) {
+      _lastTapTab = null;
       return;
     }
     final now = DateTime.now();
     final lastAt = _lastTapAt;
-    if (_lastTapIndex == index &&
+    if (_lastTapTab == tab &&
         lastAt != null &&
         now.difference(lastAt) <= const Duration(milliseconds: 320)) {
-      _lastTapIndex = null;
+      _lastTapTab = null;
       _lastTapAt = null;
       HapticFeedback.lightImpact();
       final chrome = context.read<ChromeController>();
       chrome.setHidden(false);
-      if (_index != index) {
-        setState(() => _index = index);
+      if (_currentTab != tab) {
+        setState(() => _currentTab = tab);
       }
-      switch (index) {
-        case 0:
+      switch (tab) {
+        case DockTab.home:
           chrome.requestHomeRefresh();
-        case 1:
+        case DockTab.feed:
           chrome.requestFeedRefresh();
-        case 2:
+        case DockTab.notifications:
           chrome.requestNotificationsRefresh();
+        case DockTab.me:
+          break;
       }
     } else {
-      _lastTapIndex = index;
+      _lastTapTab = tab;
       _lastTapAt = now;
     }
   }
@@ -187,8 +204,18 @@ class _FrostedShellState extends State<FrostedShell> {
     }
   }
 
+  /// 每一格对应的页面；key 只跟账号走，重排不会重建页面状态。
+  Widget _pageOf(DockTab tab, String accountKey) => switch (tab) {
+    DockTab.home => HomePage(key: ValueKey('home-$accountKey')),
+    DockTab.feed => FeedPage(key: ValueKey('feed-$accountKey')),
+    DockTab.notifications => NotificationsPage(
+      key: ValueKey('msg-$accountKey'),
+    ),
+    DockTab.me => MePage(key: ValueKey('me-$accountKey')),
+  };
+
   int _dockIndexAt(Offset local, Size size) {
-    const count = 4;
+    final count = DockTab.values.length;
     const edge = 21.0;
     const barPadding = 4.0;
     const maxBar = 360.0;
@@ -222,13 +249,9 @@ class _FrostedShellState extends State<FrostedShell> {
         ? (store.currentAccount?.portrait ?? '')
         : '';
 
+    final tabs = settings.dockTabs;
     final accountKey = store.activeUid ?? 'guest';
-    final pages = <Widget>[
-      HomePage(key: ValueKey('home-$accountKey')),
-      FeedPage(key: ValueKey('feed-$accountKey')),
-      NotificationsPage(key: ValueKey('msg-$accountKey')),
-      MePage(key: ValueKey('me-$accountKey')),
-    ];
+    final selected = tabs.indexOf(_currentTab);
 
     return Surface(
       color: SurfaceLevel.page.colorOf(context.colorScheme),
@@ -237,7 +260,12 @@ class _FrostedShellState extends State<FrostedShell> {
           Positioned.fill(
             child: BottomInsetScope(
               inset: NavigationDock.insetOf(context),
-              child: IndexedStack(index: _index, children: pages),
+              child: IndexedStack(
+                index: selected < 0 ? 0 : selected,
+                children: [
+                  for (final tab in tabs) _pageOf(tab, accountKey),
+                ],
+              ),
             ),
           ),
           Positioned(
@@ -271,27 +299,16 @@ class _FrostedShellState extends State<FrostedShell> {
                 child: NavigationDock(
                   key: _dockKey,
                   destinations: [
-                    const NavigationDockDestination(
-                      glyph: FrostedGlyphs.home,
-                      label: '首页',
-                    ),
-                    const NavigationDockDestination(
-                      glyph: FrostedGlyphs.explore,
-                      label: '动态',
-                    ),
-                    const NavigationDockDestination(
-                      glyph: FrostedGlyphs.bell,
-                      label: '消息',
-                    ),
-                    NavigationDockDestination(
-                      glyph: FrostedGlyphs.person,
-                      label: '我的',
-                      icon: dockAvatar.isEmpty
-                          ? null
-                          : Avatar(url: dockAvatar, size: 28),
-                    ),
+                    for (final tab in tabs)
+                      NavigationDockDestination(
+                        glyph: tab.glyph,
+                        label: tab.label,
+                        icon: tab == DockTab.me && dockAvatar.isNotEmpty
+                            ? Avatar(url: dockAvatar, size: 28)
+                            : null,
+                      ),
                   ],
-                  selectedIndex: _index,
+                  selectedIndex: selected < 0 ? 0 : selected,
                   onSelected: _onDockSelected,
                   tintSelection:
                       settings.liquidGlass != LiquidGlassLevel.off &&

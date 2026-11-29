@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
@@ -8,6 +7,7 @@ import '../../data/settings.dart';
 import '../routes.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/glyphs.dart';
 import '../widgets/segmented_capsule.dart';
 
 /// 外观设置页：深浅色 / 强调色（含 Monet 与色相循环）/ 4 档 ColorStyle / 3 档液态玻璃 / 字体缩放。
@@ -56,8 +56,6 @@ class SettingsThemePage extends StatelessWidget {
       LiquidGlassLevel.standard => '标准',
       LiquidGlassLevel.ultra => '超高',
     };
-
-    final scalePercent = (settings.fontScale * 100).round();
 
     return FrostedPage(
       title: '外观与液态玻璃',
@@ -205,66 +203,17 @@ class SettingsThemePage extends StatelessWidget {
               ),
             ],
           ),
-          const FrostedSectionTitle('排版缩放'),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: FrostedCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text('全局字体缩放', style: AppTextStyle.subheadline.of(context)),
-                      const Spacer(),
-                      if (scalePercent != 100) ...[
-                        FrostedTapSurface(
-                          onPressed: () {
-                            HapticFeedback.selectionClick();
-                            settings.setFontScale(1.0);
-                          },
-                          pill: true,
-                          fill: scheme.primary.withValues(alpha: 0.12),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            child: Text(
-                              '重置 100%',
-                              style: AppTextStyle.caption2
-                                  .of(context)
-                                  .copyWith(
-                                    color: scheme.primary,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                      ],
-                      Text(
-                        '$scalePercent%',
-                        style: AppTextStyle.footnote
-                            .of(context)
-                            .copyWith(
-                              color: scheme.primary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Slider(
-                    value: settings.fontScale.clamp(0.85, 1.3),
-                    min: 0.85,
-                    max: 1.3,
-                    divisions: 9,
-                    label: '$scalePercent%',
-                    onChanged: settings.setFontScale,
-                  ),
-                ],
+          const FrostedSectionTitle('排版与字号'),
+          FrostedSettingsGroup(
+            children: [
+              FrostedListRow(
+                leading: const GlyphIcon(FrostedGlyphs.sort, size: 19),
+                title: const Text('字体与字号'),
+                subtitle: const Text('标题 / 楼主名 / 正文 / 回复 / 楼中楼 分类调节，含预览'),
+                trailing: const GlyphIcon(Glyphs.chevronForward, size: 16),
+                onPressed: () => openSettingsFont(context),
               ),
-            ),
+            ],
           ),
         ],
       ),

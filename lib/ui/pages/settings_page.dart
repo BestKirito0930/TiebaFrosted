@@ -3,6 +3,8 @@ import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../data/dock_tabs.dart';
+import '../../data/font_scale.dart';
 import '../../data/settings.dart';
 import '../../data/store.dart';
 import '../../data/updater.dart';
@@ -57,6 +59,29 @@ class SettingsPage extends StatelessWidget {
                 subtitle: const Text('无图模式、隐藏回复、双昵称显示、评论区样式'),
                 trailing: const GlyphIcon(Glyphs.chevronForward, size: 16),
                 onPressed: () => openSettingsCustom(context),
+              ),
+              FrostedListRow(
+                leading: const GlyphIcon(FrostedGlyphs.sort, size: 19),
+                title: const Text('字体与字号'),
+                subtitle: Text(
+                  '标题 ${_percent(settings, FontCategory.title)} · '
+                  '正文 ${_percent(settings, FontCategory.body)} · '
+                  '回复 ${_percent(settings, FontCategory.reply)} · '
+                  '楼中楼 ${_percent(settings, FontCategory.subpost)}',
+                ),
+                trailing: const GlyphIcon(Glyphs.chevronForward, size: 16),
+                onPressed: () => openSettingsFont(context),
+              ),
+              FrostedListRow(
+                leading: const GlyphIcon(FrostedGlyphs.layoutGrid, size: 19),
+                title: const Text('底栏项目排序'),
+                subtitle: Text(
+                  isDefaultDockTabOrder(settings.dockTabs)
+                      ? '默认：首页 · 动态 · 消息 · 我的'
+                      : '当前：${settings.dockTabs.map((t) => t.label).join(' · ')}',
+                ),
+                trailing: const GlyphIcon(Glyphs.chevronForward, size: 16),
+                onPressed: () => openSettingsDock(context),
               ),
               FrostedListRow(
                 leading: const GlyphIcon(FrostedGlyphs.person, size: 19),
@@ -165,6 +190,10 @@ class SettingsPage extends StatelessWidget {
     );
   }
 }
+
+/// 一级菜单副标题里的分类字号百分比。
+String _percent(FrostedSettings settings, FontCategory category) =>
+    '${(settings.tuningOf(category).scale * 100).round()}%';
 
 /// 手动检查更新：有新版就弹说明，点「去更新」打开 Release 页（或 APK 直链）。
 Future<void> _checkForUpdate(BuildContext context) async {

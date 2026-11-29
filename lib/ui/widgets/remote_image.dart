@@ -24,6 +24,7 @@ class RemoteImage extends StatelessWidget {
     this.width,
     this.height,
     this.fit = BoxFit.cover,
+    this.alignment = Alignment.center,
     this.radius = 0,
     this.cacheWidth,
     this.resizeCache = true,
@@ -36,6 +37,9 @@ class RemoteImage extends StatelessWidget {
   final double? width;
   final double? height;
   final BoxFit fit;
+
+  /// 只在 [fit] 会裁切时起作用：长图预览要靠它露开头而不是中间。
+  final AlignmentGeometry alignment;
   final double radius;
   final int? cacheWidth;
   final bool resizeCache;
@@ -78,6 +82,7 @@ class RemoteImage extends StatelessWidget {
         width: width,
         height: height,
         fit: fit,
+        alignment: alignment,
         gaplessPlayback: true,
         filterQuality: FilterQuality.low,
         errorBuilder: (_, _, _) => ColoredBox(

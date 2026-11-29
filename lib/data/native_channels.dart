@@ -8,6 +8,7 @@ abstract final class NativeChannels {
   static const _media = MethodChannel('frosted/media');
   static const _browser = MethodChannel('frosted/browser');
   static const _share = MethodChannel('frosted/share');
+  static const _official = MethodChannel('frosted/official');
   static const _deepLink = EventChannel('frosted/deeplink');
 
   static Future<Map<String, String>> readCookies() async {
@@ -156,5 +157,27 @@ abstract final class NativeChannels {
       'name': name,
     });
     return ok ?? false;
+  }
+
+  /// 设备上是否装了官方贴吧（`com.baidu.tieba` / `com.baidu.tieba_mini`）。
+  static Future<bool> hasOfficialTieba() async {
+    try {
+      return await _official.invokeMethod<bool>('installed') ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// 把贴吧 deep link 交给官方客户端；[uri] 为空时只是把官方 App 打开。
+  static Future<bool> openOfficialTieba(String uri) async {
+    try {
+      return await _official.invokeMethod<bool>('open', {'uri': uri}) ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
   }
 }

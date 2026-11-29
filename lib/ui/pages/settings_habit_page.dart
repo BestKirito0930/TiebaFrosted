@@ -126,6 +126,17 @@ class SettingsHabitPage extends StatelessWidget {
                 ),
               ),
               FrostedListRow(
+                title: const Text('发贴回贴风险提示'),
+                subtitle: const Text('提交前提示第三方客户端的风险，可一键改用官方客户端'),
+                trailing: Switch(
+                  value: settings.postOrReplyWarning,
+                  onChanged: settings.setPostOrReplyWarning,
+                ),
+                onPressed: () => settings.setPostOrReplyWarning(
+                  !settings.postOrReplyWarning,
+                ),
+              ),
+              FrostedListRow(
                 title: const Text('滚动时自动隐藏顶栏与底栏'),
                 subtitle: const Text('向下浏览时收起两只栏，回滑或到顶时重新出现'),
                 trailing: Switch(

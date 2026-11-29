@@ -51,7 +51,7 @@
       <div>
         <p class="badge">
           <span class="dot" aria-hidden="true"></span>
-          最新版本 <strong>v1.1.9</strong> · build 17
+          最新版本 <strong>v1.2.0</strong> · build 18
         </p>
         <h1>贴吧客户端，<br><span>液态玻璃与跟手手感</span>。</h1>
         <p class="hero-lead">
@@ -63,7 +63,7 @@
         <div class="hero-actions">
           <a class="btn btn--primary" href="https://github.com/ashshay/TiebaFrosted/releases/latest">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>
-            下载 v1.1.9
+            下载 v1.2.0
           </a>
           <a class="btn btn--ghost" href="https://github.com/ashshay/TiebaFrosted">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M12 .5C5.73.5.99 5.24.99 11.5c0 4.86 3.15 8.98 7.52 10.44.55.1.75-.24.75-.53v-1.86c-3.06.67-3.7-1.47-3.7-1.47-.5-1.27-1.23-1.61-1.23-1.61-1-.68.08-.67.08-.67 1.11.08 1.7 1.14 1.7 1.14.99 1.69 2.6 1.2 3.23.92.1-.72.39-1.2.7-1.48-2.44-.28-5.01-1.22-5.01-5.45 0-1.2.43-2.19 1.14-2.96-.12-.28-.5-1.4.1-2.92 0 0 .93-.3 3.05 1.13a10.5 10.5 0 0 1 2.77-.37c.94 0 1.89.13 2.78.37 2.11-1.43 3.04-1.13 3.04-1.13.6 1.52.22 2.64.11 2.92.71.77 1.14 1.76 1.14 2.96 0 4.24-2.58 5.17-5.03 5.44.4.34.75 1.01.75 2.04v3.02c0 .3.2.64.76.53a11.01 11.01 0 0 0 7.51-10.44C23.01 5.24 18.27.5 12 .5Z"/></svg>
@@ -77,7 +77,7 @@
           </li>
           <li>
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M9 9h6v6H9z"/></svg>
-            arm64 + armv7 + x86_64 · 57.4 MB
+            arm64 + armv7 + x86_64 · 57.9 MB
           </li>
           <li>
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3 4 6.5V12c0 4.4 3.2 7.9 8 9 4.8-1.1 8-4.6 8-9V6.5L12 3Z"/></svg>
@@ -199,7 +199,7 @@
         <div class="card">
           <h3>直接安装</h3>
           <ol>
-            <li>从 <a href="https://github.com/ashshay/TiebaFrosted/releases/latest">Releases</a> 下载 <code>TiebaFrosted-1.1.9-release.apk</code></li>
+            <li>从 <a href="https://github.com/ashshay/TiebaFrosted/releases/latest">Releases</a> 下载 <code>TiebaFrosted-1.2.0-release.apk</code></li>
             <li>在手机上点击安装，允许「安装未知来源应用」</li>
             <li>首次启动会请求通知权限（用于一键签到的进度播报）</li>
           </ol>
@@ -209,7 +209,7 @@
         </div>
         <div class="card">
           <h3>通过 adb</h3>
-          <pre><code>adb install -r TiebaFrosted-1.1.9-release.apk</code></pre>
+          <pre><code>adb install -r TiebaFrosted-1.2.0-release.apk</code></pre>
           <h3 style="margin-top: var(--space-5)">系统要求</h3>
           <ul>
             <li>Android 7.0（API 24）及以上</li>
@@ -229,6 +229,17 @@
         <p>按版本记录主要改动。</p>
       </div>
       <ul class="log">
+        <li>
+          <h3>v1.2.0 <span>2026-11-29</span></h3>
+          <ul>
+            <li>浏览历史加搜索：标题 / 副标题 / 吧名三处命中，命中片段高亮，按分类过滤，防抖 200ms</li>
+            <li>底栏项目排序（设置 → 界面与外观）：长按拖动换位，顺序按身份落盘，重排不跳当前页</li>
+            <li>字体与字号（设置一级菜单）：标题 / 楼主名 / 正文 / 回复 / 楼中楼 各自调字号与字重，附示例对话预览，改动实时生效</li>
+            <li>看图改为按真实比例完整显示；长图列表露开头并标「长图」，点开自动放大铺满宽度（上限 3×）</li>
+            <li>发贴回贴风险提示（默认开）：「用官方客户端」按 TiebaLite 的 deep link 直达官方 App 对应回帖框</li>
+            <li>发帖 / 回帖前重新取 tbs 并丢掉页面带来的旧值，减少被静默丢弃</li>
+          </ul>
+        </li>
         <li>
           <h3>v1.1.9 <span>2026-11-28</span></h3>
           <ul>

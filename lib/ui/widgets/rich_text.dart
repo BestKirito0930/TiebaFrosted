@@ -5,6 +5,7 @@ import 'package:prism_ui/prism_ui.dart';
 
 import '../../core/emoticons.dart';
 import '../../core/html_text.dart';
+import '../image_fit.dart';
 import 'glyphs.dart';
 import 'press_scale.dart';
 import 'remote_image.dart';
@@ -265,20 +266,53 @@ class _SingleRichImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final aspect = (image.width > 0 && image.height > 0)
-        ? (image.width / image.height).clamp(0.45, 2.2)
-        : 1.5;
+    final aspect = aspectRatioOf(image.width, image.height);
+    // 长图列表里只能露开头一段；上限取屏幕高度的 55%，比一屏短也够看清第一段。
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.55;
     final box = LayoutBuilder(
       builder: (context, constraints) {
         final maxW = constraints.maxWidth.isFinite ? constraints.maxWidth : 320.0;
-        final w = maxW;
-        final h = (w / aspect).clamp(120.0, 420.0);
-        return RemoteImage(
+        final size = imagePreviewSize(
+          maxWidth: maxW,
+          aspect: aspect,
+          maxHeight: maxHeight,
+        );
+        final preview = RemoteImage(
           url: image.url,
-          width: w,
-          height: h,
-          fit: BoxFit.cover,
+          width: size.width,
+          height: size.height,
+          // 尺寸按真实宽高比算好了，普通图不会裁；长图靠顶部对齐露出开头。
+          fit: size.cropped ? BoxFit.cover : BoxFit.contain,
+          alignment: Alignment.topCenter,
           radius: AppCorner.md,
+        );
+        if (!size.cropped) return preview;
+        return Stack(
+          children: [
+            preview,
+            Positioned(
+              right: 8,
+              bottom: 8,
+              child: DecoratedBox(
+                decoration: const ShapeDecoration(
+                  color: Color(0x77000000),
+                  shape: AppShape.full,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  child: Text(
+                    '长图',
+                    style: AppTextStyle.caption2
+                        .of(context)
+                        .copyWith(color: const Color(0xFFFFFFFF)),
+                  ),
+                ),
+              ),
+            ),
+          ],
         );
       },
     );

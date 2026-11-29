@@ -16,10 +16,10 @@ lib/
 ├── data/                  全协议网络层（Protobuf V11/V12/V22/V12_POST + Official/Mini/New/Hybrid JSON）、SQLite、多账号、屏蔽规则、媒体保存
 └── ui/
     ├── theme.dart         frostedTheme() 与 iOS Dynamic Type 排版刻度
-    ├── shell.dart         四格液态玻璃底栏 + 双击首页刷新 + 长按切号
+    ├── shell.dart         四格液态玻璃底栏（顺序可自定义） + 双击首页刷新 + 长按切号
     ├── chrome.dart        顶栏/底栏滚动自动隐藏控制器
     ├── routes.dart        全页面路由与统一链接分发
-    ├── pages/             4 个主标签页 + 32 个二级业务页面
+    ├── pages/             4 个主标签页 + 34 个二级业务页面
     └── widgets/           超椭圆卡片、楼层、楼中楼、折叠头、富文本、骨架屏、下拉刷新药丸
 ```
 

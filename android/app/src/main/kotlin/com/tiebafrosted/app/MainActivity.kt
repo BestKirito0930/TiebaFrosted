@@ -24,6 +24,7 @@ class MainActivity : FlutterActivity() {
     private val mediaChannel = "frosted/media"
     private val browserChannel = "frosted/browser"
     private val shareChannel = "frosted/share"
+    private val officialChannel = "frosted/official"
     private val deepLinkChannel = "frosted/deeplink"
     private val storageRequestCode = 0x4d46
 
@@ -41,6 +42,9 @@ class MainActivity : FlutterActivity() {
         "https://wappass.baidu.com" to ".baidu.com",
         "https://passport.baidu.com" to ".baidu.com",
     )
+
+    /// 官方客户端的包名（TiebaLite `DispatchUtils.officialClientPackages` 同款）。
+    private val officialPackages = arrayOf("com.baidu.tieba", "com.baidu.tieba_mini")
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -166,6 +170,18 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, officialChannel)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "installed" -> result.success(isOfficialTiebaInstalled())
+                    "open" -> {
+                        val uri = call.argument<String>("uri").orEmpty()
+                        result.success(openOfficialTieba(uri))
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, deepLinkChannel)
             .setStreamHandler(object : EventChannel.StreamHandler {
                 override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
@@ -213,6 +229,47 @@ class MainActivity : FlutterActivity() {
             manager.setCookie("https://tieba.baidu.com", "$key=$value; Domain=.tieba.baidu.com; Path=/")
         }
         manager.flush()
+    }
+
+    /// 官方贴吧（含 Lite 版）是否已安装。Android 11+ 需要 manifest 里的 <queries>，
+    /// 否则这两个包名对 packageManager 不可见。
+    private fun isOfficialTiebaInstalled(): Boolean = officialPackages.any { pkg ->
+        try {
+            packageManager.getPackageInfo(pkg, 0)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /// 把回帖 deep link 交给官方客户端；[uri] 为空时只把官方 App 打开。
+    private fun openOfficialTieba(uri: String): Boolean {
+        if (!isOfficialTiebaInstalled()) return false
+        val intent = if (uri.isNotBlank()) {
+            Intent(Intent.ACTION_VIEW, Uri.parse(uri))
+        } else {
+            val launch = officialPackages.firstNotNullOfOrNull { pkg ->
+                packageManager.getLaunchIntentForPackage(pkg)
+            }
+            launch ?: return false
+        }
+        intent.addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        )
+        return try {
+            // 别把这条 scheme 又甩回自己（本 App 也声明了 unidispatch）。
+            val resolves = packageManager.queryIntentActivities(
+                intent,
+                PackageManager.MATCH_DEFAULT_ONLY
+            ).filter { it.activityInfo.packageName != packageName }
+            if (resolves.isEmpty()) return false
+            startActivity(intent)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     private fun openInBrowser(url: String): Boolean {

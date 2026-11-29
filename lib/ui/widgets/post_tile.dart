@@ -6,8 +6,10 @@ import 'package:provider/provider.dart';
 
 import '../../core/emoticons.dart';
 import '../../core/html_text.dart';
+import '../../data/font_scale.dart';
 import '../../data/models.dart';
 import '../../data/settings.dart';
+import '../font_tuning.dart';
 import '../theme.dart';
 import 'common.dart';
 import 'glyphs.dart';
@@ -122,12 +124,12 @@ class PostTile extends StatelessWidget {
                               post.author.displayName,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: AppTextStyle.headline
-                                  .of(context)
-                                  .copyWith(
-                                    color: scheme.onSurface,
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                              style: context
+                                  .tuneText(
+                                    AppTextStyle.headline,
+                                    FontCategory.author,
+                                  )
+                                  .copyWith(color: scheme.onSurface),
                             ),
                           ),
                           if (_isLz) ...[
@@ -176,12 +178,9 @@ class PostTile extends StatelessWidget {
           if (leadingTitle.isNotEmpty) ...[
             Text(
               leadingTitle,
-              style: AppTextStyle.body
-                  .of(context)
-                  .copyWith(
-                    color: scheme.onSurface,
-                    fontWeight: FontWeight.w700,
-                  ),
+              style: context
+                  .tuneText(AppTextStyle.body, FontCategory.title)
+                  .copyWith(color: scheme.onSurface),
             ),
             const SizedBox(height: 6),
           ],
@@ -288,12 +287,12 @@ class PostTile extends StatelessWidget {
                                   post.author.displayName,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: AppTextStyle.body
-                                      .of(context)
-                                      .copyWith(
-                                        color: scheme.onSurface,
-                                        fontWeight: FontWeight.w700,
-                                      ),
+                                  style: context
+                                      .tuneText(
+                                        AppTextStyle.body,
+                                        FontCategory.author,
+                                      )
+                                      .copyWith(color: scheme.onSurface),
                                 ),
                               ),
                             ),
@@ -318,12 +317,9 @@ class PostTile extends StatelessWidget {
                     const SizedBox(height: 6),
                     Text(
                       leadingTitle,
-                      style: AppTextStyle.body
-                          .of(context)
-                          .copyWith(
-                            color: scheme.onSurface,
-                            fontWeight: FontWeight.w700,
-                          ),
+                      style: context
+                          .tuneText(AppTextStyle.body, FontCategory.title)
+                          .copyWith(color: scheme.onSurface),
                     ),
                   ],
                   const SizedBox(height: 6),
@@ -378,8 +374,13 @@ class PostTile extends StatelessWidget {
       child: TiebaRichContent(
         nodes: post.content,
         hideMedia: settings.hideMedia,
-        style: (merged ? AppTextStyle.body : AppTextStyle.subheadline)
-            .of(context)
+        style: context
+            .tuneText(
+              merged || isFirstFloor
+                  ? AppTextStyle.body
+                  : AppTextStyle.subheadline,
+              isFirstFloor ? FontCategory.body : FontCategory.reply,
+            )
             .copyWith(color: scheme.onSurface),
         onLinkTap: onLinkTap,
         onAtTap: onAtTap,
@@ -602,8 +603,8 @@ class _SubPostPreviewLine extends StatelessWidget {
     final showUsername = context.select<FrostedSettings, bool>(
       (s) => s.showBothUsernameAndNickname,
     );
-    final style = AppTextStyle.subheadline
-        .of(context)
+    final style = context
+        .tuneText(AppTextStyle.subheadline, FontCategory.subpost)
         .copyWith(color: scheme.onSurface);
     final emoSize = (style.fontSize ?? 15.0) * 1.25;
 
@@ -653,9 +654,9 @@ class _SubPostPreviewLine extends StatelessWidget {
         children: [
           TextSpan(
             text: sub.author.displayName,
-            style: AppTextStyle.subheadline
-                .of(context)
-                .copyWith(color: scheme.primary, fontWeight: FontWeight.w600),
+            style: context
+                .tuneText(AppTextStyle.subheadline, FontCategory.author)
+                .copyWith(color: scheme.primary),
           ),
           if (showUsername && sub.author.atUserName.isNotEmpty)
             TextSpan(

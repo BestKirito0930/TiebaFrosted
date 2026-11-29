@@ -5,8 +5,10 @@ import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/html_text.dart';
+import '../../data/font_scale.dart';
 import '../../data/models.dart';
 import '../../data/settings.dart';
+import '../font_tuning.dart';
 import '../theme.dart';
 import 'common.dart';
 import 'glyphs.dart';
@@ -95,12 +97,9 @@ class ThreadCard extends StatelessWidget {
                   title.isNotEmpty ? title : '（无标题）',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: AppTextStyle.subheadline
-                      .of(context)
-                      .copyWith(
-                        color: scheme.onSurface,
-                        fontWeight: FontWeight.w600,
-                      ),
+                  style: context
+                      .tuneText(AppTextStyle.subheadline, FontCategory.title)
+                      .copyWith(color: scheme.onSurface),
                 ),
               ),
             ],
@@ -143,12 +142,12 @@ class ThreadCard extends StatelessWidget {
                                 thread.author.displayName,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: AppTextStyle.subheadline
-                                    .of(context)
-                                    .copyWith(
-                                      color: scheme.onSurface,
-                                      fontWeight: FontWeight.w600,
-                                    ),
+                                style: context
+                                    .tuneText(
+                                      AppTextStyle.subheadline,
+                                      FontCategory.author,
+                                    )
+                                    .copyWith(color: scheme.onSurface),
                               ),
                             ),
                             if (thread.author.levelId > 0) ...[
@@ -224,12 +223,9 @@ class ThreadCard extends StatelessWidget {
                     title.isNotEmpty ? title : '（无标题）',
                     maxLines: settings.showSingleLineTitle ? 1 : 2,
                     overflow: TextOverflow.ellipsis,
-                    style: AppTextStyle.headline
-                        .of(context)
-                        .copyWith(
-                          color: scheme.onSurface,
-                          fontWeight: FontWeight.w600,
-                        ),
+                    style: context
+                        .tuneText(AppTextStyle.headline, FontCategory.title)
+                        .copyWith(color: scheme.onSurface),
                   ),
                 ),
               ],
@@ -240,8 +236,8 @@ class ThreadCard extends StatelessWidget {
                 abstractText,
                 maxLines: 3,
                 overflow: TextOverflow.ellipsis,
-                style: AppTextStyle.subheadline
-                    .of(context)
+                style: context
+                    .tuneText(AppTextStyle.subheadline, FontCategory.body)
                     .copyWith(color: scheme.onSurfaceVariant),
               ),
             ],

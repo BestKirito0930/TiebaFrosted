@@ -15,6 +15,7 @@ import '../data/repo.dart';
 import '../data/settings.dart';
 import '../data/store.dart';
 import 'nav.dart';
+import 'official_client.dart';
 import 'pages/about_page.dart';
 import 'pages/dock_glass_settings_page.dart';
 import 'pages/edit_profile_page.dart';
@@ -35,6 +36,8 @@ import 'pages/search_user_page.dart';
 import 'pages/settings_account_page.dart';
 import 'pages/settings_block_page.dart';
 import 'pages/settings_custom_page.dart';
+import 'pages/settings_dock_page.dart';
+import 'pages/settings_font_page.dart';
 import 'pages/settings_habit_page.dart';
 import 'pages/settings_more_page.dart';
 import 'pages/settings_oksign_page.dart';
@@ -153,35 +156,54 @@ Future<bool?> openReply(
   int? replyUid,
   String? replyUserName,
   String tbs = '',
-}) => pushPage<bool>(
-  context,
-  ReplyPage(
-    mode: ReplyMode.reply,
-    forumId: forumId,
-    forumName: forumName,
+}) async {
+  final warning = await showWriteWarning(
+    context,
+    newThread: false,
     threadId: threadId,
-    quotePostId: quotePostId,
-    subPostId: subPostId,
-    replyUid: replyUid,
-    replyUserName: replyUserName,
-    tbs: tbs,
-  ),
-);
+    postId: quotePostId,
+    forumName: forumName,
+  );
+  if (warning != WriteWarningChoice.stay || !context.mounted) return null;
+  return pushPage<bool>(
+    context,
+    ReplyPage(
+      mode: ReplyMode.reply,
+      forumId: forumId,
+      forumName: forumName,
+      threadId: threadId,
+      quotePostId: quotePostId,
+      subPostId: subPostId,
+      replyUid: replyUid,
+      replyUserName: replyUserName,
+      tbs: tbs,
+    ),
+  );
+}
 
 Future<bool?> openComposeThread(
   BuildContext context, {
   required int forumId,
   required String forumName,
   String tbs = '',
-}) => pushPage<bool>(
-  context,
-  ReplyPage(
-    mode: ReplyMode.newThread,
-    forumId: forumId,
+}) async {
+  final warning = await showWriteWarning(
+    context,
+    newThread: true,
+    threadId: 0,
     forumName: forumName,
-    tbs: tbs,
-  ),
-);
+  );
+  if (warning != WriteWarningChoice.stay || !context.mounted) return null;
+  return pushPage<bool>(
+    context,
+    ReplyPage(
+      mode: ReplyMode.newThread,
+      forumId: forumId,
+      forumName: forumName,
+      tbs: tbs,
+    ),
+  );
+}
 
 Future<void> openSearch(
   BuildContext context, {
@@ -328,6 +350,12 @@ Future<void> openSettingsMore(BuildContext context) =>
 
 Future<void> openSettingsCustom(BuildContext context) =>
     pushPage(context, const SettingsCustomPage());
+
+Future<void> openSettingsDock(BuildContext context) =>
+    pushPage(context, const SettingsDockPage());
+
+Future<void> openSettingsFont(BuildContext context) =>
+    pushPage(context, const SettingsFontPage());
 
 Future<void> openAbout(BuildContext context) =>
     pushPage(context, const AboutPage());

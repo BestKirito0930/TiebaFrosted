@@ -2,6 +2,9 @@ import 'package:flutter/foundation.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'dock_tabs.dart';
+import 'font_scale.dart';
+
 /// 特殊强调色值：跟随色相缓慢循环。
 const int accentHueCycle = -1;
 
@@ -59,6 +62,9 @@ class FrostedSettings extends ChangeNotifier {
   bool blurEffects = true;
   double fontScale = 1.0;
 
+  /// 分类排版微调（标题 / 楼主名 / 正文 / 回复 / 楼中楼），与 [fontScale] 相乘生效。
+  Map<FontCategory, FontTuning> fontTuning = defaultFontTuning;
+
   // 浏览与交互习惯
   bool loadOriginImage = false;
   bool showBothUsernameAndNickname = false;
@@ -67,6 +73,9 @@ class FrostedSettings extends ChangeNotifier {
   bool hideForumSortTip = false;
   bool confirmBeforeLike = false;
   bool quickSwitchAccount = true;
+
+  /// 发贴 / 回贴前提示第三方客户端风险，并可一键改用官方客户端（默认开）。
+  bool postOrReplyWarning = true;
   bool profileTabAvatar = true;
   bool hideReply = false;
   bool hideMedia = false;
@@ -93,6 +102,9 @@ class FrostedSettings extends ChangeNotifier {
 
   /// 启动时停在底栏哪一格：0 首页 / 1 动态 / 2 消息 / 3 我的。
   int startTab = 0;
+
+  /// 底栏四格的显示顺序（按 [DockTab] 身份持久化，重排后不会错位）。
+  List<DockTab> dockTabs = defaultDockTabOrder;
 
   /// 进入「动态」时默认停在哪个分栏：0 推荐 / 1 关注 / 2 热榜。
   int defaultFeedTab = 0;
@@ -147,6 +159,7 @@ class FrostedSettings extends ChangeNotifier {
     );
     blurEffects = _prefs.getBool('blur_effects') ?? true;
     fontScale = (_prefs.getDouble('font_scale') ?? 1.0).clamp(0.85, 1.3);
+    fontTuning = decodeFontTuning(_prefs.getString('font_tuning'));
 
     loadOriginImage = _prefs.getBool('load_origin_image') ?? false;
     showBothUsernameAndNickname =
@@ -156,6 +169,7 @@ class FrostedSettings extends ChangeNotifier {
     hideForumSortTip = _prefs.getBool('hide_forum_sort_tip') ?? false;
     confirmBeforeLike = _prefs.getBool('confirm_before_like') ?? false;
     quickSwitchAccount = _prefs.getBool('quick_switch_account') ?? true;
+    postOrReplyWarning = _prefs.getBool('post_or_reply_warning') ?? true;
     profileTabAvatar = _prefs.getBool('profile_tab_avatar') ?? true;
     hideReply = _prefs.getBool('hide_reply') ?? false;
     hideMedia = _prefs.getBool('hide_media') ?? false;
@@ -170,6 +184,10 @@ class FrostedSettings extends ChangeNotifier {
     useWebView = _prefs.getBool('use_webview') ?? true;
     predictiveBack = _prefs.getBool('predictive_back') ?? true;
     startTab = (_prefs.getInt('start_tab') ?? 0).clamp(0, 3);
+    final storedDockTabs = _prefs.getStringList('dock_tabs');
+    dockTabs = storedDockTabs == null
+        ? defaultDockTabOrder
+        : normalizeDockTabOrder(storedDockTabs.map(DockTab.byName).nonNulls);
     defaultFeedTab = (_prefs.getInt('default_feed_tab') ?? 0).clamp(0, 2);
 
     enableBlock = _prefs.getBool('enable_block') ?? true;
@@ -267,6 +285,38 @@ class FrostedSettings extends ChangeNotifier {
     await _prefs.setDouble('font_scale', fontScale);
   }
 
+  FontTuning tuningOf(FontCategory category) =>
+      fontTuning[category] ?? const FontTuning();
+
+  Future<void> setFontTuning(FontCategory category, FontTuning tuning) async {
+    if (tuningOf(category) == tuning) return;
+    fontTuning = normalizeFontTuning({...fontTuning, category: tuning});
+    notifyListeners();
+    await _prefs.setString('font_tuning', encodeFontTuning(fontTuning));
+  }
+
+  Future<void> adjustFontTuning(
+    FontCategory category, {
+    int scaleSteps = 0,
+    FontWeightChoice? weight,
+  }) {
+    final current = tuningOf(category);
+    return setFontTuning(
+      category,
+      current.copyWith(
+        scale: stepFontTuning(current.scale, scaleSteps),
+        weight: weight,
+      ),
+    );
+  }
+
+  Future<void> resetFontTuning() async {
+    if (isDefaultFontTuning(fontTuning)) return;
+    fontTuning = defaultFontTuning;
+    notifyListeners();
+    await _prefs.remove('font_tuning');
+  }
+
   Future<void> setLoadOriginImage(bool value) async {
     if (loadOriginImage == value) return;
     loadOriginImage = value;
@@ -307,6 +357,13 @@ class FrostedSettings extends ChangeNotifier {
     quickSwitchAccount = value;
     notifyListeners();
     await _prefs.setBool('quick_switch_account', value);
+  }
+
+  Future<void> setPostOrReplyWarning(bool value) async {
+    if (postOrReplyWarning == value) return;
+    postOrReplyWarning = value;
+    notifyListeners();
+    await _prefs.setBool('post_or_reply_warning', value);
   }
 
   Future<void> setProfileTabAvatar(bool value) async {
@@ -386,6 +443,19 @@ class FrostedSettings extends ChangeNotifier {
     notifyListeners();
     await _prefs.setInt('start_tab', startTab);
   }
+
+  Future<void> setDockTabs(List<DockTab> order) async {
+    final next = normalizeDockTabOrder(order);
+    if (listEquals(next, dockTabs)) return;
+    dockTabs = next;
+    notifyListeners();
+    await _prefs.setStringList(
+      'dock_tabs',
+      [for (final tab in next) tab.name],
+    );
+  }
+
+  Future<void> resetDockTabs() => setDockTabs(defaultDockTabOrder);
 
   Future<void> setDefaultFeedTab(int value) async {
     final next = value.clamp(0, 2);

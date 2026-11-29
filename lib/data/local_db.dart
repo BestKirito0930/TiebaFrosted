@@ -181,6 +181,12 @@ class HistoryRecord {
     extra: (m['extra'] ?? '').toString(),
     timestamp: (m['timestamp'] as num?)?.toInt() ?? 0,
   );
+
+  /// 标题、副标题、吧名任一命中即算匹配；[lowerKeyword] 需已转小写。
+  bool matchesKeyword(String lowerKeyword) =>
+      title.toLowerCase().contains(lowerKeyword) ||
+      subtitle.toLowerCase().contains(lowerKeyword) ||
+      extra.toLowerCase().contains(lowerKeyword);
 }
 
 class DraftRecord {
@@ -399,17 +405,40 @@ class LocalDb {
 
   // ---- History ----
 
-  Future<List<HistoryRecord>> getHistory({int? type, int limit = 200}) async {
+  /// 读取浏览历史，[keyword] 非空时按标题 / 副标题 / 吧名模糊匹配。
+  Future<List<HistoryRecord>> getHistory({
+    int? type,
+    String? keyword,
+    int limit = 200,
+  }) async {
+    final query = (keyword ?? '').trim().toLowerCase();
     if (_isMemory) {
-      final list = type == null
+      Iterable<HistoryRecord> list = type == null
           ? _memHistory
-          : _memHistory.where((h) => h.type == type).toList();
+          : _memHistory.where((h) => h.type == type);
+      if (query.isNotEmpty) {
+        list = list.where((h) => h.matchesKeyword(query));
+      }
       return list.take(limit).toList();
+    }
+    final clauses = <String>[];
+    final args = <Object?>[];
+    if (type != null) {
+      clauses.add('type = ?');
+      args.add(type);
+    }
+    if (query.isNotEmpty) {
+      final like = '%${_escapeLike(query)}%';
+      clauses.add(
+        "(title LIKE ? ESCAPE '\\' OR subtitle LIKE ? ESCAPE '\\' "
+        "OR extra LIKE ? ESCAPE '\\')",
+      );
+      args.addAll([like, like, like]);
     }
     final rows = await _db!.query(
       'history',
-      where: type == null ? null : 'type = ?',
-      whereArgs: type == null ? null : [type],
+      where: clauses.isEmpty ? null : clauses.join(' AND '),
+      whereArgs: args.isEmpty ? null : args,
       orderBy: 'timestamp DESC',
       limit: limit,
     );
@@ -546,3 +575,9 @@ class LocalDb {
     }
   }
 }
+
+/// 让用户输入里的 `%`、`_`、`\` 按字面匹配，而不是当 SQL 通配符。
+String _escapeLike(String value) => value
+    .replaceAll(r'\', r'\\')
+    .replaceAll('%', r'\%')
+    .replaceAll('_', r'\_');

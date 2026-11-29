@@ -11,6 +11,7 @@ import '../../core/html_text.dart';
 import '../../data/image_cache.dart';
 import '../../data/media_saver.dart';
 import '../../data/settings.dart';
+import '../image_fit.dart';
 import '../widgets/common.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/press_scale.dart';
@@ -323,6 +324,7 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
                   return _ZoomableImageSlide(
                     key: ValueKey('viewer-slide-$i'),
                     url: _urlFor(i),
+                    aspect: aspectRatioOf(img.width, img.height),
                     canUpgrade: canUpgrade,
                     onUpgrade: () => _upgradeToOrigin(i),
                     onTap: () => Navigator.of(context).maybePop(),
@@ -477,6 +479,7 @@ class _ZoomableImageSlide extends StatefulWidget {
   const _ZoomableImageSlide({
     super.key,
     required this.url,
+    required this.aspect,
     required this.canUpgrade,
     required this.onUpgrade,
     required this.onTap,
@@ -487,6 +490,9 @@ class _ZoomableImageSlide extends StatefulWidget {
   });
 
   final String url;
+
+  /// 图片真实宽高比（拿不到时为 null）：长图据此自动放大到铺满宽度。
+  final double? aspect;
 
   /// 这张图还有更清晰的原图可换：深度放大时由 [onUpgrade] 触发。
   final bool canUpgrade;
@@ -535,6 +541,7 @@ class _ZoomableImageSlideState extends State<_ZoomableImageSlide>
   Offset _doubleTapLocal = Offset.zero;
   Offset _returnStart = Offset.zero;
   bool _upgradeRequested = false;
+  bool _autoZoomApplied = false;
 
   /// 本张图上的手指。下拉关闭自己数指针、自己算位移，不再挂
   /// `onVerticalDrag*`：竖向捏合时那套识别器会先抢到第一根手指，导致捏合失效。
@@ -711,6 +718,26 @@ class _ZoomableImageSlideState extends State<_ZoomableImageSlide>
     widget.onUpgrade();
   }
 
+  /// 长图开场就撑满宽度：contain 之后只剩细细一条，不放大根本看不清内容。
+  /// 顶部对齐，看得见开头；用户可继续捏合或下滑到后面。
+  void _maybeAutoZoom(Size viewport) {
+    if (_autoZoomApplied) return;
+    _autoZoomApplied = true;
+    final scale = longImageAutoScale(
+      aspect: widget.aspect,
+      viewport: viewport,
+    );
+    if (scale <= 1.001) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _transform.value = Matrix4.identity()
+        ..translateByDouble(viewport.width * (1 - scale) / 2, 0, 0, 1)
+        ..scaleByDouble(scale, scale, 1, 1);
+      widget.onZoomChanged(true);
+      _maybeUpgrade(scale);
+    });
+  }
+
   void _onInteractionStart(ScaleStartDetails details) {
     // 1x 下 pan 已关闭，收到多指手势基本就是双指缩放：先把翻页锁住，
     // 免得 PageView 在第二根手指落下前把第一根手指抢走。
@@ -736,6 +763,19 @@ class _ZoomableImageSlideState extends State<_ZoomableImageSlide>
 
   @override
   Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final viewport = Size(
+          constraints.maxWidth.isFinite ? constraints.maxWidth : 0,
+          constraints.maxHeight.isFinite ? constraints.maxHeight : 0,
+        );
+        _maybeAutoZoom(viewport);
+        return _buildCanvas(context);
+      },
+    );
+  }
+
+  Widget _buildCanvas(BuildContext context) {
     return Stack(
       fit: StackFit.expand,
       children: [

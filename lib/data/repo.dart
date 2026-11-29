@@ -402,9 +402,15 @@ class TiebaRepo {
   Future<T> _write<T>(
     Future<T> Function(String? tbsOverride) run, {
     String? tbsOverride,
+    bool refreshTbsFirst = false,
   }) async {
     await ensureWritableSession();
-    final inherited = (tbsOverride != null && tbsOverride.isNotEmpty)
+    // 发贴 / 回贴前重取一次 tbs：从帖子页带下来的那份可能早已过期，服务端会先
+    // 收下请求再按风控丢掉，表现就是「提示成功、帖子里却没有」。
+    var refreshed = false;
+    if (refreshTbsFirst) refreshed = await _refreshTbsQuietly();
+    // 刷新成功就别再用页面带来的旧 tbs，否则刷新等于白做。
+    final inherited = (!refreshed && tbsOverride != null && tbsOverride.isNotEmpty)
         ? tbsOverride
         : null;
     try {
@@ -419,6 +425,24 @@ class TiebaRepo {
         if (!retryError.isLoginFailure) rethrow;
         throw _sessionBroken(retryError);
       }
+    }
+  }
+
+  /// 只用 `/c/s/login` 换一份新 tbs；失败就算了，别因为刷新不成而挡住发送。
+  Future<bool> _refreshTbsQuietly() async {
+    final acc = store.currentAccount;
+    if (acc == null || acc.bduss.isEmpty) return false;
+    try {
+      final info = await api.verifyLogin(
+        bduss: acc.bduss,
+        stoken: acc.stoken,
+      );
+      if (info.tbs.isEmpty) return false;
+      await _absorbTbs(info.tbs);
+      return true;
+    } on Object {
+      // 沿用现有 tbs
+      return false;
     }
   }
 
@@ -638,6 +662,7 @@ class TiebaRepo {
       tbsOverride: tbs,
     ),
     tbsOverride: tbsOverride,
+    refreshTbsFirst: true,
   );
 
   Future<void> createThread({
@@ -656,6 +681,7 @@ class TiebaRepo {
       tbsOverride: tbs,
     ),
     tbsOverride: tbsOverride,
+    refreshTbsFirst: true,
   );
 
   Future<UploadPicResult> uploadImage({

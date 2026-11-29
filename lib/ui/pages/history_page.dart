@@ -13,7 +13,7 @@ import '../widgets/glyphs.dart';
 import '../widgets/remote_image.dart';
 import '../widgets/segmented_capsule.dart';
 
-/// 本地浏览历史页（帖子 / 贴吧分类，支持单条删除与一键清空）。
+/// 本地浏览历史页（帖子 / 贴吧分类，支持关键词搜索、单条删除与一键清空）。
 class HistoryPage extends StatefulWidget {
   const HistoryPage({super.key});
 
@@ -25,6 +25,13 @@ class _HistoryPageState extends State<HistoryPage> {
   int _filterType = 2; // 2=帖子, 1=贴吧
   List<HistoryRecord> _items = [];
   bool _loading = true;
+  bool _searching = false;
+  String _keyword = '';
+  final TextEditingController _controller = TextEditingController();
+  Timer? _timer;
+
+  /// 关键词连打时后一次请求可能先返回，只认最近一次。
+  int _requestSeq = 0;
 
   @override
   void initState() {
@@ -32,14 +39,57 @@ class _HistoryPageState extends State<HistoryPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_load()));
   }
 
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
   Future<void> _load() async {
-    setState(() => _loading = true);
-    final list = await context.read<LocalDb>().getHistory(type: _filterType);
-    if (!mounted) return;
+    final seq = ++_requestSeq;
+    final db = context.read<LocalDb>();
+    final list = await db.getHistory(type: _filterType, keyword: _keyword);
+    if (!mounted || seq != _requestSeq) return;
     setState(() {
       _items = list;
       _loading = false;
     });
+  }
+
+  void _switchType(int value) {
+    if (value == _filterType) return;
+    setState(() {
+      _filterType = value;
+      _loading = true;
+    });
+    // 输入框还开着就按新分类重跑同一个关键词。
+    unawaited(_load());
+  }
+
+  void _openSearch() => setState(() => _searching = true);
+
+  void _closeSearch() {
+    _timer?.cancel();
+    _controller.clear();
+    setState(() {
+      _searching = false;
+      _keyword = '';
+    });
+    unawaited(_load());
+  }
+
+  void _onQueryChanged(String raw) {
+    _timer?.cancel();
+    _timer = Timer(const Duration(milliseconds: 200), () => _applyQuery(raw));
+  }
+
+  void _applyQuery(String raw) {
+    _timer?.cancel();
+    final next = raw.trim();
+    if (!mounted || next == _keyword) return;
+    setState(() => _keyword = next);
+    unawaited(_load());
   }
 
   Future<void> _clearAll() async {
@@ -57,16 +107,35 @@ class _HistoryPageState extends State<HistoryPage> {
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
+    final searching = _keyword.isNotEmpty;
     return FrostedPage(
       title: '浏览历史',
-      actions: [
-        if (_items.isNotEmpty)
-          IconButton(
-            onPressed: _clearAll,
-            tooltip: '清空',
-            icon: const GlyphIcon(FrostedGlyphs.delete, size: 19),
-          ),
-      ],
+      titleWidget: _searching
+          ? SearchField(
+              controller: _controller,
+              autofocus: true,
+              hintText: _filterType == 1 ? '搜索贴吧记录' : '搜索帖子记录',
+              onChanged: _onQueryChanged,
+              onSubmitted: () => _applyQuery(_controller.text),
+            )
+          : null,
+      actions: _searching
+          ? [
+              TextButton(onPressed: _closeSearch, child: const Text('取消')),
+            ]
+          : [
+              IconButton(
+                onPressed: _openSearch,
+                tooltip: '搜索',
+                icon: const GlyphIcon(FrostedGlyphs.search, size: 19),
+              ),
+              if (_items.isNotEmpty)
+                IconButton(
+                  onPressed: _clearAll,
+                  tooltip: '清空',
+                  icon: const GlyphIcon(FrostedGlyphs.delete, size: 19),
+                ),
+            ],
       body: Padding(
         padding: EdgeInsets.only(top: pageTopInset(context)),
         child: Column(
@@ -75,26 +144,42 @@ class _HistoryPageState extends State<HistoryPage> {
               padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
               child: FrostedSegmentedControl<int>(
                 value: _filterType,
-                onChanged: (v) {
-                  if (v == _filterType) return;
-                  setState(() => _filterType = v);
-                  unawaited(_load());
-                },
+                onChanged: _switchType,
                 segments: const [
                   (2, '帖子'),
                   (1, '贴吧'),
                 ],
               ),
             ),
+            if (searching && !_loading)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 6),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(
+                    '找到 ${_items.length} 条匹配记录',
+                    style: AppTextStyle.caption1
+                        .of(context)
+                        .copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                ),
+              ),
             Expanded(
               child: _loading
                   ? const FrostedLoading()
                   : _items.isEmpty
-                      ? const FrostedEmpty(
-                          title: '暂无浏览历史',
-                          icon: FrostedGlyphs.clock,
+                      ? FrostedEmpty(
+                          title: searching ? '没有匹配的历史记录' : '暂无浏览历史',
+                          message: searching
+                              ? '换个关键词，或切换到另一分类再试'
+                              : null,
+                          icon: searching
+                              ? FrostedGlyphs.search
+                              : FrostedGlyphs.clock,
                         )
                       : ListView.separated(
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
                           padding: EdgeInsets.fromLTRB(
                             14,
                             4,
@@ -146,11 +231,9 @@ class _HistoryPageState extends State<HistoryPage> {
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        Text(
+                                        _highlightedTitle(
                                           item.title,
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: AppTextStyle.subheadline
+                                          AppTextStyle.subheadline
                                               .of(context)
                                               .copyWith(
                                                 fontWeight: FontWeight.w600,
@@ -180,6 +263,41 @@ class _HistoryPageState extends State<HistoryPage> {
           ],
         ),
       ),
+    );
+  }
+
+  /// 命中处用主题色标出，没命中就退回普通文本。
+  Widget _highlightedTitle(String text, TextStyle style) {
+    final keyword = _keyword;
+    final hit = keyword.isEmpty
+        ? -1
+        : text.toLowerCase().indexOf(keyword.toLowerCase());
+    if (hit < 0) {
+      return Text(
+        text,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: style,
+      );
+    }
+    final end = hit + keyword.length;
+    return Text.rich(
+      TextSpan(
+        children: [
+          if (hit > 0) TextSpan(text: text.substring(0, hit)),
+          TextSpan(
+            text: text.substring(hit, end),
+            style: style.copyWith(
+              color: context.colorScheme.primary,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          if (end < text.length) TextSpan(text: text.substring(end)),
+        ],
+      ),
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: style,
     );
   }
 }
