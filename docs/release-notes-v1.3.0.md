@@ -7,11 +7,11 @@
 
 | 文件 | 适用 |
 | --- | --- |
-| `TiebaFrosted-1.3.0-release.apk` | 通用包（arm64-v8a + armeabi-v7a + x86_64），推荐 |
+| `TiebaFrosted-1.3.0-all.apk` | 通用包（arm64-v8a + armeabi-v7a + x86_64），推荐 |
 | `TiebaFrosted-1.3.0-arm64.apk` | 仅 arm64-v8a，体积更小 |
 
 ```powershell
-adb install -r TiebaFrosted-1.3.0-release.apk
+adb install -r TiebaFrosted-1.3.0-all.apk
 ```
 
 - 最低 Android 7.0（API 24），targetSdk 36
