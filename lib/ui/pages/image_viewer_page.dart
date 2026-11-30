@@ -17,20 +17,40 @@ import '../widgets/glyphs.dart';
 import '../widgets/press_scale.dart';
 import '../widgets/remote_image.dart';
 
+/// 看图页的「还有后续图片」加载器。
+///
+/// 帖子与楼中楼都是分页的，滑到末尾时由调用方去拉下一页楼层，把新出现的
+/// 图片按顺序交回来；[hasMore] 为 false 表示后面没有了，看图页不再追问。
+typedef ImageBatchLoader =
+    Future<({List<RichImageNode> images, bool hasMore})> Function();
+
 /// 全屏看图页：
 /// - 复用二级缓存，无缝衔接列表缩略图与原图切换（零闪黑）
 /// - 自动预加载相邻页图片
-/// - 双指手势缩放（实时倍率提示）、双击定点平滑缩放、放大后可单指拖动、
-///   深度放大时自动换原图保证细节清晰；未放大时上下拖跟手关闭。
+/// - 双指手势缩放、双击定点平滑缩放、放大后可单指拖动、
+///   深度放大时自动换原图保证细节清晰；未放大时上下拖跟手关闭
+/// - 横滑按传入顺序翻页：帖子详情传的是整条帖子（按楼层）的图片，
+///   楼中楼传的是主楼楼层 + 各条楼中楼的图片
+/// - 滑到末尾时通过 [onLoadMore] 自动把后续楼层的图片接上，不用回帖子翻页
+/// - 放大后平移范围按图片内容夹取：长图竖向按 1.6× 加权、一屏接一屏地看，
+///   铺满宽度时横向锁死防漂移，拖不进上下留白
 class ImageViewerPage extends StatefulWidget {
   const ImageViewerPage({
     super.key,
     required this.images,
     this.initialIndex = 0,
+    this.hasMore = false,
+    this.onLoadMore,
   });
 
   final List<RichImageNode> images;
   final int initialIndex;
+
+  /// 后面还有没加载进来的图片（帖子 / 楼中楼还有下一页）。
+  final bool hasMore;
+
+  /// 滑到末尾时调用，返回新增图片与「还有没有」。
+  final ImageBatchLoader? onLoadMore;
 
   @override
   State<ImageViewerPage> createState() => _ImageViewerPageState();
@@ -42,6 +62,15 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
       : widget.initialIndex.clamp(0, widget.images.length - 1);
   late final PageController _page = PageController(initialPage: _safeInitial);
   late int _index = _safeInitial;
+
+  /// 当前看图页手里的图片：初始是调用方给的快照，滑到末尾后按批追加。
+  final List<RichImageNode> _images = [];
+
+  /// 是否还有后续图片可以拉；加载器返回 false 后就固定下来。
+  late bool _hasMore = widget.hasMore && widget.onLoadMore != null;
+  bool _loadingMore = false;
+  bool _loadMoreFailed = false;
+
   final Set<int> _originIndexes = {};
   final ValueNotifier<double> _backdropAlpha = ValueNotifier<double>(1.0);
   bool _saving = false;
@@ -65,18 +94,23 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
   @override
   void initState() {
     super.initState();
+    _images.addAll(widget.images);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || widget.images.isEmpty) return;
+      if (!mounted || _images.isEmpty) return;
       if (context.read<FrostedSettings>().loadOriginImage) {
         setState(() {
-          for (var i = 0; i < widget.images.length; i++) {
-            if (widget.images[i].originUrl.isNotEmpty) {
+          for (var i = 0; i < _images.length; i++) {
+            if (_images[i].originUrl.isNotEmpty) {
               _originIndexes.add(i);
             }
           }
         });
       }
       _prefetchNeighbors(_index);
+      // 打开就停在末尾附近：先把下一批楼层拉进来，别让用户滑到空页。
+      if (_hasMore && _index >= _images.length - 2) {
+        unawaited(_requestMore());
+      }
     });
   }
 
@@ -87,10 +121,15 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
     super.dispose();
   }
 
-  RichImageNode get _current => widget.images[_index];
+  RichImageNode? get _current =>
+      _index >= 0 && _index < _images.length ? _images[_index] : null;
+
+  /// 末尾的「正在加载」占位页：`_hasMore` 时比图片多一页。
+  bool get _onLoaderPage => _hasMore && _index >= _images.length;
 
   String _urlFor(int i) {
-    final img = widget.images[i];
+    if (i < 0 || i >= _images.length) return '';
+    final img = _images[i];
     if (_originIndexes.contains(i) && img.originUrl.isNotEmpty) {
       return img.originUrl;
     }
@@ -98,10 +137,10 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
   }
 
   void _prefetchNeighbors(int center) {
-    if (widget.images.isEmpty) return;
+    if (_images.isEmpty) return;
     for (final delta in const [-1, 1]) {
       final target = center + delta;
-      if (target >= 0 && target < widget.images.length) {
+      if (target >= 0 && target < _images.length) {
         final url = _urlFor(target);
         if (url.isNotEmpty) {
           unawaited(TiebaImageCache.instance.prefetch(url));
@@ -112,11 +151,43 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
 
   /// 双指放大到一定倍率后自动换原图：缩略图放大约 1.6 倍就只剩马赛克。
   void _upgradeToOrigin(int index) {
-    if (index < 0 || index >= widget.images.length) return;
+    if (index < 0 || index >= _images.length) return;
     if (_originIndexes.contains(index)) return;
-    final img = widget.images[index];
+    final img = _images[index];
     if (img.originUrl.isEmpty || img.originUrl == img.url) return;
     setState(() => _originIndexes.add(index));
+  }
+
+  /// 滑到末尾时向调用方要下一批图片；单飞，失败后留在加载页可点重试。
+  Future<void> _requestMore() async {
+    final loader = widget.onLoadMore;
+    if (loader == null || !_hasMore || _loadingMore) return;
+    setState(() {
+      _loadingMore = true;
+      _loadMoreFailed = false;
+    });
+    try {
+      final batch = await loader();
+      if (!mounted) return;
+      setState(() {
+        _images.addAll(batch.images);
+        _hasMore = batch.hasMore;
+        _loadingMore = false;
+      });
+      if (_onLoaderPage) {
+        // 加载页被新图顶掉后 index 越界（没有新图且后面也没有了）时退到最后一张。
+        final last = _images.length - 1;
+        if (last >= 0) _animateToPage(last);
+      } else {
+        _prefetchNeighbors(_index);
+      }
+    } on Object {
+      if (!mounted) return;
+      setState(() {
+        _loadingMore = false;
+        _loadMoreFailed = true;
+      });
+    }
   }
 
   void _onPointerDown(PointerDownEvent event) {
@@ -192,7 +263,8 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
     } else if (deltaPages < -0.25 || velocity > 500) {
       target = _swipeFromIndex - 1;
     }
-    _animateToPage(target.clamp(0, widget.images.length - 1));
+    final last = _images.length - 1;
+    _animateToPage(last < 0 ? 0 : target.clamp(0, last));
   }
 
   void _cancelSwipe() {
@@ -216,12 +288,13 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
   }
 
   Future<void> _saveCurrent() async {
-    if (_saving || widget.images.isEmpty) return;
+    final current = _current;
+    if (_saving || current == null) return;
     setState(() => _saving = true);
     try {
-      final url = _current.originUrl.isNotEmpty
-          ? _current.originUrl
-          : _current.url;
+      final url = current.originUrl.isNotEmpty
+          ? current.originUrl
+          : current.url;
       await context.read<MediaSaver>().saveImageFromUrl(url);
       if (mounted) {
         HapticFeedback.lightImpact();
@@ -237,12 +310,13 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
   }
 
   Future<void> _shareCurrent() async {
-    if (_sharing || widget.images.isEmpty) return;
+    final current = _current;
+    if (_sharing || current == null) return;
     setState(() => _sharing = true);
     try {
-      final url = _current.originUrl.isNotEmpty
-          ? _current.originUrl
-          : _current.url;
+      final url = current.originUrl.isNotEmpty
+          ? current.originUrl
+          : current.url;
       final ok = await context.read<MediaSaver>().shareImageFromUrl(url);
       if (!ok && mounted) {
         showFrostedToast(context, '分享图片失败', level: BannerLevel.error);
@@ -257,6 +331,8 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
   }
 
   Future<void> _showActions() async {
+    final current = _current;
+    if (current == null) return;
     HapticFeedback.mediumImpact();
     final picked = await showFrostedChoices<String>(
       context,
@@ -277,9 +353,9 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
       case 'origin':
         setState(() => _originIndexes.add(_index));
       case 'copy':
-        final url = _current.originUrl.isNotEmpty
-            ? _current.originUrl
-            : _current.url;
+        final url = current.originUrl.isNotEmpty
+            ? current.originUrl
+            : current.url;
         await Clipboard.setData(ClipboardData(text: url));
         if (mounted) showFrostedToast(context, '已复制图片链接');
     }
@@ -289,6 +365,7 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
   Widget build(BuildContext context) {
     final top = MediaQuery.paddingOf(context).top;
     final bottom = MediaQuery.paddingOf(context).bottom;
+    final current = _current;
 
     return ValueListenableBuilder<double>(
       valueListenable: _backdropAlpha,
@@ -310,13 +387,23 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
                 // 翻页手势由本页的 Listener 接管，PageView 只渲染与承接
                 // 程序化的 jumpTo / animateToPage。
                 physics: const NeverScrollableScrollPhysics(),
-                itemCount: widget.images.length,
+                itemCount: _images.length + (_hasMore ? 1 : 0),
                 onPageChanged: (i) {
                   setState(() => _index = i);
                   _prefetchNeighbors(i);
+                  // 快到最后几张时提前拉下一批，滑过去就是现成的。
+                  if (_hasMore && i >= _images.length - 2) {
+                    unawaited(_requestMore());
+                  }
                 },
                 itemBuilder: (context, i) {
-                  final img = widget.images[i];
+                  if (i >= _images.length) {
+                    return _LoadMorePage(
+                      failed: _loadMoreFailed,
+                      onRetry: _requestMore,
+                    );
+                  }
+                  final img = _images[i];
                   final canUpgrade =
                       !_originIndexes.contains(i) &&
                       img.originUrl.isNotEmpty &&
@@ -384,7 +471,9 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
                           shape: AppShape.full,
                         ),
                         child: Text(
-                          '${_index + 1} / ${widget.images.length}',
+                          _onLoaderPage
+                              ? '加载中'
+                              : '${_index + 1} / ${_images.length}',
                           style: AppTextStyle.footnote
                               .of(context)
                               .copyWith(color: const Color(0xFFFFFFFF)),
@@ -399,10 +488,10 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
                   bottom: bottom + 16,
                   child: Row(
                     children: [
-                      if (widget.images.isNotEmpty &&
+                      if (current != null &&
                           !_originIndexes.contains(_index) &&
-                          _current.originUrl.isNotEmpty &&
-                          _current.originUrl != _current.url)
+                          current.originUrl.isNotEmpty &&
+                          current.originUrl != current.url)
                         PressScale(
                           scale: 0.94,
                           child: FrostedTapSurface(
@@ -429,9 +518,11 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
                       const Spacer(),
                       PressScale(
                         scale: 0.94,
-                        enabled: !_saving,
+                        enabled: !_saving && current != null,
                         child: FrostedTapSurface(
-                          onPressed: _saving ? null : _saveCurrent,
+                          onPressed: (_saving || current == null)
+                              ? null
+                              : _saveCurrent,
                           pill: true,
                           fill: const Color(0x77000000),
                           child: Padding(
@@ -555,13 +646,30 @@ class _ZoomableImageSlideState extends State<_ZoomableImageSlide>
   bool _dragCandidate = false;
   bool _dragging = false;
 
+  /// 放大态自己接管平移：`InteractiveViewer` 的边界按「画布」算，会把图片拖进
+  /// 上下留白，也不认竖向权重；这里按图片内容算边界，长图竖向再按权重加速。
+  int? _panPointer;
+  Offset? _panLastPosition;
+
+  /// 当前画布尺寸（`LayoutBuilder` 每帧给的最新值），平移夹取要用。
+  Size _viewport = Size.zero;
+
+  bool get _isLongImage => isLongImage(widget.aspect);
+
   void _onPointerDown(PointerDownEvent event) {
     setState(() => _pointers.add(event.pointer));
     if (_pointers.length > 1) {
       _cancelDismissDrag();
       return;
     }
-    if (_isZoomed) return;
+    if (_isZoomed) {
+      // 放大后单指直接进入平移，不再参与下拉关闭。
+      _panPointer = event.pointer;
+      _panLastPosition = event.position;
+      _dragReturnAnim.stop();
+      _zoomAnim.stop();
+      return;
+    }
     _dragPointer = event.pointer;
     _dragStart = event.position;
     _lastMovePosition = event.position;
@@ -571,6 +679,17 @@ class _ZoomableImageSlideState extends State<_ZoomableImageSlide>
   }
 
   void _onPointerMove(PointerMoveEvent event) {
+    if (event.pointer == _panPointer) {
+      if (_pointers.length > 1) {
+        _panPointer = null;
+        _panLastPosition = null;
+        return;
+      }
+      final last = _panLastPosition;
+      _panLastPosition = event.position;
+      if (last != null) _panBy(event.position - last);
+      return;
+    }
     if (event.pointer != _dragPointer) return;
     if (!_dragCandidate || _pointers.length > 1 || _isZoomed) return;
     final delta = event.position - _dragStart;
@@ -601,6 +720,10 @@ class _ZoomableImageSlideState extends State<_ZoomableImageSlide>
     final wasDragging = _dragging;
     final pointer = event.pointer;
     setState(() => _pointers.remove(pointer));
+    if (pointer == _panPointer) {
+      _panPointer = null;
+      _panLastPosition = null;
+    }
     if (pointer != _dragPointer) return;
     _dragPointer = null;
     _dragCandidate = false;
@@ -625,9 +748,62 @@ class _ZoomableImageSlideState extends State<_ZoomableImageSlide>
     _dragCandidate = false;
     _dragging = false;
     _dragPointer = null;
+    _panPointer = null;
+    _panLastPosition = null;
     _lastMovePosition = null;
     _lastMoveTime = null;
     if (_dragOffset.value != Offset.zero) _springDragBack();
+  }
+
+  /// 放大态的单指平移：只允许把图片内容拖到画布内，拖不进上下 / 左右留白；
+  /// 长图的竖向位移按 [verticalPanWeight] 加权，一屏接一屏地看更快。
+  void _panBy(Offset delta) {
+    final viewport = _viewport;
+    if (viewport.isEmpty) return;
+    final matrix = _transform.value.clone();
+    final scale = matrix.getMaxScaleOnAxis();
+    if (scale <= 1.0) return;
+    final content = containedImageSize(
+      viewport: viewport,
+      aspect: widget.aspect,
+    );
+    if (content.isEmpty) return;
+    final translation = matrix.getTranslation();
+    final nextX = _panAxis(
+      current: translation.x,
+      delta: delta.dx,
+      scale: scale,
+      viewportExtent: viewport.width,
+      contentExtent: content.width,
+    );
+    final nextY = _panAxis(
+      current: translation.y,
+      delta: delta.dy * verticalPanWeight(widget.aspect),
+      scale: scale,
+      viewportExtent: viewport.height,
+      contentExtent: content.height,
+    );
+    if (nextX == translation.x && nextY == translation.y) return;
+    matrix.setTranslationRaw(nextX, nextY, 0);
+    _transform.value = matrix;
+  }
+
+  /// 单轴夹取：内容比画布窄就锁居中；当前值已经越界时只许往回拉，避免手指一动就跳。
+  double _panAxis({
+    required double current,
+    required double delta,
+    required double scale,
+    required double viewportExtent,
+    required double contentExtent,
+  }) {
+    final bounds = panBoundsForAxis(
+      scale: scale,
+      viewportExtent: viewportExtent,
+      contentExtent: contentExtent,
+    );
+    final min = bounds.min < current ? bounds.min : current;
+    final max = bounds.max > current ? bounds.max : current;
+    return (current + delta).clamp(min, max);
   }
 
   void _springDragBack() {
@@ -769,6 +945,7 @@ class _ZoomableImageSlideState extends State<_ZoomableImageSlide>
           constraints.maxWidth.isFinite ? constraints.maxWidth : 0,
           constraints.maxHeight.isFinite ? constraints.maxHeight : 0,
         );
+        _viewport = viewport;
         _maybeAutoZoom(viewport);
         return _buildCanvas(context);
       },
@@ -804,11 +981,12 @@ class _ZoomableImageSlideState extends State<_ZoomableImageSlide>
               },
               child: InteractiveViewer(
                 transformationController: _transform,
-                // 1x 时把单指平移关掉，把横滑留给翻页、上下拖留给下拉关闭；
-                // 放大后再恢复，才能拖到画面外的细节。
-                panEnabled: _isZoomed,
+                // 单指平移交给外层 Listener：按图片内容夹边界，长图还能按权重加速。
+                // 这里只负责双指缩放与焦点跟手，避免两套平移互相打架。
+                panEnabled: false,
                 minScale: 1.0,
-                maxScale: 5.0,
+                // 极长的图要铺满宽度常常得超过 5×，长图单独放宽上限。
+                maxScale: _isLongImage ? 8.0 : 5.0,
                 onInteractionStart: _onInteractionStart,
                 onInteractionUpdate: _onInteractionUpdate,
                 onInteractionEnd: _onInteractionEnd,
@@ -825,54 +1003,59 @@ class _ZoomableImageSlideState extends State<_ZoomableImageSlide>
             ),
           ),
         ),
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 96,
-          child: IgnorePointer(
-            child: Center(child: _ZoomBadge(controller: _transform)),
-          ),
-        ),
       ],
     );
   }
 }
 
-/// 手势缩放时浮出的倍率提示，松手回到 1x 后自动淡出。
-class _ZoomBadge extends StatelessWidget {
-  const _ZoomBadge({required this.controller});
 
-  final TransformationController controller;
+
+/// 末尾的加载页：滑到这儿就开始拉下一批楼层，拉到后原地换成新图。
+class _LoadMorePage extends StatelessWidget {
+  const _LoadMorePage({required this.failed, required this.onRetry});
+
+  final bool failed;
+  final Future<void> Function() onRetry;
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<Matrix4>(
-      valueListenable: controller,
-      builder: (context, matrix, _) {
-        final scale = matrix.getMaxScaleOnAxis();
-        return AnimatedOpacity(
-          opacity: scale > 1.05 ? 1 : 0,
-          duration: const Duration(milliseconds: 160),
-          child: DecoratedBox(
-            decoration: const ShapeDecoration(
-              color: Color(0x77000000),
-              shape: AppShape.full,
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              child: Text(
-                '${scale.toStringAsFixed(1)}×',
-                style: AppTextStyle.caption1
-                    .of(context)
-                    .copyWith(
-                      color: const Color(0xFFFFFFFF),
-                      fontWeight: FontWeight.w600,
-                    ),
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (failed)
+            PressScale(
+              scale: 0.94,
+              child: FrostedTapSurface(
+                onPressed: () => onRetry(),
+                pill: true,
+                fill: const Color(0x77000000),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 9,
+                  ),
+                  child: Text(
+                    '加载失败，点此重试',
+                    style: AppTextStyle.footnote
+                        .of(context)
+                        .copyWith(color: const Color(0xFFFFFFFF)),
+                  ),
+                ),
               ),
+            )
+          else ...[
+            const ActivityIndicator(size: 20),
+            const SizedBox(height: 10),
+            Text(
+              '正在加载后面的图片…',
+              style: AppTextStyle.footnote
+                  .of(context)
+                  .copyWith(color: const Color(0xB3FFFFFF)),
             ),
-          ),
-        );
-      },
+          ],
+        ],
+      ),
     );
   }
 }

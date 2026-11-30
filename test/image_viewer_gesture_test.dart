@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,8 +23,31 @@ const _images = [
   RichImageNode(url: '', originUrl: '', width: 300, height: 200),
 ];
 
+/// 1:6 的长图：查看器开场按 [longImageAutoScale] 自动放大到 3×。
+const _longImages = [
+  RichImageNode(
+    url: '',
+    originUrl: 'https://example.com/long.jpg',
+    width: 300,
+    height: 1800,
+  ),
+];
+
+/// 三张普通图，用来验证「按传入顺序连翻」。
+const _threeImages = [
+  RichImageNode(url: '', originUrl: '', width: 300, height: 200),
+  RichImageNode(url: '', originUrl: '', width: 300, height: 200),
+  RichImageNode(url: '', originUrl: '', width: 300, height: 200),
+];
+
 /// 把看图页压在一个两层 Navigator 上，这样下拉关闭能真的 pop 掉这页。
-Future<void> _pumpViewer(WidgetTester tester) async {
+Future<void> _pumpViewer(
+  WidgetTester tester, {
+  List<RichImageNode> images = _images,
+  int initialIndex = 0,
+  bool hasMore = false,
+  ImageBatchLoader? onLoadMore,
+}) async {
   SharedPreferences.setMockInitialValues({});
   final settings = FrostedSettings(await SharedPreferences.getInstance());
   final base = frostedTheme(
@@ -50,8 +75,12 @@ Future<void> _pumpViewer(WidgetTester tester) async {
                     pageBuilder: (_, _, _) => const SizedBox.expand(),
                   ),
                   PageRouteBuilder<dynamic>(
-                    pageBuilder: (_, _, _) =>
-                        const ImageViewerPage(images: _images),
+                    pageBuilder: (_, _, _) => ImageViewerPage(
+                      images: images,
+                      initialIndex: initialIndex,
+                      hasMore: hasMore,
+                      onLoadMore: onLoadMore,
+                    ),
                   ),
                 ],
               ),
@@ -78,7 +107,7 @@ Future<void> _doubleTap(WidgetTester tester, Offset at) async {
 }
 
 void main() {
-  testWidgets('双指放大实时显示倍率并锁住翻页', (tester) async {
+  testWidgets('双指放大并锁住翻页', (tester) async {
     await _pumpViewer(tester);
     final viewer = find.byType(InteractiveViewer).last;
     final controller = _viewer(tester).transformationController!;
@@ -92,8 +121,7 @@ void main() {
     await tester.pump();
 
     expect(controller.value.getMaxScaleOnAxis(), greaterThan(1.2));
-    final badge = tester.widgetList<Text>(find.textContaining('×')).first;
-    expect(badge.data, isNot('1.0×'));
+    expect(find.textContaining('×'), findsNothing, reason: '不再显示放大倍数');
     expect(_pager(tester).page, 0);
 
     await first.up();
@@ -205,5 +233,129 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byType(ImageViewerPage), findsNothing);
+  });
+
+  testWidgets('按传入顺序连翻，初始页落在点开的那张', (tester) async {
+    await _pumpViewer(tester, images: _threeImages, initialIndex: 1);
+    await tester.pumpAndSettle();
+    expect(_pager(tester).page, 1, reason: '从点开的那张开始');
+
+    final viewer = find.byType(InteractiveViewer).last;
+    await tester.drag(viewer, const Offset(-300, 0));
+    await tester.pumpAndSettle();
+    expect(_pager(tester).page, 2, reason: '左滑看下一张');
+
+    await tester.drag(viewer, const Offset(300, 0));
+    await tester.pumpAndSettle();
+    expect(_pager(tester).page, 1, reason: '右滑回上一张');
+  });
+
+  testWidgets('长图放大后竖向拖动按 1.6 倍加权，横滑不漂移也不翻页', (tester) async {
+    await _pumpViewer(tester, images: _longImages);
+    await tester.pumpAndSettle();
+
+    final viewer = find.byType(InteractiveViewer).last;
+    final controller = _viewer(tester).transformationController!;
+    // 1:6 的长图开场铺满画布宽度：400 / (800 × 1/6) = 3×
+    expect(controller.value.getMaxScaleOnAxis(), closeTo(3.0, 0.001));
+    expect(controller.value.getTranslation().y, closeTo(0, 0.001));
+
+    await tester.drag(viewer, const Offset(0, -100));
+    await tester.pumpAndSettle();
+
+    final translation = controller.value.getTranslation();
+    expect(translation.y, closeTo(-160, 1), reason: '竖向位移按 1.6 倍权重走');
+    expect(
+      translation.x,
+      closeTo(-400, 1),
+      reason: '铺满宽度后横向锁死，竖向阅读不会左右漂移',
+    );
+    expect(_pager(tester).page, 0);
+    expect(
+      find.byType(ImageViewerPage),
+      findsOneWidget,
+      reason: '放大态竖向拖动只平移，不触发下拉关闭',
+    );
+
+    // 反向拖回顶部后再多拉，图片也不会被拖出画布
+    await tester.drag(viewer, const Offset(0, 400));
+    await tester.pumpAndSettle();
+    expect(controller.value.getTranslation().y, closeTo(0, 1));
+  });
+
+  testWidgets('普通图放大后竖向不出留白，横向仍可拖动', (tester) async {
+    await _pumpViewer(tester);
+    final viewer = find.byType(InteractiveViewer).last;
+    final controller = _viewer(tester).transformationController!;
+    await _doubleTap(tester, tester.getCenter(viewer));
+
+    final before = controller.value.getTranslation();
+    await tester.drag(viewer, const Offset(0, 120));
+    await tester.pumpAndSettle();
+    expect(
+      controller.value.getTranslation().y,
+      closeTo(before.y, 0.5),
+      reason: '2.4× 时整张图高度仍在一屏内，竖向锁居中',
+    );
+
+    final x0 = controller.value.getTranslation().x;
+    await tester.drag(viewer, const Offset(-60, 0));
+    await tester.pumpAndSettle();
+    expect(controller.value.getTranslation().x, lessThan(x0 - 30));
+  });
+
+  testWidgets('滑到末尾自动加载后续图片，没有更多后不再请求', (tester) async {
+    var calls = 0;
+    const more = RichImageNode(url: '', originUrl: '', width: 300, height: 200);
+    await _pumpViewer(
+      tester,
+      images: _threeImages,
+      initialIndex: 2,
+      hasMore: true,
+      onLoadMore: () async {
+        calls++;
+        return (images: const [more], hasMore: false);
+      },
+    );
+    await tester.pumpAndSettle();
+
+    // 打开就停在最后一张：预取一次，后面接上第 4 张。
+    expect(calls, 1);
+    expect(find.text('3 / 4'), findsOneWidget);
+
+    await tester.drag(
+      find.byType(InteractiveViewer).last,
+      const Offset(-300, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(_pager(tester).page, 3);
+    expect(find.text('4 / 4'), findsOneWidget);
+    expect(calls, 1, reason: '加载器说没有了就不再追问');
+  });
+
+  testWidgets('末尾加载页在等待时给出提示', (tester) async {
+    final pending = Completer<({List<RichImageNode> images, bool hasMore})>();
+    await _pumpViewer(
+      tester,
+      images: _images,
+      initialIndex: 1,
+      hasMore: true,
+      onLoadMore: () => pending.future,
+    );
+    await tester.pump();
+
+    await tester.drag(
+      find.byType(InteractiveViewer).last,
+      const Offset(-300, 0),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('正在加载后面的图片…'), findsOneWidget);
+
+    pending.complete((
+      images: const [RichImageNode(url: '', originUrl: '')],
+      hasMore: false,
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('正在加载后面的图片…'), findsNothing);
   });
 }

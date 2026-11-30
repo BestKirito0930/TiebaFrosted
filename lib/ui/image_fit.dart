@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' show Size;
 
 /// 宽高比（宽 / 高）。
@@ -40,3 +41,40 @@ double longImageAutoScale({
   if (displayedWidth <= 0) return 1.0;
   return (viewport.width / displayedWidth).clamp(1.0, maxScale);
 }
+
+/// 图片在画布里真正占的尺寸（`BoxFit.contain`，1× 时）。
+///
+/// 拿不到宽高比时按铺满画布处理，平移范围与旧行为一致（可以拖进留白）。
+Size containedImageSize({required Size viewport, required double? aspect}) {
+  if (viewport.width <= 0 || viewport.height <= 0) return Size.zero;
+  final ratio = (aspect != null && aspect > 0) ? aspect : null;
+  if (ratio == null) return viewport;
+  final width = math.min(viewport.width, viewport.height * ratio);
+  return Size(width, width / ratio);
+}
+
+/// 放大后单轴允许的平移范围（画布坐标）。
+///
+/// - 内容放大后仍比画布窄：锁在居中位置（`min == max`），拖不出左右 / 上下留白；
+/// - 否则夹在「内容刚好盖住画布」的区间里，可以一屏接一屏地看完整张长图。
+({double min, double max}) panBoundsForAxis({
+  required double scale,
+  required double viewportExtent,
+  required double contentExtent,
+}) {
+  if (scale <= 0 || viewportExtent <= 0 || contentExtent <= 0) {
+    return (min: 0, max: 0);
+  }
+  if (contentExtent * scale <= viewportExtent) {
+    final centered = viewportExtent * (1 - scale) / 2;
+    return (min: centered, max: centered);
+  }
+  return (
+    min: viewportExtent - scale * (viewportExtent + contentExtent) / 2,
+    max: -scale * (viewportExtent - contentExtent) / 2,
+  );
+}
+
+/// 长图放大后的竖向拖动权重：手指走 1 像素，长图内容走 1.6 像素，
+/// 一屏接一屏地看不用反复倒手；普通图保持 1:1，定位细节不飘。
+double verticalPanWeight(double? aspect) => isLongImage(aspect) ? 1.6 : 1.0;

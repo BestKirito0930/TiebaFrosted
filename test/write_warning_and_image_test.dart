@@ -251,6 +251,48 @@ void main() {
       expect(isLongImage(null), isFalse);
     });
 
+    test('放大后的平移边界按图片内容算：短轴锁居中、长轴夹在内容内', () {
+      const viewport = Size(400, 800);
+      // 1:6 的长图 contain 后是 133×800 的一条，3× 正好铺满 400 宽
+      final content = containedImageSize(viewport: viewport, aspect: 1 / 6);
+      expect(content.width, closeTo(400 / 3, 0.01));
+      expect(content.height, closeTo(800, 0.01));
+
+      final vertical = panBoundsForAxis(
+        scale: 3,
+        viewportExtent: viewport.height,
+        contentExtent: content.height,
+      );
+      expect(vertical.min, closeTo(-1600, 0.01), reason: '3× 时正好能看完 2400 高的长图');
+      expect(vertical.max, closeTo(0, 0.01), reason: '顶部对齐，不许多拉出留白');
+
+      final horizontal = panBoundsForAxis(
+        scale: 3,
+        viewportExtent: viewport.width,
+        contentExtent: content.width,
+      );
+      expect(horizontal.min, closeTo(-400, 0.01));
+      expect(horizontal.max, closeTo(-400, 0.01), reason: '铺满宽度后横向锁死');
+
+      // 普通图 2.4× 竖向仍在一屏内：锁居中，不许拖进上下留白
+      final normal = containedImageSize(viewport: viewport, aspect: 1.5);
+      final normalVertical = panBoundsForAxis(
+        scale: 2.4,
+        viewportExtent: viewport.height,
+        contentExtent: normal.height,
+      );
+      expect(normalVertical.min, closeTo(-560, 0.01));
+      expect(normalVertical.max, closeTo(-560, 0.01));
+    });
+
+    test('拿不到宽高比时按铺满画布算边界，长图竖向拖动加权 1.6', () {
+      const viewport = Size(400, 800);
+      expect(containedImageSize(viewport: viewport, aspect: null), viewport);
+      expect(verticalPanWeight(0.25), 1.6);
+      expect(verticalPanWeight(4 / 3), 1.0);
+      expect(verticalPanWeight(null), 1.0);
+    });
+
     testWidgets('查看器对长图开场自动放大，普通图维持 1x', (tester) async {
       tester.view.physicalSize = _size;
       tester.view.devicePixelRatio = 1.0;
@@ -270,7 +312,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       // 412 / (915 * 0.25) ≈ 1.80
-      expect(find.text('1.8×'), findsOneWidget);
+      expect(_viewerScale(tester), closeTo(1.8, 0.02));
+      expect(find.textContaining('×'), findsNothing, reason: '不再显示放大倍数');
 
       await tester.pumpWidget(
         _host(
@@ -284,7 +327,14 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('1.0×'), findsOneWidget);
+      expect(_viewerScale(tester), closeTo(1.0, 0.001));
     });
   });
 }
+
+/// 看图页当前倍率（直接读 `InteractiveViewer` 的变换矩阵）。
+double _viewerScale(WidgetTester tester) => tester
+    .widget<InteractiveViewer>(find.byType(InteractiveViewer).last)
+    .transformationController!
+    .value
+    .getMaxScaleOnAxis();

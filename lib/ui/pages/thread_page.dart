@@ -15,6 +15,7 @@ import '../../data/store.dart';
 import '../chrome.dart';
 import '../routes.dart';
 import '../theme.dart';
+import '../thread_images.dart';
 import '../widgets/common.dart';
 import '../widgets/copy_dialog.dart';
 import '../widgets/glyphs.dart';
@@ -543,7 +544,49 @@ class _ThreadPageState extends State<ThreadPage> {
     }
   }
 
+  /// 整条帖子（主楼 + 已加载楼层）的图片，按楼层顺序摊平。
+  List<RichImageNode> get _threadImages => imagesInPosts([
+    ?_firstFloor,
+    ..._posts,
+  ]);
+
+  /// 点任意一张图都进同一个看图页：左右滑就是按楼层顺序翻完整条帖子。
+  void _openThreadImage(List<RichImageNode> images, int index) {
+    final all = _threadImages;
+    openImageViewer(
+      context,
+      images: all.isEmpty ? images : all,
+      initialIndex: threadImageIndex(all, images, index),
+      hasMore: _hasMoreInDirection,
+      onLoadMore: _loadMoreThreadImages,
+    );
+  }
+
+  /// 看图页滑到末尾时调用：把下一批楼层拉进来，只回传新增的图片。
+  ///
+  /// 一页可能全是文字，所以最多连着补几页，直到真的补出图片或后面没有了。
+  Future<({List<RichImageNode> images, bool hasMore})>
+  _loadMoreThreadImages() async {
+    for (var attempt = 0; attempt < 5; attempt++) {
+      if (!_hasMoreInDirection) break;
+      final page = _isDesc ? _currentPage - 1 : _currentPage + 1;
+      if (page < 1) break;
+      final before = _threadImages.length;
+      await _load(page: page, reset: false);
+      if (!mounted || _loadMoreError != null) break;
+      final all = _threadImages;
+      if (all.length > before) {
+        return (images: all.sublist(before), hasMore: _hasMoreInDirection);
+      }
+    }
+    return (images: const <RichImageNode>[], hasMore: _hasMoreInDirection);
+  }
+
   Future<void> _openReplyEditor({TiebaPost? quotePost}) async {
+    if (context.read<FrostedSettings>().hideReplyComposer) {
+      showFrostedToast(context, '回帖入口已隐藏，可在「设置 → 自定义显示」重新开启');
+      return;
+    }
     if (!await ensureLoggedIn(context, reason: '登录后即可回复帖子')) return;
     if (!mounted) return;
     final ok = await openReply(
@@ -651,11 +694,12 @@ class _ThreadPageState extends State<ThreadPage> {
   Future<void> _showPostActions(TiebaPost post) async {
     final mine = _myUid > 0 && post.authorId == _myUid;
     final isOp = post.floor == 1;
+    final replyEnabled = !context.read<FrostedSettings>().hideReplyComposer;
     final picked = await showFrostedChoices<String>(
       context,
       title: '${post.floor}楼 · ${post.author.displayName}',
       choices: [
-        const FrostedChoice(value: 'reply', label: '回复此楼'),
+        if (replyEnabled) const FrostedChoice(value: 'reply', label: '回复此楼'),
         // 主楼没有楼中楼，别给一个点进去空空如也的入口。
         if (!isOp) const FrostedChoice(value: 'subposts', label: '查看楼中楼'),
         const FrostedChoice(value: 'author', label: '查看作者主页'),
@@ -888,6 +932,7 @@ class _ThreadPageState extends State<ThreadPage> {
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
     final settings = context.watch<FrostedSettings>();
+    final replyEnabled = !settings.hideReplyComposer;
     final title = _effectiveForumName.isNotEmpty
         ? '$_effectiveForumName吧'
         : '帖子详情';
@@ -916,6 +961,7 @@ class _ThreadPageState extends State<ThreadPage> {
         replyCount: _thread.replyNum,
         currentPage: _currentPage,
         totalPage: _pageInfo.effectiveTotalPage,
+        replyEnabled: replyEnabled,
         onReplyTap: () => _openReplyEditor(),
         onPageTap: _showThreadActions,
       ),
@@ -941,6 +987,7 @@ class _ThreadPageState extends State<ThreadPage> {
     FrostedSettings settings,
   ) {
     final top = pageTopInset(context);
+    final replyEnabled = !settings.hideReplyComposer;
     if (_loading && _firstFloor == null && _posts.isEmpty) {
       return FeedSkeletonList(topInset: top, count: 4);
     }
@@ -985,15 +1032,14 @@ class _ThreadPageState extends State<ThreadPage> {
                         : null,
                     onAgreeTap: () =>
                         _togglePostAgree(_firstFloor!, isFirst: true),
-                    onReplyTap: () => _openReplyEditor(),
+                    onReplyTap: replyEnabled ? () => _openReplyEditor() : null,
                     // 主楼也走同一套楼层菜单，否则「复制 / 举报」只有楼层能用。
                     onCopyTap: () => _copyPost(_firstFloor!),
                     onMoreTap: () => _showPostActions(_firstFloor!),
                     onLinkTap: (url) => openTiebaUrl(context, url),
                     onAtTap: (uid, name) =>
                         openUserProfile(context, uid: uid, initialName: name),
-                    onImageTap: (imgs, i) =>
-                        openImageViewer(context, images: imgs, initialIndex: i),
+                    onImageTap: _openThreadImage,
                     onVideoTap: (v) =>
                         openVideoPlayer(context, videoUrl: v.videoUrl),
                   ),
@@ -1109,7 +1155,9 @@ class _ThreadPageState extends State<ThreadPage> {
                           )
                         : null,
                     onAgreeTap: () => _togglePostAgree(post, isFirst: false),
-                    onReplyTap: () => _openReplyEditor(quotePost: post),
+                    onReplyTap: replyEnabled
+                        ? () => _openReplyEditor(quotePost: post)
+                        : null,
                     onCopyTap: () => _copyPost(post),
                     onSubPostsTap: () => openSubPosts(
                       context,
@@ -1125,11 +1173,7 @@ class _ThreadPageState extends State<ThreadPage> {
                     onLinkTap: (url) => openTiebaUrl(context, url),
                     onAtTap: (uid, name) =>
                         openUserProfile(context, uid: uid, initialName: name),
-                    onImageTap: (imgs, idx) => openImageViewer(
-                      context,
-                      images: imgs,
-                      initialIndex: idx,
-                    ),
+                    onImageTap: _openThreadImage,
                     onVideoTap: (v) =>
                         openVideoPlayer(context, videoUrl: v.videoUrl),
                   );
@@ -1187,6 +1231,7 @@ class _BottomReplyBar extends StatelessWidget {
     required this.totalPage,
     required this.onReplyTap,
     required this.onPageTap,
+    this.replyEnabled = true,
   });
 
   final int replyCount;
@@ -1194,6 +1239,9 @@ class _BottomReplyBar extends StatelessWidget {
   final int totalPage;
   final VoidCallback onReplyTap;
   final VoidCallback onPageTap;
+
+  /// 「隐藏回帖功能」关掉时只留翻页胶囊，不再摆一个点了没用的输入条。
+  final bool replyEnabled;
 
   @override
   Widget build(BuildContext context) {
@@ -1204,26 +1252,29 @@ class _BottomReplyBar extends StatelessWidget {
         padding: EdgeInsets.fromLTRB(14, 8, 14, bottom + 8),
         child: Row(
           children: [
-            Expanded(
-              child: FrostedTapSurface(
-                onPressed: onReplyTap,
-                pill: true,
-                fill: SurfaceLevel.card.colorOf(scheme),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  child: Text(
-                    '说点什么...',
-                    style: AppTextStyle.subheadline
-                        .of(context)
-                        .copyWith(color: scheme.onSurfaceVariant),
+            if (replyEnabled) ...[
+              Expanded(
+                child: FrostedTapSurface(
+                  onPressed: onReplyTap,
+                  pill: true,
+                  fill: SurfaceLevel.card.colorOf(scheme),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    child: Text(
+                      '说点什么...',
+                      style: AppTextStyle.subheadline
+                          .of(context)
+                          .copyWith(color: scheme.onSurfaceVariant),
+                    ),
                   ),
                 ),
               ),
-            ),
-            const SizedBox(width: 10),
+              const SizedBox(width: 10),
+            ] else
+              const Spacer(),
             FrostedTapSurface(
               onPressed: onPageTap,
               pill: true,

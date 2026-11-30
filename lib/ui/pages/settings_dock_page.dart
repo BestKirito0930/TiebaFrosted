@@ -40,7 +40,12 @@ class _SettingsDockPageState extends State<SettingsDockPage> {
 
   @override
   Widget build(BuildContext context) {
+    final settings = context.watch<FrostedSettings>();
     final isDefault = isDefaultDockTabOrder(_tabs);
+    // 「动态」入口被收起时，预览与底栏都只剩三格；顺序本身仍完整保留。
+    final visibleTabs = settings.hasFeedEntry
+        ? _tabs
+        : [for (final tab in _tabs) if (tab != DockTab.feed) tab];
     return FrostedPage(
       title: '底栏项目排序',
       actions: [
@@ -57,7 +62,7 @@ class _SettingsDockPageState extends State<SettingsDockPage> {
           14,
           MediaQuery.paddingOf(context).bottom + 24,
         ),
-        header: _Preview(tabs: _tabs),
+        header: _Preview(tabs: visibleTabs, feedHidden: !settings.hasFeedEntry),
         itemBuilder: (context, index) {
           final tab = _tabs[index];
           return Padding(
@@ -65,7 +70,11 @@ class _SettingsDockPageState extends State<SettingsDockPage> {
             padding: const EdgeInsets.only(bottom: 8),
             child: ReorderDragStartListener(
               index: index,
-              child: _DockRow(tab: tab, position: index + 1),
+              child: _DockRow(
+                tab: tab,
+                position: index + 1,
+                hidden: !settings.hasFeedEntry && tab == DockTab.feed,
+              ),
             ),
           );
         },
@@ -76,9 +85,12 @@ class _SettingsDockPageState extends State<SettingsDockPage> {
 
 /// 顶部的顺序预览：底栏被本页挡住，用一行等宽格子先看效果。
 class _Preview extends StatelessWidget {
-  const _Preview({required this.tabs});
+  const _Preview({required this.tabs, this.feedHidden = false});
 
   final List<DockTab> tabs;
+
+  /// 「动态」入口被收起时，预览只画真正会出现在底栏的格子。
+  final bool feedHidden;
 
   @override
   Widget build(BuildContext context) {
@@ -120,7 +132,10 @@ class _Preview extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4),
             child: Text(
-              '预览如上。按住任意一行拖动即可换位，松手后底栏立即按新顺序排列。',
+              feedHidden
+                  ? '预览如上（「动态」入口已在「设置 → 自定义显示」里收起，这一格不会出现在底栏，'
+                        '顺序仍然保留）。按住任意一行拖动即可换位。'
+                  : '预览如上。按住任意一行拖动即可换位，松手后底栏立即按新顺序排列。',
               style: AppTextStyle.caption1
                   .of(context)
                   .copyWith(color: scheme.onSurfaceVariant),
@@ -133,53 +148,63 @@ class _Preview extends StatelessWidget {
 }
 
 class _DockRow extends StatelessWidget {
-  const _DockRow({required this.tab, required this.position});
+  const _DockRow({
+    required this.tab,
+    required this.position,
+    this.hidden = false,
+  });
 
   final DockTab tab;
   final int position;
 
+  /// 该格当前被设置收起（只有「动态」可能），仍留在列表里以便随时恢复。
+  final bool hidden;
+
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
-    return FrostedCard(
-      child: Row(
-        children: [
-          GlyphIcon(tab.glyph, size: 20),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  tab.label,
-                  style: AppTextStyle.body
-                      .of(context)
-                      .copyWith(fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  tab.hint,
-                  style: AppTextStyle.caption1
-                      .of(context)
-                      .copyWith(color: scheme.onSurfaceVariant),
-                ),
-              ],
+    return Opacity(
+      opacity: hidden ? 0.45 : 1,
+      child: FrostedCard(
+        child: Row(
+          children: [
+            GlyphIcon(tab.glyph, size: 20),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    tab.label,
+                    style: AppTextStyle.body
+                        .of(context)
+                        .copyWith(fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    tab.hint,
+                    style: AppTextStyle.caption1
+                        .of(context)
+                        .copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            '$position',
-            style: AppTextStyle.caption1.of(context).copyWith(
+            const SizedBox(width: 8),
+            Text(
+              hidden ? '已隐藏' : '$position',
+              style: AppTextStyle.caption1.of(context).copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(width: 6),
+            GlyphIcon(
+              Glyphs.dragHandle,
+              size: 20,
               color: scheme.onSurfaceVariant,
             ),
-          ),
-          const SizedBox(width: 6),
-          GlyphIcon(
-            Glyphs.dragHandle,
-            size: 20,
-            color: scheme.onSurfaceVariant,
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

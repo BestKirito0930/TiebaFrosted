@@ -56,7 +56,7 @@ class SettingsPage extends StatelessWidget {
               FrostedListRow(
                 leading: const GlyphIcon(FrostedGlyphs.edit, size: 19),
                 title: const Text('自定义显示'),
-                subtitle: const Text('无图模式、隐藏回复、双昵称显示、评论区样式'),
+                subtitle: const Text('动态入口、回帖入口、无图模式、隐藏回复、评论区样式'),
                 trailing: const GlyphIcon(Glyphs.chevronForward, size: 16),
                 onPressed: () => openSettingsCustom(context),
               ),
@@ -76,7 +76,10 @@ class SettingsPage extends StatelessWidget {
                 leading: const GlyphIcon(FrostedGlyphs.layoutGrid, size: 19),
                 title: const Text('底栏项目排序'),
                 subtitle: Text(
-                  isDefaultDockTabOrder(settings.dockTabs)
+                  settings.hideFeedEntry
+                      ? '当前：${settings.visibleDockTabs.map((t) => t.label).join(' · ')}'
+                            '（动态已隐藏）'
+                      : isDefaultDockTabOrder(settings.dockTabs)
                       ? '默认：首页 · 动态 · 消息 · 我的'
                       : '当前：${settings.dockTabs.map((t) => t.label).join(' · ')}',
                 ),

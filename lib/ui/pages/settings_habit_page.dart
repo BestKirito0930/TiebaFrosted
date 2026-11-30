@@ -22,21 +22,24 @@ class SettingsHabitPage extends StatelessWidget {
           bottom: MediaQuery.paddingOf(context).bottom + 24,
         ),
         children: [
-          const FrostedSectionTitle('动态默认页'),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: FrostedCard(
-              child: FrostedSegmentedControl<int>(
-                value: settings.defaultFeedTab,
-                onChanged: settings.setDefaultFeedTab,
-                segments: const [
-                  (0, '推荐'),
-                  (1, '关注'),
-                  (2, '热榜'),
-                ],
+          // 「动态」入口被收起后就没有默认分栏可停，整块不显示。
+          if (settings.hasFeedEntry) ...[
+            const FrostedSectionTitle('动态默认页'),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: FrostedCard(
+                child: FrostedSegmentedControl<int>(
+                  value: settings.defaultFeedTab,
+                  onChanged: settings.setDefaultFeedTab,
+                  segments: const [
+                    (0, '推荐'),
+                    (1, '关注'),
+                    (2, '热榜'),
+                  ],
+                ),
               ),
             ),
-          ),
+          ],
           const FrostedSectionTitle('吧内默认排序'),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -105,16 +108,17 @@ class SettingsHabitPage extends StatelessWidget {
                   !settings.homeShowHistoryForum,
                 ),
               ),
-              FrostedListRow(
-                title: const Text('左右滑动切换动态页'),
-                subtitle: const Text('在推荐、关注、热榜之间横滑切换'),
-                trailing: Switch(
-                  value: settings.swipeSwitchFeed,
-                  onChanged: settings.setSwipeSwitchFeed,
+              if (settings.hasFeedEntry)
+                FrostedListRow(
+                  title: const Text('左右滑动切换动态页'),
+                  subtitle: const Text('在推荐、关注、热榜之间横滑切换'),
+                  trailing: Switch(
+                    value: settings.swipeSwitchFeed,
+                    onChanged: settings.setSwipeSwitchFeed,
+                  ),
+                  onPressed: () =>
+                      settings.setSwipeSwitchFeed(!settings.swipeSwitchFeed),
                 ),
-                onPressed: () =>
-                    settings.setSwipeSwitchFeed(!settings.swipeSwitchFeed),
-              ),
               FrostedListRow(
                 title: const Text('长按底栏「我的」快速切号'),
                 trailing: Switch(

@@ -157,6 +157,10 @@ Future<bool?> openReply(
   String? replyUserName,
   String tbs = '',
 }) async {
+  if (context.read<FrostedSettings>().hideReplyComposer) {
+    showFrostedToast(context, '回帖入口已隐藏，可在「设置 → 自定义显示」重新开启');
+    return null;
+  }
   final warning = await showWriteWarning(
     context,
     newThread: false,
@@ -253,6 +257,42 @@ Future<void> openFollowList(
   FollowListPage(uid: uid, title: title, isFans: isFans),
 );
 
+/// 贴吧网页版私信地址。
+///
+/// 私信只走百度 IM 的 WebSocket 通道（`im.tieba.baidu.com:8000`），客户端
+/// 没有可直接调用的 HTTP 接口；网页版 `im/pcmsg` 能收发文字私信，登录态
+/// 靠 [CookieVault] 推进 WebView 复用。
+///
+/// 带 [uid] 时顺手拼上 `uid` 参数：网页端认它就直接落到与该吧友的会话，
+/// 不认也只是停在私信中心，不会开错人。
+String privateMessageUrl({int uid = 0}) {
+  const base = 'https://tieba.baidu.com/im/pcmsg';
+  if (uid <= 0) return base;
+  return Uri.parse(base).replace(queryParameters: {'uid': '$uid'}).toString();
+}
+
+/// 打开网页版私信（内置浏览器）。
+///
+/// 未登录先引导登录；登录后把 Cookie 推进 WebView —— 只贴了 BDUSS 的账号
+/// 也要带上 STOKEN / BAIDUID，否则网页会把自己当成未登录。
+Future<void> openPrivateMessages(BuildContext context, {int uid = 0}) async {
+  final store = context.read<FrostedStore>();
+  if (!store.isLoggedIn) {
+    final ok = await showFrostedConfirm(
+      context,
+      title: '需要登录',
+      message: '私信需要贴吧账号登录后才能收发',
+      confirmText: '去登录',
+    );
+    if (ok != true || !context.mounted) return;
+    final loggedIn = await openLogin(context);
+    if (loggedIn != true || !context.mounted) return;
+  }
+  await store.cookies.pushToWebView();
+  if (!context.mounted) return;
+  await openWeb(context, privateMessageUrl(uid: uid), title: '私信');
+}
+
 Future<void> openUserPost(
   BuildContext context, {
   required int uid,
@@ -296,9 +336,16 @@ Future<void> openImageViewer(
   BuildContext context, {
   required List<RichImageNode> images,
   int initialIndex = 0,
+  bool hasMore = false,
+  ImageBatchLoader? onLoadMore,
 }) => pushLightboxPage(
   context,
-  ImageViewerPage(images: images, initialIndex: initialIndex),
+  ImageViewerPage(
+    images: images,
+    initialIndex: initialIndex,
+    hasMore: hasMore,
+    onLoadMore: onLoadMore,
+  ),
 );
 
 Future<void> openVideoPlayer(

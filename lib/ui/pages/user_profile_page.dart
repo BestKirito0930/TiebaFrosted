@@ -103,13 +103,20 @@ class _UserProfilePageState extends State<UserProfilePage> {
     }
   }
 
+  /// 私信入口：走网页版 `im/pcmsg`，登录态由 CookieVault 推进 WebView。
+  Future<void> _openPrivateMessage() {
+    final uid = _user.id > 0 ? _user.id : (widget.uid ?? 0);
+    return openPrivateMessages(context, uid: uid);
+  }
+
   @override
   Widget build(BuildContext context) {
     final topInset = MediaQuery.paddingOf(context).top;
     final scheme = context.colorScheme;
     final store = context.watch<FrostedStore>();
-    final isSelf = store.uid.isNotEmpty && store.uid == '${_user.id}';
-
+    // 资料还没回来时（或接口只给了空壳）用入口带进来的 uid，按钮才不会闪没。
+    final profileUid = _user.id > 0 ? _user.id : (widget.uid ?? 0);
+    final isSelf = store.uid.isNotEmpty && store.uid == '$profileUid';
     return PrismScaffold(
       bar: const ZeroAppBar(),
       body: FrostedRefresh(
@@ -197,6 +204,44 @@ class _UserProfilePageState extends State<UserProfilePage> {
                                 .copyWith(color: scheme.onSurfaceVariant),
                           ),
                         ),
+                        if (!isSelf && profileUid > 0)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: PressScale(
+                              scale: 0.94,
+                              child: FrostedTapSurface(
+                                onPressed: _openPrivateMessage,
+                                pill: true,
+                                fill: SurfaceLevel.card.colorOf(scheme),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 7,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      GlyphIcon(
+                                        FrostedGlyphs.comment,
+                                        size: 14,
+                                        color: scheme.onSurface,
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        '私信',
+                                        style: AppTextStyle.footnote
+                                            .of(context)
+                                            .copyWith(
+                                              color: scheme.onSurface,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
                         if (!isSelf && _user.portrait.isNotEmpty)
                           PressScale(
                             scale: 0.94,

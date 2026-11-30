@@ -1,7 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
 
-/// 按下即缩小的触感容器（L1 动效规范：进 90ms / 出 140ms，移动 > 10px 回弹，只动 transform）。
+/// 按下缩小的触感容器（L1 动效规范：进 90ms / 出 140ms，只动 transform）。
+///
+/// 按下后先等 [revealDelay] 再开始缩：列表滑动时手指落下很快就会超过
+/// [cancelSlop] 或触发滚动，卡片不会跟着「闪一下」；只有停住不动去点按、
+/// 长按，才会真的缩下去。滚动一旦开始，缩放直接归零，不播回弹。
 class PressScale extends StatefulWidget {
   const PressScale({
     super.key,
@@ -22,6 +28,9 @@ class _PressScaleState extends State<PressScale>
     with SingleTickerProviderStateMixin {
   static const _cancelSlop = 10.0;
 
+  /// 按住多久才开始缩：比一次滑动的起步（到达 slop）更长，点按仍能看见。
+  static const _revealDelay = Duration(milliseconds: 90);
+
   late final _press = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 90),
@@ -34,9 +43,11 @@ class _PressScaleState extends State<PressScale>
 
   int? _pointer;
   Offset? _origin;
+  Timer? _reveal;
 
   @override
   void dispose() {
+    _reveal?.cancel();
     _curve.dispose();
     _press.dispose();
     super.dispose();
@@ -47,14 +58,24 @@ class _PressScaleState extends State<PressScale>
 
   void _onDown(PointerDownEvent event) {
     if (!_active || _pointer != null) return;
+    // 正在惯性滚动时按住只是想让列表停下，不该给卡片按压缩放。
+    final scroll = Scrollable.maybeOf(context);
+    if (scroll != null && scroll.position.isScrollingNotifier.value) return;
     _pointer = event.pointer;
     _origin = event.position;
-    _press.forward();
+    _reveal?.cancel();
+    _reveal = Timer(_revealDelay, () {
+      _reveal = null;
+      if (!mounted || _pointer == null) return;
+      _press.forward();
+    });
   }
 
   void _onMove(PointerMoveEvent event) {
     if (event.pointer != _pointer) return;
-    if ((event.position - _origin!).distance > _cancelSlop) _release();
+    if ((event.position - _origin!).distance > _cancelSlop) {
+      _release(immediate: true);
+    }
   }
 
   void _onEnd(PointerEvent event) {
@@ -62,27 +83,40 @@ class _PressScaleState extends State<PressScale>
     _release();
   }
 
-  void _release() {
+  /// [immediate] 用于拖动 / 滚动：直接归零，不播 140ms 的回弹动画。
+  void _release({bool immediate = false}) {
+    _reveal?.cancel();
+    _reveal = null;
     if (_pointer == null) return;
     _pointer = null;
     _origin = null;
-    _press.reverse();
+    if (immediate) {
+      _press.value = 0;
+    } else {
+      _press.reverse();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Listener(
-      onPointerDown: _onDown,
-      onPointerMove: _onMove,
-      onPointerUp: _onEnd,
-      onPointerCancel: _onEnd,
-      child: AnimatedBuilder(
-        animation: _curve,
-        builder: (context, child) => Transform.scale(
-          scale: 1 - (1 - widget.scale) * _curve.value,
-          child: child,
+    return NotificationListener<ScrollStartNotification>(
+      onNotification: (_) {
+        _release(immediate: true);
+        return false;
+      },
+      child: Listener(
+        onPointerDown: _onDown,
+        onPointerMove: _onMove,
+        onPointerUp: _onEnd,
+        onPointerCancel: _onEnd,
+        child: AnimatedBuilder(
+          animation: _curve,
+          builder: (context, child) => Transform.scale(
+            scale: 1 - (1 - widget.scale) * _curve.value,
+            child: child,
+          ),
+          child: widget.child,
         ),
-        child: widget.child,
       ),
     );
   }

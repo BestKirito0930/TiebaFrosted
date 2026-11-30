@@ -22,6 +22,32 @@ class SettingsCustomPage extends StatelessWidget {
           bottom: MediaQuery.paddingOf(context).bottom + 24,
         ),
         children: [
+          const FrostedSectionTitle('入口精简'),
+          FrostedSettingsGroup(
+            children: [
+              FrostedListRow(
+                title: const Text('隐藏动态页入口'),
+                subtitle: const Text('底栏收起「动态」格，推荐 / 关注 / 热榜信息流整格不再出现'),
+                trailing: Switch(
+                  value: settings.hideFeedEntry,
+                  onChanged: settings.setHideFeedEntry,
+                ),
+                onPressed: () =>
+                    settings.setHideFeedEntry(!settings.hideFeedEntry),
+              ),
+              FrostedListRow(
+                title: const Text('隐藏回帖功能'),
+                subtitle: const Text('帖内回复输入条、楼层回复按钮与「回复此楼」菜单全部收起，只看不写'),
+                trailing: Switch(
+                  value: settings.hideReplyComposer,
+                  onChanged: settings.setHideReplyComposer,
+                ),
+                onPressed: () => settings.setHideReplyComposer(
+                  !settings.hideReplyComposer,
+                ),
+              ),
+            ],
+          ),
           const FrostedSectionTitle('内容精简'),
           FrostedSettingsGroup(
             children: [

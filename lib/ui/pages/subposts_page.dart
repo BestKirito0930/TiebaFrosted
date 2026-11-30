@@ -10,6 +10,7 @@ import '../../data/models.dart';
 import '../../data/repo.dart';
 import '../../data/settings.dart';
 import '../routes.dart';
+import '../thread_images.dart';
 import '../widgets/common.dart';
 import '../widgets/copy_dialog.dart';
 import '../widgets/glyphs.dart';
@@ -151,7 +152,45 @@ class _SubPostsPageState extends State<SubPostsPage> {
     }
   }
 
+  /// 主楼楼层 + 已加载楼中楼的图片，按楼层顺序摊平。
+  List<RichImageNode> get _subPostImages =>
+      imagesInSubPosts(_parentPost, _subPosts);
+
+  /// 点任意一张图都进同一个看图页：左滑就是下一层楼的那张图。
+  void _openSubPostImage(List<RichImageNode> images, int index) {
+    final all = _subPostImages;
+    openImageViewer(
+      context,
+      images: all.isEmpty ? images : all,
+      initialIndex: threadImageIndex(all, images, index),
+      hasMore: _hasMore,
+      onLoadMore: _loadMoreSubPostImages,
+    );
+  }
+
+  /// 看图页滑到末尾时调用：把下一批楼中楼拉进来，只回传新增的图片。
+  ///
+  /// 一页可能全是文字，所以最多连着补几页，直到真的补出图片或后面没有了。
+  Future<({List<RichImageNode> images, bool hasMore})>
+  _loadMoreSubPostImages() async {
+    for (var attempt = 0; attempt < 5; attempt++) {
+      if (!_hasMore) break;
+      final before = _subPostImages.length;
+      await _load(refresh: false);
+      if (!mounted || _loadMoreError != null) break;
+      final all = _subPostImages;
+      if (all.length > before) {
+        return (images: all.sublist(before), hasMore: _hasMore);
+      }
+    }
+    return (images: const <RichImageNode>[], hasMore: _hasMore);
+  }
+
   Future<void> _sendInlineReply() async {
+    if (context.read<FrostedSettings>().hideReplyComposer) {
+      showFrostedToast(context, '回帖入口已隐藏，可在「设置 → 自定义显示」重新开启');
+      return;
+    }
     final text = _input.text.trim();
     if (text.isEmpty || _sending) return;
     if (!await ensureLoggedIn(context, reason: '登录后即可回复楼中楼')) return;
@@ -258,38 +297,41 @@ class _SubPostsPageState extends State<SubPostsPage> {
     return FrostedPage(
       title: title,
       resizeToAvoidBottomInset: true,
-      foot: FrostedBlurBar(
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(14, 8, 10, bottom + 8),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _input,
-                  decoration: InputDecoration(
-                    hintText: _replyTarget != null
-                        ? '回复 ${_replyTarget!.author.displayName}...'
-                        : '回复楼层...',
-                  ),
-                  onSubmitted: (_) => _sendInlineReply(),
+      // 「隐藏回帖功能」时整条输入栏收起，楼中楼只看不写。
+      foot: settings.hideReplyComposer
+          ? null
+          : FrostedBlurBar(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(14, 8, 10, bottom + 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _input,
+                        decoration: InputDecoration(
+                          hintText: _replyTarget != null
+                              ? '回复 ${_replyTarget!.author.displayName}...'
+                              : '回复楼层...',
+                        ),
+                        onSubmitted: (_) => _sendInlineReply(),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton(
+                      onPressed: _sending ? null : _sendInlineReply,
+                      tooltip: '发送',
+                      icon: _sending
+                          ? const ActivityIndicator(size: 18)
+                          : GlyphIcon(
+                              FrostedGlyphs.send,
+                              size: 20,
+                              color: scheme.primary,
+                            ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(width: 8),
-              IconButton(
-                onPressed: _sending ? null : _sendInlineReply,
-                tooltip: '发送',
-                icon: _sending
-                    ? const ActivityIndicator(size: 18)
-                    : GlyphIcon(
-                        FrostedGlyphs.send,
-                        size: 20,
-                        color: scheme.primary,
-                      ),
-              ),
-            ],
-          ),
-        ),
-      ),
+            ),
       body: FrostedRefresh(
         topInset: pageTopInset(context),
         onRefresh: () => _load(refresh: true),
@@ -337,11 +379,7 @@ class _SubPostsPageState extends State<SubPostsPage> {
                                       : null,
                                   onLinkTap: (url) =>
                                       openTiebaUrl(context, url),
-                                  onImageTap: (imgs, i) => openImageViewer(
-                                    context,
-                                    images: imgs,
-                                    initialIndex: i,
-                                  ),
+                                  onImageTap: _openSubPostImage,
                                 ),
                                 const SizedBox(height: 12),
                               ],
@@ -398,8 +436,10 @@ class _SubPostsPageState extends State<SubPostsPage> {
                                         initialName: sub.author.displayName,
                                       )
                                     : null,
-                                onReplyTap: () =>
-                                    setState(() => _replyTarget = sub),
+                                onReplyTap: settings.hideReplyComposer
+                                    ? null
+                                    : () =>
+                                          setState(() => _replyTarget = sub),
                                 onLongPress: () => _copySubPost(sub),
                                 onAgreeTap: () => _toggleSubAgree(i),
                                 onLinkTap: (url) => openTiebaUrl(context, url),
@@ -408,11 +448,7 @@ class _SubPostsPageState extends State<SubPostsPage> {
                                   uid: uid,
                                   initialName: name,
                                 ),
-                                onImageTap: (imgs, idx) => openImageViewer(
-                                  context,
-                                  images: imgs,
-                                  initialIndex: idx,
-                                ),
+                                onImageTap: _openSubPostImage,
                               );
                             },
                           ),
