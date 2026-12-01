@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 import '../../data/models.dart';
 import '../../data/repo.dart';
 import '../../data/settings.dart';
+import '../chrome.dart';
 import '../routes.dart';
 import '../theme.dart';
 import '../widgets/capsule_tab_strip.dart';
@@ -375,6 +376,8 @@ class _ForumPageState extends State<ForumPage> {
       });
       final extra = res.signBonusPoint > 0 ? ' +${res.signBonusPoint}经验' : '';
       showFrostedToast(context, '签到成功$extra');
+      // 首页那颗等级徽章跟着变灰打勾，不用等下次下拉。
+      context.read<ChromeController>().requestHomeRefresh();
     } on Object catch (e) {
       if (!mounted) return;
       setState(() => _signing = false);

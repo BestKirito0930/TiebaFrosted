@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../data/repo.dart';
 import '../../data/settings.dart';
+import '../chrome.dart';
 import '../routes.dart';
 import '../widgets/common.dart';
 
@@ -60,6 +61,8 @@ class _SettingsOkSignPageState extends State<SettingsOkSignPage> {
         _currentStatus = summary;
       });
       showFrostedToast(context, summary);
+      // 首页的关注列表要重拉一次，等级徽章才会转成「已签」的灰底对勾。
+      context.read<ChromeController>().requestHomeRefresh();
     } on Object catch (e) {
       if (!mounted) return;
       setState(() {

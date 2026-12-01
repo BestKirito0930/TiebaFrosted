@@ -1553,10 +1553,22 @@ class TiebaApi {
       onProgress?.call((i + 1) / totalChunks);
     }
 
+    // 官方客户端返回的是驼峰字段：`picId` + `picInfo.originPic.{width,height}`
+    // （与 TiebaLite 的 UploadPictureResultBean 一致）；老接口用 `pic_id`，两种都认。
     final info = lastResp.obj('info') ?? lastResp;
-    final originPic = info.obj('origin_pic') ?? info;
-    final picId = info.str('pic_id_encode', info.str('pic_id'));
-    if (picId.isEmpty) throw const TiebaApiException(-1, '上传图片未返回 pic_id');
+    final picInfo = info.obj('picInfo') ?? info.obj('pic_info');
+    final originPic =
+        picInfo?.obj('originPic') ??
+        picInfo?.obj('origin_pic') ??
+        info.obj('originPic') ??
+        info.obj('origin_pic') ??
+        picInfo ??
+        info;
+    final picId = info.str(
+      'picId',
+      info.str('pic_id', info.str('pic_id_encode')),
+    );
+    if (picId.isEmpty) throw const TiebaApiException(-1, '上传图片未返回 picId');
     return UploadPicResult(
       picId: picId,
       width: originPic.intOf('width', width),

@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../data/dock_tabs.dart';
 import '../../data/font_scale.dart';
+import '../../data/notice_center.dart';
 import '../../data/settings.dart';
 import '../../data/store.dart';
 import '../../data/updater.dart';
@@ -130,6 +131,73 @@ class SettingsPage extends StatelessWidget {
               ),
             ],
           ),
+          const FrostedSectionTitle('通知'),
+          // 通知：回复 / @提到 都进通知中心，这里只管开关与频率。
+          Builder(
+            builder: (context) {
+              final center = context.watch<NoticeCenter>();
+              final unread = center.unreadCount;
+              return FrostedSettingsGroup(
+                children: [
+                  FrostedListRow(
+                    leading: const GlyphIcon(FrostedGlyphs.bell, size: 19),
+                    title: const Text('通知中心'),
+                    subtitle: Text(
+                      unread > 0
+                          ? '$unread 条未读 · 回复 ${center.unreadOf(NoticeKind.reply)}'
+                                ' · @提到 ${center.unreadOf(NoticeKind.at)}'
+                          : (store.isLoggedIn
+                                ? '回复与 @提到都集中在这里'
+                                : '登录后才会收到通知'),
+                    ),
+                    trailing: unread > 0
+                        ? FrostedTag(label: '$unread', color: scheme.error)
+                        : const GlyphIcon(Glyphs.chevronForward, size: 16),
+                    onPressed: () => openNoticeCenter(context),
+                  ),
+                  FrostedListRow(
+                    leading: const GlyphIcon(FrostedGlyphs.comment, size: 19),
+                    title: const Text('回复通知'),
+                    subtitle: const Text('有人回复你的帖子时提醒'),
+                    trailing: Switch(
+                      value: settings.notifyReplies,
+                      onChanged: settings.setNotifyReplies,
+                    ),
+                    onPressed: () =>
+                        settings.setNotifyReplies(!settings.notifyReplies),
+                  ),
+                  FrostedListRow(
+                    leading: const GlyphIcon(FrostedGlyphs.at, size: 19),
+                    title: const Text('@提到通知'),
+                    subtitle: const Text('有人在帖子里 @你时提醒'),
+                    trailing: Switch(
+                      value: settings.notifyAt,
+                      onChanged: settings.setNotifyAt,
+                    ),
+                    onPressed: () => settings.setNotifyAt(!settings.notifyAt),
+                  ),
+                  FrostedListRow(
+                    leading: const GlyphIcon(FrostedGlyphs.info, size: 19),
+                    title: const Text('新通知横幅'),
+                    subtitle: const Text('应用在前台时从顶上弹一条，点开进通知中心'),
+                    trailing: Switch(
+                      value: settings.notifyBanner,
+                      onChanged: settings.setNotifyBanner,
+                    ),
+                    onPressed: () =>
+                        settings.setNotifyBanner(!settings.notifyBanner),
+                  ),
+                  FrostedListRow(
+                    leading: const GlyphIcon(FrostedGlyphs.clock, size: 19),
+                    title: const Text('自动检查'),
+                    subtitle: Text(settings.notifyInterval.label),
+                    trailing: const GlyphIcon(Glyphs.chevronForward, size: 16),
+                    onPressed: () => _pickNotifyInterval(context, settings),
+                  ),
+                ],
+              );
+            },
+          ),
           const FrostedSectionTitle('偏好与系统'),
           FrostedSettingsGroup(
             children: [
@@ -197,6 +265,27 @@ class SettingsPage extends StatelessWidget {
 /// 一级菜单副标题里的分类字号百分比。
 String _percent(FrostedSettings settings, FontCategory category) =>
     '${(settings.tuningOf(category).scale * 100).round()}%';
+
+/// 选通知的自动检查频率；关掉后只在打开通知中心 / 下拉时拉取。
+Future<void> _pickNotifyInterval(
+  BuildContext context,
+  FrostedSettings settings,
+) async {
+  final picked = await showFrostedChoices<NotifyInterval>(
+    context,
+    title: '自动检查通知',
+    choices: [
+      for (final interval in NotifyInterval.values)
+        FrostedChoice(
+          value: interval,
+          label: interval.label,
+          selected: interval == settings.notifyInterval,
+        ),
+    ],
+  );
+  if (picked == null) return;
+  await settings.setNotifyInterval(picked);
+}
 
 /// 手动检查更新：有新版就弹说明，点「去更新」打开 Release 页（或 APK 直链）。
 Future<void> _checkForUpdate(BuildContext context) async {

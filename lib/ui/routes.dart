@@ -14,6 +14,7 @@ import '../data/oksign_notifier.dart';
 import '../data/repo.dart';
 import '../data/settings.dart';
 import '../data/store.dart';
+import 'chrome.dart';
 import 'nav.dart';
 import 'official_client.dart';
 import 'pages/about_page.dart';
@@ -28,6 +29,7 @@ import 'pages/hot_topic_detail_page.dart';
 import 'pages/hot_topic_list_page.dart';
 import 'pages/image_viewer_page.dart';
 import 'pages/login_page.dart';
+import 'pages/notice_center_page.dart';
 import 'pages/reply_page.dart';
 import 'pages/search_forum_page.dart';
 import 'pages/search_page.dart';
@@ -374,6 +376,10 @@ Future<void> openWeb(
 Future<void> openSettings(BuildContext context) =>
     pushPage(context, const SettingsPage());
 
+/// 通知中心：回复与 @提到 合成一条时间线，未读按账号记在本地。
+Future<void> openNoticeCenter(BuildContext context) =>
+    pushPage(context, const NoticeCenterPage());
+
 Future<void> openSettingsTheme(BuildContext context) =>
     pushPage(context, const SettingsThemePage());
 
@@ -711,7 +717,11 @@ Future<void> runOneClickOkSign(BuildContext context) async {
       text: summary,
       accent: accent,
     );
-    if (context.mounted) showFrostedToast(context, summary);
+    if (context.mounted) {
+      showFrostedToast(context, summary);
+      // 签完让首页重拉关注列表，等级徽章才会转成「已签」的灰底对勾。
+      context.read<ChromeController>().requestHomeRefresh();
+    }
   } on Object catch (e) {
     final message = cleanError(e);
     await okSignNotifier.show(

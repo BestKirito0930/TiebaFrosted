@@ -5,17 +5,17 @@ import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../data/models.dart';
+import '../../data/notice_center.dart';
 import '../../data/repo.dart';
 import '../../data/settings.dart';
 import '../../data/store.dart';
 import '../../data/tab_cache.dart';
 import '../chrome.dart';
 import '../routes.dart';
-import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/glyphs.dart';
+import '../widgets/notice_card.dart';
 import '../widgets/refresh.dart';
-import '../widgets/remote_image.dart';
 import '../widgets/segmented_capsule.dart';
 
 /// 消息通知中心：回复我的 / @我的。
@@ -250,15 +250,25 @@ class _NotificationsPageState extends State<NotificationsPage> {
           );
         }
         final item = st.items[idx];
-        return _NotificationCard(
+        final notice = NoticeItem.fromNotification(
+          item,
+          tab == 0 ? NoticeKind.reply : NoticeKind.at,
+        );
+        return NoticeCard(
           item: item,
-          onTap: () => openThread(
-            context,
-            threadId: item.threadId,
-            forumName: item.forumName,
-            postId: item.postId > 0 ? item.postId : null,
-            initialTitle: item.title,
-          ),
+          onTap: () {
+            // 在消息页读过的，通知中心就不再算未读。
+            if (notice != null) {
+              context.read<NoticeCenter>().markSeen(notice.id);
+            }
+            openThread(
+              context,
+              threadId: item.threadId,
+              forumName: item.forumName,
+              postId: item.postId > 0 ? item.postId : null,
+              initialTitle: item.title,
+            );
+          },
         );
       },
     );
@@ -302,91 +312,6 @@ class _NotificationsPageState extends State<NotificationsPage> {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _NotificationCard extends StatelessWidget {
-  const _NotificationCard({required this.item, required this.onTap});
-
-  final NotificationItem item;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = context.colorScheme;
-    return FrostedCard(
-      onPressed: onTap,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Avatar(url: item.userPortrait, size: 32),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      item.userName.isNotEmpty ? item.userName : '贴吧用户',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTextStyle.subheadline
-                          .of(context)
-                          .copyWith(fontWeight: FontWeight.w600),
-                    ),
-                    Text(
-                      joinMeta([
-                        if (item.forumName.isNotEmpty) '${item.forumName}吧',
-                        if (item.time > 0) formatTiebaTime(item.time),
-                      ]),
-                      style: AppTextStyle.caption1
-                          .of(context)
-                          .copyWith(color: scheme.onSurfaceVariant),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          if (item.content.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text(
-              item.content,
-              style: AppTextStyle.body
-                  .of(context)
-                  .copyWith(color: scheme.onSurface),
-            ),
-          ],
-          if (item.quoteContent.isNotEmpty || item.title.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Builder(
-              builder: (innerContext) {
-                final blockLevel = innerContext.surfaceLevel.next;
-                return Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(10),
-                  decoration: ShapeDecoration(
-                    color: blockLevel.colorOf(scheme),
-                    shape: AppShape.md,
-                  ),
-                  child: Text(
-                    item.quoteContent.isNotEmpty
-                        ? item.quoteContent
-                        : item.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTextStyle.footnote
-                        .of(innerContext)
-                        .copyWith(color: scheme.onSurfaceVariant),
-                  ),
-                );
-              },
-            ),
-          ],
-        ],
       ),
     );
   }

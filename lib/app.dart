@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 
 import 'data/local_db.dart';
 import 'data/media_saver.dart';
+import 'data/notice_center.dart';
 import 'data/repo.dart';
 import 'data/settings.dart';
 import 'data/store.dart';
@@ -142,6 +143,14 @@ class _TiebaFrostedAppState extends State<TiebaFrostedApp> {
         ChangeNotifierProvider<FrostedSettings>.value(value: widget.settings),
         ChangeNotifierProvider<FrostedStore>.value(value: widget.store),
         ChangeNotifierProvider<FrostedUpdater>.value(value: widget.updater),
+        // 通知中心：回复 / @提到 的未读、定时拉取与横幅都归它管；懒创建，第一次读它时才起。
+        ChangeNotifierProvider<NoticeCenter>(
+          create: (_) => NoticeCenter(
+            repo: widget.repo,
+            settings: widget.settings,
+            store: widget.store,
+          ),
+        ),
         ChangeNotifierProvider<ChromeController>(
           create: (_) => ChromeController(),
         ),

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:image_picker/image_picker.dart';
@@ -122,6 +123,22 @@ class _ReplyPageState extends State<ReplyPage> {
     });
   }
 
+  /// 只读图片头拿真实宽高，不整张解码：上传参数与 `#(pic,...)` 的尺寸都要它。
+  Future<({int width, int height})> _imageSize(File file) async {
+    ui.ImmutableBuffer? buffer;
+    ui.ImageDescriptor? descriptor;
+    try {
+      buffer = await ui.ImmutableBuffer.fromUint8List(await file.readAsBytes());
+      descriptor = await ui.ImageDescriptor.encoded(buffer);
+      return (width: descriptor.width, height: descriptor.height);
+    } on Object {
+      return (width: 1080, height: 1080);
+    } finally {
+      descriptor?.dispose();
+      buffer?.dispose();
+    }
+  }
+
   void _insertEmoji(TiebaEmoticon emo) {
     final text = _content.text;
     final sel = _content.selection;
@@ -160,9 +177,12 @@ class _ReplyPageState extends State<ReplyPage> {
             () => _statusText = '上传图片 ${i + 1}/${_images.length}...',
           );
         }
+        final size = await _imageSize(_images[i]);
         final uploaded = await repo.uploadImage(
           file: _images[i],
           forumName: widget.forumName,
+          width: size.width,
+          height: size.height,
           onProgress: (p) {
             if (mounted) {
               setState(

@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 
 import '../data/dock_tabs.dart';
 import '../data/native_channels.dart';
+import '../data/notice_center.dart';
 import '../data/settings.dart';
 import '../data/store.dart';
 import '../data/updater.dart';
@@ -35,7 +36,8 @@ class FrostedShell extends StatefulWidget {
   State<FrostedShell> createState() => _FrostedShellState();
 }
 
-class _FrostedShellState extends State<FrostedShell> {
+class _FrostedShellState extends State<FrostedShell>
+    with WidgetsBindingObserver {
   DockTab _currentTab = DockTab.home;
   final GlobalKey _dockKey = GlobalKey();
   DockTab? _lastTapTab;
@@ -43,10 +45,12 @@ class _FrostedShellState extends State<FrostedShell> {
   Timer? _longPressTimer;
   Offset? _pressStart;
   StreamSubscription<String>? _deepLinkSub;
+  NoticeCenter? _notices;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final settings = context.read<FrostedSettings>();
     final tabs = settings.visibleDockTabs;
     final startTab = settings.startTab;
@@ -54,6 +58,11 @@ class _FrostedShellState extends State<FrostedShell> {
         ? DockTab.home
         : tabs[startTab.clamp(0, tabs.length - 1)];
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      // 通知中心起来以后自己排定时拉取，新通知回到这里弹横幅。
+      final center = context.read<NoticeCenter>();
+      _notices = center..onHeadsUp = _onHeadsUp;
+      center.bootstrap();
       unawaited(_handleInitialDeepLink());
       unawaited(_notifyUpdateIfAny());
     });
@@ -61,6 +70,29 @@ class _FrostedShellState extends State<FrostedShell> {
     _deepLinkSub = NativeChannels.deepLinks().listen((link) {
       if (mounted) unawaited(openTiebaUrl(context, link));
     });
+  }
+
+  /// 切到后台别继续按分钟拉通知，回来再补一次。
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _notices?.setForeground(state == AppLifecycleState.resumed);
+  }
+
+  /// 新通知：顶上弹一条 prism 横幅，点开进通知中心。
+  void _onHeadsUp(List<NoticeItem> fresh) {
+    if (!mounted || fresh.isEmpty) return;
+    // 只在主界面（没有盖着别的页面）弹，别在图看页、登录页上面挡一层。
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+    final first = fresh.first;
+    final text = fresh.length == 1
+        ? '${first.userName} ${first.action}'
+        : '${first.userName} ${first.action}，还有 ${fresh.length - 1} 条新通知';
+    BannerHost.maybeOf(context)?.show(
+      text,
+      onTap: () {
+        if (mounted) unawaited(openNoticeCenter(context));
+      },
+    );
   }
 
   /// 冷启动静默检查一次更新；有新版本就弹一条横幅（同一版本只提醒一次）。
@@ -87,8 +119,10 @@ class _FrostedShellState extends State<FrostedShell> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _deepLinkSub?.cancel();
     _longPressTimer?.cancel();
+    if (_notices?.onHeadsUp == _onHeadsUp) _notices?.onHeadsUp = null;
     super.dispose();
   }
 

@@ -687,10 +687,14 @@ class TiebaRepo {
   Future<UploadPicResult> uploadImage({
     required File file,
     required String forumName,
+    int width = 1080,
+    int height = 1080,
     void Function(double progress)? onProgress,
   }) => api.uploadPicture(
     file: file,
     forumName: forumName,
+    width: width,
+    height: height,
     saveOrigin: settings.loadOriginImage,
     onProgress: onProgress,
   );

@@ -2,15 +2,14 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 
-import '../theme.dart';
 import 'common.dart';
 import 'glyphs.dart';
 import 'remote_image.dart';
 
 /// 贴吧卡片（关注列表、搜索吧、他人关注的吧通用）。
 ///
-/// [compact] 供「进吧」多列网格使用：没有头像和副标题，只留吧名与等级徽章，
-/// 与 TiebaLite 网格模式（`showAvatar = listSingle`）的信息密度一致。
+/// [compact] 供「进吧」多列网格使用：头像缩到 26、去掉副标题，只留吧名与等级
+/// 徽章，在 52 高的格子里仍能一眼认出是哪个吧。
 class ForumCard extends StatelessWidget {
   const ForumCard({
     super.key,
@@ -37,6 +36,16 @@ class ForumCard extends StatelessWidget {
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
 
+  /// 等级徽章：今天签过的吧变灰并在末尾打勾，没签的仍用主题色。
+  Widget _levelTag(BuildContext context) {
+    final scheme = context.colorScheme;
+    return FrostedTag(
+      label: 'Lv.$levelId',
+      color: isSigned ? scheme.onSurfaceVariant : scheme.primary,
+      icon: isSigned ? Glyphs.check : null,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
@@ -55,6 +64,16 @@ class ForumCard extends StatelessWidget {
               ),
               const SizedBox(width: 4),
             ],
+            if (avatar.isNotEmpty) ...[
+              RemoteImage(
+                url: avatar,
+                width: 26,
+                height: 26,
+                radius: AppCorner.sm,
+                placeholderColor: scheme.surfaceContainerHighest,
+              ),
+              const SizedBox(width: 8),
+            ],
             Expanded(
               child: Text(
                 '$name吧',
@@ -70,10 +89,7 @@ class ForumCard extends StatelessWidget {
             ),
             if (levelId > 0) ...[
               const SizedBox(width: 6),
-              FrostedTag(
-                label: 'Lv.$levelId',
-                color: isSigned ? context.success : scheme.primary,
-              ),
+              _levelTag(context),
             ],
           ],
         ),
@@ -118,10 +134,7 @@ class ForumCard extends StatelessWidget {
                     ],
                     if (levelId > 0) ...[
                       const SizedBox(width: 6),
-                      FrostedTag(
-                        label: 'Lv.$levelId',
-                        color: isSigned ? context.success : scheme.primary,
-                      ),
+                      _levelTag(context),
                     ],
                   ],
                 ),
@@ -142,9 +155,6 @@ class ForumCard extends StatelessWidget {
           if (trailing != null) ...[
             const SizedBox(width: 8),
             trailing!,
-          ] else if (isSigned) ...[
-            const SizedBox(width: 8),
-            FrostedTag(label: '已签', color: context.success),
           ],
         ],
       ),

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -260,5 +262,38 @@ class FrostedStore extends ChangeNotifier {
     );
     _visitedForums = await db.getHistory(type: 1, limit: 20);
     notifyListeners();
+  }
+
+  // ---- 消息通知：每个账号一份（已读 id + 最近一屏） ----
+
+  /// 这个账号上次落盘的通知状态：`items` / `seen` / `at`（上次拉取时间）。
+  Map<String, dynamic> noticeState(String uid) {
+    if (uid.isEmpty) return <String, dynamic>{};
+    final raw = prefs.getString('notice_state_$uid');
+    if (raw == null || raw.isEmpty) return <String, dynamic>{};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return <String, dynamic>{};
+      return {for (final e in decoded.entries) e.key.toString(): e.value};
+    } on FormatException {
+      return <String, dynamic>{};
+    }
+  }
+
+  void saveNoticeState(
+    String uid, {
+    required List<Map<String, dynamic>> items,
+    required List<String> seen,
+    int? checkedAt,
+  }) {
+    if (uid.isEmpty) return;
+    prefs.setString(
+      'notice_state_$uid',
+      jsonEncode({
+        'items': items,
+        'seen': seen,
+        'at': ?checkedAt,
+      }),
+    );
   }
 }

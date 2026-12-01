@@ -14,6 +14,27 @@ enum LiquidGlassLevel { off, standard, ultra }
 /// 帖子详情页评论区的楼层排版：卡片（每层一张卡）或融合（铺在页面上）。
 enum CommentStyle { card, merged }
 
+/// 通知中心的自动检查频率（[minutes] 为 0 表示只在打开时拉取）。
+enum NotifyInterval {
+  off(0, '关闭（只在下拉时拉取）'),
+  five(5, '每 5 分钟'),
+  fifteen(15, '每 15 分钟'),
+  thirty(30, '每 30 分钟'),
+  hourly(60, '每小时');
+
+  const NotifyInterval(this.minutes, this.label);
+
+  final int minutes;
+  final String label;
+
+  static NotifyInterval fromMinutes(int? minutes) {
+    for (final value in values) {
+      if (value.minutes == minutes) return value;
+    }
+    return fifteen;
+  }
+}
+
 /// 清透液态玻璃底栏默认参数（0% 磨砂 + 100% 折射）。
 const double defaultDockFrostAmount = 0.0;
 const double defaultDockRefractionAmount = 1.0;
@@ -127,6 +148,12 @@ class FrostedSettings extends ChangeNotifier {
   int autoSignMinute = 0;
   bool okSignUseOfficial = true;
 
+  // 通知：回复 / @提到 的提醒开关、前台横幅与自动检查频率
+  bool notifyReplies = true;
+  bool notifyAt = true;
+  bool notifyBanner = true;
+  NotifyInterval notifyInterval = NotifyInterval.fifteen;
+
   // 自定义与杂项
   int defaultSortType = 0; // 0 按回复时间 / 1 按发帖时间
   String feedAnchor = '';
@@ -207,6 +234,13 @@ class FrostedSettings extends ChangeNotifier {
     autoSignHour = (_prefs.getInt('auto_sign_hour') ?? 9).clamp(0, 23);
     autoSignMinute = (_prefs.getInt('auto_sign_minute') ?? 0).clamp(0, 59);
     okSignUseOfficial = _prefs.getBool('oksign_use_official') ?? true;
+
+    notifyReplies = _prefs.getBool('notify_replies') ?? true;
+    notifyAt = _prefs.getBool('notify_at') ?? true;
+    notifyBanner = _prefs.getBool('notify_banner') ?? true;
+    notifyInterval = NotifyInterval.fromMinutes(
+      _prefs.getInt('notify_interval'),
+    );
 
     defaultSortType = (_prefs.getInt('default_sort_type') ?? 0).clamp(0, 1);
     feedAnchor = _prefs.getString('feed_anchor') ?? '';
@@ -533,6 +567,34 @@ class FrostedSettings extends ChangeNotifier {
     okSignUseOfficial = value;
     notifyListeners();
     await _prefs.setBool('oksign_use_official', value);
+  }
+
+  Future<void> setNotifyReplies(bool value) async {
+    if (notifyReplies == value) return;
+    notifyReplies = value;
+    notifyListeners();
+    await _prefs.setBool('notify_replies', value);
+  }
+
+  Future<void> setNotifyAt(bool value) async {
+    if (notifyAt == value) return;
+    notifyAt = value;
+    notifyListeners();
+    await _prefs.setBool('notify_at', value);
+  }
+
+  Future<void> setNotifyBanner(bool value) async {
+    if (notifyBanner == value) return;
+    notifyBanner = value;
+    notifyListeners();
+    await _prefs.setBool('notify_banner', value);
+  }
+
+  Future<void> setNotifyInterval(NotifyInterval value) async {
+    if (notifyInterval == value) return;
+    notifyInterval = value;
+    notifyListeners();
+    await _prefs.setInt('notify_interval', value.minutes);
   }
 
   Future<void> setDefaultSortType(int value) async {

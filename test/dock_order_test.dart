@@ -13,6 +13,7 @@ import 'package:tieba_frosted/data/cookie_vault.dart';
 import 'package:tieba_frosted/data/dock_tabs.dart';
 import 'package:tieba_frosted/data/local_db.dart';
 import 'package:tieba_frosted/data/media_saver.dart';
+import 'package:tieba_frosted/data/notice_center.dart';
 import 'package:tieba_frosted/data/repo.dart';
 import 'package:tieba_frosted/data/settings.dart';
 import 'package:tieba_frosted/data/store.dart';
@@ -96,11 +97,35 @@ Future<Widget> _buildSettingsHost(FrostedSettings settings) async {
   final db = LocalDb.inMemory();
   final store = FrostedStore(db: db, prefs: prefs, cookies: CookieVault());
   await store.init();
+  final dio = Dio()..httpClientAdapter = _EmptyAdapter();
+  final api = TiebaApi(
+    device: TiebaDevice.ephemeral(),
+    dio: dio,
+    credentialProvider: () => (
+      bduss: '',
+      stoken: '',
+      tbs: '',
+      uid: '',
+      zid: '',
+      webCookie: '',
+    ),
+  );
+  final repo = TiebaRepo(
+    api: api,
+    store: store,
+    settings: settings,
+    db: db,
+    mediaSaver: MediaSaver(api.rawDio),
+  );
   return MultiProvider(
     providers: [
       ChangeNotifierProvider<FrostedSettings>.value(value: settings),
       ChangeNotifierProvider<FrostedStore>.value(value: store),
       ChangeNotifierProvider<FrostedUpdater>.value(value: FrostedUpdater(prefs)),
+      ChangeNotifierProvider<NoticeCenter>(
+        create: (_) =>
+            NoticeCenter(repo: repo, settings: settings, store: store),
+      ),
       ChangeNotifierProvider<ChromeController>.value(value: ChromeController()),
       Provider<LocalDb>.value(value: db),
     ],

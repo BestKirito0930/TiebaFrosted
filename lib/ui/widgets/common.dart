@@ -619,27 +619,41 @@ class FrostedTag extends StatelessWidget {
     required this.label,
     this.color,
     this.backgroundColor,
+    this.icon,
   });
 
   final String label;
   final Color? color;
   final Color? backgroundColor;
 
+  /// 标签末尾的小图标，例如签到完成后那个对勾。
+  final Glyph? icon;
+
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
     final fg = color ?? scheme.primary;
     final bg = backgroundColor ?? fg.withValues(alpha: 0.12);
+    final text = Text(
+      label,
+      maxLines: 1,
+      style: AppTextStyle.caption2
+          .of(context)
+          .copyWith(color: fg, fontWeight: FontWeight.w600),
+    );
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: ShapeDecoration(color: bg, shape: AppShape.xs),
-      child: Text(
-        label,
-        maxLines: 1,
-        style: AppTextStyle.caption2
-            .of(context)
-            .copyWith(color: fg, fontWeight: FontWeight.w600),
-      ),
+      child: icon == null
+          ? text
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                text,
+                const SizedBox(width: 2),
+                GlyphIcon(icon!, size: 10, color: fg),
+              ],
+            ),
     );
   }
 }
