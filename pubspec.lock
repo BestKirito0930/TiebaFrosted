@@ -108,8 +108,8 @@ packages:
   dynamic_color:
     dependency: "direct main"
     description:
-      path: "D:/coding/repos/FlClash/plugins/dynamic_color"
-      relative: false
+      path: "packages/dynamic_color"
+      relative: true
     source: path
     version: "2.1.0"
   fake_async:
@@ -578,8 +578,8 @@ packages:
   prism_ui:
     dependency: "direct main"
     description:
-      path: "D:/coding/repos/FlClash/plugins/prism_ui"
-      relative: false
+      path: "packages/prism_ui"
+      relative: true
     source: path
     version: "0.1.2"
   provider:

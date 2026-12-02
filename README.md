@@ -22,8 +22,19 @@ lib/
 
 ## 本地构建与验证
 
+`prism_ui`（GPL-3.0）与 `dynamic_color`（Apache-2.0）的源码内联在仓库 `packages/` 下，
+`pubspec.yaml` 用相对路径引用，`git clone` 之后无需任何外部本地检出即可构建：
+
+```yaml
+dependencies:
+  prism_ui:
+    path: packages/prism_ui
+  dynamic_color:
+    path: packages/dynamic_color
+```
+
 ```powershell
-cd D:\coding\TiebaFrosted
+cd TiebaFrosted
 $env:Path = "D:\tools\flutter\bin;" + $env:Path
 $env:JAVA_HOME = "C:\Program Files\Microsoft\jdk-17.0.21.102-hotspot"
 
