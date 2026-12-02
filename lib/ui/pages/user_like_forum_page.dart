@@ -51,13 +51,20 @@ class _UserLikeForumPageState extends State<UserLikeForumPage> {
     super.dispose();
   }
 
+  bool _loadMoreQueued = false;
+
   void _onScroll() {
-    if (!_scroll.hasClients) return;
+    if (!_scroll.hasClients || _loadMoreQueued) return;
     if (_scroll.offset >= _scroll.position.maxScrollExtent - 300 &&
         _hasMore &&
         !_loading &&
         !_loadingMore) {
-      unawaited(_load(refresh: false));
+      _loadMoreQueued = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _loadMoreQueued = false;
+        if (!mounted || !_hasMore || _loading || _loadingMore) return;
+        unawaited(_load(refresh: false));
+      });
     }
   }
 

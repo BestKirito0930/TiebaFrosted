@@ -247,6 +247,7 @@ class _FrostedSegmentedControlState<T> extends State<FrostedSegmentedControl<T>>
   late final CapsuleSpring _pos;
   late final CapsuleSpring _jelly;
   late final CapsuleSpring _press;
+  late final Listenable _animation;
 
   bool _dragging = false;
   int _dragHighlightIndex = -1;
@@ -263,6 +264,7 @@ class _FrostedSegmentedControlState<T> extends State<FrostedSegmentedControl<T>>
       ..addListener(_onPosTick);
     _jelly = CapsuleSpring(this, 0, rest: 1e-3);
     _press = CapsuleSpring(this, 0, rest: 2e-3);
+    _animation = Listenable.merge([_pos, _jelly, _press]);
   }
 
   @override
@@ -433,7 +435,6 @@ class _FrostedSegmentedControlState<T> extends State<FrostedSegmentedControl<T>>
     final colorScheme = context.colorScheme;
     final count = widget.segments.length;
     final baseStyle = AppTextStyle.subheadline.of(context);
-    final animation = Listenable.merge([_pos, _jelly, _press]);
 
     return Container(
       height: FrostedSegmentedControl.height,
@@ -454,7 +455,7 @@ class _FrostedSegmentedControlState<T> extends State<FrostedSegmentedControl<T>>
             onHorizontalDragEnd: (d) => _onDragEnd(d, trackWidth),
             onHorizontalDragCancel: _onDragCancel,
             child: AnimatedBuilder(
-              animation: animation,
+              animation: _animation,
               builder: (context, _) {
                 final geometry = CapsulePillGeometry.compute(
                   position: _pos.value,

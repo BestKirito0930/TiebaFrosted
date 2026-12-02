@@ -393,12 +393,19 @@ class _ReplyPageState extends State<ReplyPage> {
                 for (var i = 0; i < _images.length; i++)
                   Stack(
                     children: [
-                      ClipRSuperellipse(
+                      ClipRRect(
                         borderRadius: BorderRadius.circular(AppCorner.sm + 4),
                         child: Image.file(
                           _images[i],
                           width: 88,
                           height: 88,
+                          cacheWidth:
+                              (88 *
+                                      (MediaQuery.maybeDevicePixelRatioOf(
+                                            context,
+                                          ) ??
+                                          2.0))
+                                  .round(),
                           fit: BoxFit.cover,
                         ),
                       ),

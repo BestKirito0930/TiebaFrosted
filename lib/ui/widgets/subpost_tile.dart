@@ -22,6 +22,8 @@ class SubPostTile extends StatelessWidget {
     super.key,
     required this.subPost,
     this.lzUserId = 0,
+    this.commentStyle,
+    this.showUsername,
     this.onAuthorTap,
     this.onReplyTap,
     this.onLongPress,
@@ -33,6 +35,8 @@ class SubPostTile extends StatelessWidget {
 
   final TiebaSubPost subPost;
   final int lzUserId;
+  final CommentStyle? commentStyle;
+  final bool? showUsername;
   final VoidCallback? onAuthorTap;
   final VoidCallback? onReplyTap;
   final VoidCallback? onLongPress;
@@ -45,18 +49,33 @@ class SubPostTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final settings = context.watch<FrostedSettings>();
-    if (settings.commentStyle == CommentStyle.merged) {
-      return _buildMerged(context);
+    final CommentStyle style;
+    final bool showUser;
+    if (commentStyle != null && showUsername != null) {
+      style = commentStyle!;
+      showUser = showUsername!;
+    } else {
+      final slice = context
+          .select<
+            FrostedSettings,
+            ({CommentStyle commentStyle, bool showUsername})
+          >(
+            (s) => (
+              commentStyle: s.commentStyle,
+              showUsername: s.showBothUsernameAndNickname,
+            ),
+          );
+      style = commentStyle ?? slice.commentStyle;
+      showUser = showUsername ?? slice.showUsername;
     }
-    return _buildCard(context);
+    if (style == CommentStyle.merged) {
+      return _buildMerged(context, showUsername: showUser);
+    }
+    return _buildCard(context, showUsername: showUser);
   }
 
-  Widget _buildCard(BuildContext context) {
+  Widget _buildCard(BuildContext context, {required bool showUsername}) {
     final scheme = context.colorScheme;
-    final showUsername = context.select<FrostedSettings, bool>(
-      (s) => s.showBothUsernameAndNickname,
-    );
     final meta = joinMeta([
       if (showUsername) subPost.author.atUserName,
       if (subPost.time > 0) formatTiebaTime(subPost.time),
@@ -159,11 +178,8 @@ class SubPostTile extends StatelessWidget {
   }
 
   /// 融合样式：与楼层一致，去掉卡片底，时间·发帖地与点赞同排。
-  Widget _buildMerged(BuildContext context) {
+  Widget _buildMerged(BuildContext context, {required bool showUsername}) {
     final scheme = context.colorScheme;
-    final showUsername = context.select<FrostedSettings, bool>(
-      (s) => s.showBothUsernameAndNickname,
-    );
     final meta = joinMeta([
       if (showUsername) subPost.author.atUserName,
       if (subPost.time > 0) formatTiebaDay(subPost.time),

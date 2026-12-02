@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
@@ -56,13 +57,20 @@ class _UserPostPageState extends State<UserPostPage> {
     super.dispose();
   }
 
+  bool _loadMoreQueued = false;
+
   void _onScroll() {
-    if (!_scroll.hasClients) return;
+    if (!_scroll.hasClients || _loadMoreQueued) return;
     if (_scroll.offset >= _scroll.position.maxScrollExtent - 300 &&
         _hasMore &&
         !_loading &&
         !_loadingMore) {
-      unawaited(_load(refresh: false));
+      _loadMoreQueued = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _loadMoreQueued = false;
+        if (!mounted || !_hasMore || _loading || _loadingMore) return;
+        unawaited(_load(refresh: false));
+      });
     }
   }
 
@@ -161,6 +169,8 @@ class _UserPostPageState extends State<UserPostPage> {
                               )
                             : ListView.separated(
                                 controller: _scroll,
+                                scrollCacheExtent:
+                                    const ScrollCacheExtent.pixels(600),
                                 padding: EdgeInsets.fromLTRB(
                                   14,
                                   4,

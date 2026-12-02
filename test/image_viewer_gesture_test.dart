@@ -304,6 +304,87 @@ void main() {
     expect(controller.value.getTranslation().x, lessThan(x0 - 30));
   });
 
+  testWidgets('长图自动放大时可右滑/左滑切换到其余楼层的图片', (tester) async {
+    const mixed = [
+      RichImageNode(url: '', originUrl: '', width: 300, height: 200),
+      RichImageNode(
+        url: '',
+        originUrl: 'https://example.com/long.jpg',
+        width: 300,
+        height: 1800,
+      ),
+      RichImageNode(url: '', originUrl: '', width: 300, height: 200),
+    ];
+    await _pumpViewer(tester, images: mixed, initialIndex: 1);
+    await tester.pumpAndSettle();
+
+    final controller = _viewer(tester).transformationController!;
+    expect(controller.value.getMaxScaleOnAxis(), closeTo(3.0, 0.001));
+    expect(_pager(tester).page, closeTo(1, 0.001));
+
+    // 长图放大态直接右滑，应顺利切回上一楼层的图片（index 0）。
+    await tester.drag(
+      find.byType(InteractiveViewer).last,
+      const Offset(300, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(_pager(tester).page, closeTo(0, 0.001), reason: '长图放大时应能右滑回上一张');
+
+    // 从普通图左滑回长图（index 1），不应被相邻长图自动放大打断。
+    await tester.drag(
+      find.byType(InteractiveViewer).last,
+      const Offset(-300, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(_pager(tester).page, closeTo(1, 0.001));
+
+    // 长图放大态继续左滑，应顺利切到下一楼层的图片（index 2）。
+    await tester.drag(
+      find.byType(InteractiveViewer).last,
+      const Offset(-300, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(_pager(tester).page, closeTo(2, 0.001), reason: '长图放大时应能左滑看下一张');
+  });
+
+  testWidgets('长图进一步放大超出屏宽时，向右拖到左边缘后可继续右滑翻页', (tester) async {
+    const mixed = [
+      RichImageNode(url: '', originUrl: '', width: 300, height: 200),
+      RichImageNode(
+        url: '',
+        originUrl: 'https://example.com/long.jpg',
+        width: 300,
+        height: 1800,
+      ),
+    ];
+    await _pumpViewer(tester, images: mixed, initialIndex: 1);
+    await tester.pumpAndSettle();
+
+    // 手动把 1:6 长图放大到 6x（宽度 800 > 屏宽 400），居中在 x = -1000（左边缘 -800）。
+    final controller = _viewer(tester).transformationController!;
+    controller.value = Matrix4.identity()
+      ..translateByDouble(-1000, 0, 0, 1)
+      ..scaleByDouble(6.0, 6.0, 1.0, 1.0);
+    await tester.pump();
+
+    // 先向右滑到左边缘（未满翻页距离前只平移图片）。
+    await tester.drag(
+      find.byType(InteractiveViewer).last,
+      const Offset(180, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(_pager(tester).page, closeTo(1, 0.001));
+    expect(controller.value.getTranslation().x, closeTo(-820, 5));
+
+    // 再向右滑越过左边缘，平滑翻回上一楼层图片（index 0）。
+    await tester.drag(
+      find.byType(InteractiveViewer).last,
+      const Offset(300, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(_pager(tester).page, closeTo(0, 0.001));
+  });
+
   testWidgets('滑到末尾自动加载后续图片，没有更多后不再请求', (tester) async {
     var calls = 0;
     const more = RichImageNode(url: '', originUrl: '', width: 300, height: 200);

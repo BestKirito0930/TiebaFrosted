@@ -78,3 +78,27 @@ Size containedImageSize({required Size viewport, required double? aspect}) {
 /// 长图放大后的竖向拖动权重：手指走 1 像素，长图内容走 1.6 像素，
 /// 一屏接一屏地看不用反复倒手；普通图保持 1:1，定位细节不飘。
 double verticalPanWeight(double? aspect) => isLongImage(aspect) ? 1.6 : 1.0;
+
+/// 判断放大态图片在横向手势方向 [dx] 上是否仍有可平移余量：
+/// - `dx < 0`（手指向左滑，看图片右侧 / 翻下一张）：`translationX > bounds.min + tolerance` 时可继续平移；
+/// - `dx > 0`（手指向右滑，看图片左侧 / 翻上一张）：`translationX < bounds.max - tolerance` 时可继续平移。
+///
+/// 长图自动铺满屏宽时 `bounds.min == bounds.max`，两个方向均返回 `false`，
+/// 允许用户直接左右横滑切到其余楼层的图片，而竖向拖动仍专心阅读长图。
+bool canPanHorizontally({
+  required double dx,
+  required double scale,
+  required double translationX,
+  required double viewportWidth,
+  required double contentWidth,
+  double tolerance = 1.0,
+}) {
+  if (dx == 0 || scale <= 1.04) return false;
+  final bounds = panBoundsForAxis(
+    scale: scale,
+    viewportExtent: viewportWidth,
+    contentExtent: contentWidth,
+  );
+  if (dx < 0) return translationX > bounds.min + tolerance;
+  return translationX < bounds.max - tolerance;
+}

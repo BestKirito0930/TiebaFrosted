@@ -598,12 +598,10 @@ class TiebaRepo {
       a.nameShow != b.nameShow;
 
   /// 帖子页 / 吧首页下发的 anti tbs 是当前会话的权威值，账号里的 tbs
-  /// 缺失或过期时用它自愈（未登录时没有账号可写，直接跳过）。
+  /// 缺失或过期时静默落库自愈（未登录时跳过，不触发全树重建）。
   Future<void> _absorbTbs(String tbs) async {
     if (tbs.isEmpty) return;
-    final acc = store.currentAccount;
-    if (acc == null || acc.bduss.isEmpty || acc.tbs == tbs) return;
-    await store.saveAccount(acc.copyWith(tbs: tbs));
+    await store.updateActiveTbsSilently(tbs);
   }
 
   Future<void> opAgree({

@@ -22,9 +22,15 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // Release / Profile 走 Vulkan Impeller 避免 Skia 着色器编译卡顿与玻璃回退开销。
+        manifestPlaceholders["enableImpeller"] = "true"
     }
 
     buildTypes {
+        debug {
+            // 仅 Debug 保留 Skia 以兼容部分旧 Vulkan 驱动模拟器。
+            manifestPlaceholders["enableImpeller"] = "false"
+        }
         release {
             signingConfig = signingConfigs.getByName("debug")
         }

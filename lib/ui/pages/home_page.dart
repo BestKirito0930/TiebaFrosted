@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
@@ -148,8 +149,34 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     final chrome = context.read<ChromeController>();
-    final store = context.watch<FrostedStore>();
-    final settings = context.watch<FrostedSettings>();
+    final (:isLoggedIn, topVersion: _, visitedVersion: _) = context
+        .select<
+          FrostedStore,
+          ({bool isLoggedIn, int topVersion, int visitedVersion})
+        >(
+          (s) => (
+            isLoggedIn: s.isLoggedIn,
+            topVersion: s.topForumsVersion,
+            visitedVersion: s.visitedForumsVersion,
+          ),
+        );
+    final (:forumListSingle, :homeShowHistoryForum, :autoHideBars) = context
+        .select<
+          FrostedSettings,
+          ({
+            bool forumListSingle,
+            bool homeShowHistoryForum,
+            bool autoHideBars,
+          })
+        >(
+          (s) => (
+            forumListSingle: s.forumListSingle,
+            homeShowHistoryForum: s.homeShowHistoryForum,
+            autoHideBars: s.autoHideBars,
+          ),
+        );
+    final store = context.read<FrostedStore>();
+    final settings = context.read<FrostedSettings>();
 
     return PrismScaffold(
       bar: FrostedAppBar(
@@ -167,11 +194,10 @@ class _HomePageState extends State<HomePage> {
           PressScale(
             scale: 0.92,
             child: IconButton(
-              onPressed: () =>
-                  settings.setForumListSingle(!settings.forumListSingle),
-              tooltip: settings.forumListSingle ? '切换为网格排列' : '切换为单列排列',
+              onPressed: () => settings.setForumListSingle(!forumListSingle),
+              tooltip: forumListSingle ? '切换为网格排列' : '切换为单列排列',
               icon: GlyphIcon(
-                settings.forumListSingle
+                forumListSingle
                     ? FrostedGlyphs.layoutGrid
                     : FrostedGlyphs.layoutList,
                 size: 20,
@@ -186,7 +212,7 @@ class _HomePageState extends State<HomePage> {
               icon: const GlyphIcon(FrostedGlyphs.search, size: 20),
             ),
           ),
-          if (store.isLoggedIn)
+          if (isLoggedIn)
             PressScale(
               scale: 0.92,
               child: IconButton(
@@ -207,27 +233,33 @@ class _HomePageState extends State<HomePage> {
       ),
       body: ChromeScrollListener(
         onHiddenChanged: chrome.setHidden,
-        enabled: context.select<FrostedSettings, bool>(
-          (s) => s.autoHideBars,
-        ),
+        enabled: autoHideBars,
         child: FrostedRefresh(
           topInset: pageTopInset(context),
           onRefresh: _loadForums,
-          child: _buildForums(context, store, settings),
+          child: _buildForums(
+            context,
+            store: store,
+            isLoggedIn: isLoggedIn,
+            forumListSingle: forumListSingle,
+            homeShowHistoryForum: homeShowHistoryForum,
+          ),
         ),
       ),
     );
   }
 
   Widget _buildForums(
-    BuildContext context,
-    FrostedStore store,
-    FrostedSettings settings,
-  ) {
+    BuildContext context, {
+    required FrostedStore store,
+    required bool isLoggedIn,
+    required bool forumListSingle,
+    required bool homeShowHistoryForum,
+  }) {
     final top = pageTopInset(context);
     final bottom = pageBottomInset(context);
 
-    if (!store.isLoggedIn) {
+    if (!isLoggedIn) {
       return FrostedEmpty(
         title: '登录后查看关注的贴吧',
         message: '也可直接搜索任意贴吧浏览，无需登录',
@@ -274,7 +306,7 @@ class _HomePageState extends State<HomePage> {
       );
     }
 
-    final header = settings.homeShowHistoryForum && store.visitedForums.isNotEmpty
+    final header = homeShowHistoryForum && store.visitedForums.isNotEmpty
         ? VisitedForumsBar(
             forums: store.visitedForums,
             onForumTap: (r) => openForum(context, r.itemId),
@@ -319,10 +351,11 @@ class _HomePageState extends State<HomePage> {
     }
 
     // 网格固定两列：自适应列宽在窄屏会挤成三列，吧名被截成「xperi…」这种。
-    final listWidget = !settings.forumListSingle
+    final listWidget = !forumListSingle
         ? CustomScrollView(
             key: const ValueKey('home-forums-grid'),
             controller: _scroll,
+            scrollCacheExtent: const ScrollCacheExtent.pixels(600),
             slivers: [
               if (header != null)
                 SliverToBoxAdapter(
@@ -356,6 +389,7 @@ class _HomePageState extends State<HomePage> {
         : ListView.separated(
             key: const ValueKey('home-forums-list'),
             controller: _scroll,
+            scrollCacheExtent: const ScrollCacheExtent.pixels(600),
             padding: EdgeInsets.fromLTRB(14, top + 8, 14, bottom),
             itemCount: _forums.length + (header != null ? 1 : 0),
             separatorBuilder: (_, _) => const SizedBox(height: 8),

@@ -52,3 +52,4 @@ pubspec_overrides.yaml
 
 # Release artifacts (uploaded to GitHub Releases)
 /dist/
+android/.kotlin/

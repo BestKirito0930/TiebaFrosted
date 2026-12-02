@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
@@ -155,6 +156,7 @@ class ExploreViewState extends State<ExploreView> {
 
     return CustomScrollView(
       controller: _scroll,
+      scrollCacheExtent: const ScrollCacheExtent.pixels(600),
       slivers: [
         SliverPadding(
           padding: EdgeInsets.fromLTRB(14, top + 8, 14, 0),

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:crypto/crypto.dart';
@@ -38,6 +39,31 @@ int quantizeImageCacheWidth(int rawWidth) {
   if (rawWidth <= 768) return 768;
   if (rawWidth <= 1080) return 1080;
   return 1440;
+}
+
+/// 计算安全的图片解码目标宽度（仅降采样、不放大，并对超长图限宽防 RGBA 显存冲垮 ImageCache）。
+///
+/// [requestedWidth] 为 `null` 时（如全屏原图查看器）不做任何限宽干预。
+int? safeDecodeTargetWidth({
+  required int intrinsicWidth,
+  required int intrinsicHeight,
+  required int? requestedWidth,
+}) {
+  if (requestedWidth == null || requestedWidth <= 0) return null;
+  if (intrinsicWidth <= 0 || intrinsicHeight <= 0) return null;
+  var target = requestedWidth;
+  // 超长截屏保护：高宽比 > 3 时强制限宽并控制总像素面积，防止单张解码成数十 MB 位图冲空缓存池。
+  if (intrinsicHeight > intrinsicWidth * 3) {
+    target = math.min(target, 540);
+    const maxLongImagePixels = 4 * 1000 * 1000;
+    final ratio = intrinsicHeight / intrinsicWidth;
+    final areaSafeWidth = math.sqrt(maxLongImagePixels / ratio).floor();
+    if (areaSafeWidth < target) {
+      target = areaSafeWidth.clamp(240, target);
+    }
+  }
+  if (intrinsicWidth <= target) return null;
+  return target;
 }
 
 bool looksAnimatedImageUrl(String url) {
@@ -90,6 +116,7 @@ class TiebaImageCache {
   final LinkedHashSet<String> _noRefererUrls = LinkedHashSet<String>();
 
   Future<Directory?>? _dirFuture;
+  int _generation = 0;
   int _writesSinceTrim = 0;
   DateTime? _lastTrimAt;
   bool _trimming = false;
@@ -187,6 +214,7 @@ class TiebaImageCache {
 
   /// 清理内存字节缓存、磁盘缓存以及（可选）Flutter 解码图内存缓存。
   Future<void> clear({bool includeFlutterImageCache = true}) async {
+    _generation++;
     _memBytes.clear();
     _currentMemoryBytes = 0;
     _noRefererUrls.clear();
@@ -212,15 +240,18 @@ class TiebaImageCache {
   }
 
   Future<Uint8List> _resolveBytes(String url) async {
+    final gen = _generation;
     // 1. 检查磁盘缓存
     final file = await _fileForUrl(url);
-    if (file != null) {
+    if (file != null && gen == _generation) {
       try {
         if (await file.exists()) {
           final diskBytes = await file.readAsBytes();
           if (diskBytes.isNotEmpty && !_looksLikeHtmlError(diskBytes)) {
-            _putMemory(url, diskBytes);
-            unawaited(_touchFileIfStale(file));
+            if (gen == _generation) {
+              _putMemory(url, diskBytes);
+              unawaited(_touchFileIfStale(file));
+            }
             return diskBytes;
           }
           // 清理损坏或空缓存文件
@@ -233,9 +264,11 @@ class TiebaImageCache {
 
     // 2. 网络拉取（自动 Referer 回退并记住）
     final downloaded = await _downloadWithFallback(url);
-    _putMemory(url, downloaded);
-    if (file != null) {
-      unawaited(_writeAtomic(file, downloaded));
+    if (gen == _generation) {
+      _putMemory(url, downloaded);
+      if (file != null) {
+        unawaited(_writeAtomic(file, downloaded, gen));
+      }
     }
     return downloaded;
   }
@@ -354,16 +387,25 @@ class TiebaImageCache {
     return File(p.join(dir.path, '${cacheKeyForUrl(normalizedUrl)}.img'));
   }
 
-  Future<void> _writeAtomic(File target, Uint8List bytes) async {
+  Future<void> _writeAtomic(File target, Uint8List bytes, int gen) async {
+    if (gen != _generation) return;
     final tmp = File('${target.path}.${_tmpSeq++}.tmp');
     try {
       await tmp.writeAsBytes(bytes, flush: false);
+      if (gen != _generation) {
+        unawaited(_safeDelete(tmp));
+        return;
+      }
       if (await target.exists()) {
         try {
           await target.delete();
         } on Object {
           // Windows 上 rename 覆盖偶发冲突，先删旧文件再改名
         }
+      }
+      if (gen != _generation) {
+        unawaited(_safeDelete(tmp));
+        return;
       }
       await tmp.rename(target.path);
       _writesSinceTrim++;
@@ -410,12 +452,14 @@ class TiebaImageCache {
   Future<void> trimDiskCache() async {
     if (_trimming) return;
     _trimming = true;
+    final gen = _generation;
     try {
       final dir = await _resolveCacheDir();
-      if (dir == null || !await dir.exists()) return;
+      if (dir == null || !await dir.exists() || gen != _generation) return;
       final entries = <({File file, int size, DateTime modified})>[];
       var totalSize = 0;
       await for (final entity in dir.list(followLinks: false)) {
+        if (gen != _generation) return;
         if (entity is! File) continue;
         if (entity.path.endsWith('.tmp')) {
           unawaited(_safeDelete(entity));
@@ -434,6 +478,7 @@ class TiebaImageCache {
           // 忽略并发消失的文件
         }
       }
+      if (gen != _generation) return;
       if (totalSize <= maxDiskBytes && entries.length <= maxDiskFiles) return;
 
       entries.sort((a, b) => a.modified.compareTo(b.modified));
@@ -441,6 +486,7 @@ class TiebaImageCache {
       final targetCount = (maxDiskFiles * 0.85).round();
       var remainingCount = entries.length;
       for (final item in entries) {
+        if (gen != _generation) return;
         if (totalSize <= targetBytes && remainingCount <= targetCount) break;
         await _safeDelete(item.file);
         totalSize -= item.size;
@@ -510,9 +556,13 @@ class TiebaCachedImageProvider extends ImageProvider<TiebaCachedImageProvider> {
         getTargetSize: targetWidth == null
             ? null
             : (int intrinsicWidth, int intrinsicHeight) {
-                // 只降采样不放大，兼顾清晰度与显存占用
-                if (intrinsicWidth > targetWidth) {
-                  return ui.TargetImageSize(width: targetWidth);
+                final safeWidth = safeDecodeTargetWidth(
+                  intrinsicWidth: intrinsicWidth,
+                  intrinsicHeight: intrinsicHeight,
+                  requestedWidth: targetWidth,
+                );
+                if (safeWidth != null) {
+                  return ui.TargetImageSize(width: safeWidth);
                 }
                 return const ui.TargetImageSize();
               },

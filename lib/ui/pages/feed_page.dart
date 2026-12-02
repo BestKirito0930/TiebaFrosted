@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
@@ -171,24 +172,43 @@ class _FeedPageState extends State<FeedPage> {
     unawaited(_refreshCurrentTab());
   }
 
+  bool _recLoadMoreQueued = false;
+  bool _concernLoadMoreQueued = false;
+
   void _onRecScrollNearBottom() {
-    if (!_recScroll.hasClients) return;
+    if (!_recScroll.hasClients || _recLoadMoreQueued) return;
     final max = _recScroll.position.maxScrollExtent;
     if (max <= 0 || _recScroll.offset < max - 360) return;
     if (_tab == 0 && !_recLoading && !_recLoadingMore) {
-      unawaited(_loadRec(refresh: false));
+      _recLoadMoreQueued = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _recLoadMoreQueued = false;
+        if (!mounted || _tab != 0 || _recLoading || _recLoadingMore) return;
+        unawaited(_loadRec(refresh: false));
+      });
     }
   }
 
   void _onConcernScrollNearBottom() {
-    if (!_concernScroll.hasClients) return;
+    if (!_concernScroll.hasClients || _concernLoadMoreQueued) return;
     final max = _concernScroll.position.maxScrollExtent;
     if (max <= 0 || _concernScroll.offset < max - 360) return;
     if (_tab == 1 &&
         _concernHasMore &&
         !_concernLoading &&
         !_concernLoadingMore) {
-      unawaited(_loadConcern(refresh: false));
+      _concernLoadMoreQueued = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _concernLoadMoreQueued = false;
+        if (!mounted ||
+            _tab != 1 ||
+            !_concernHasMore ||
+            _concernLoading ||
+            _concernLoadingMore) {
+          return;
+        }
+        unawaited(_loadConcern(refresh: false));
+      });
     }
   }
 
@@ -369,7 +389,7 @@ class _FeedPageState extends State<FeedPage> {
   @override
   Widget build(BuildContext context) {
     final chrome = context.read<ChromeController>();
-    final store = context.watch<FrostedStore>();
+    final isLoggedIn = context.select<FrostedStore, bool>((s) => s.isLoggedIn);
     final swipeEnabled = context.select<FrostedSettings, bool>(
       (s) => s.swipeSwitchFeed,
     );
@@ -398,7 +418,7 @@ class _FeedPageState extends State<FeedPage> {
               icon: const GlyphIcon(FrostedGlyphs.search, size: 20),
             ),
           ),
-          if (store.isLoggedIn)
+          if (isLoggedIn)
             PressScale(
               scale: 0.92,
               child: IconButton(
@@ -434,7 +454,7 @@ class _FeedPageState extends State<FeedPage> {
               index: _tab,
               children: [
                 _buildRecTab(context),
-                _buildConcernTab(context, store),
+                _buildConcernTab(context, isLoggedIn),
                 _exploreMounted
                     ? ExploreView(key: _exploreKey)
                     : const SizedBox.shrink(),
@@ -480,6 +500,7 @@ class _FeedPageState extends State<FeedPage> {
     }
     return ListView.separated(
       controller: _recScroll,
+      scrollCacheExtent: const ScrollCacheExtent.pixels(600),
       padding: EdgeInsets.fromLTRB(14, top + 8, 14, bottom),
       itemCount: _recThreads.length + (_recLoadingMore ? 1 : 0),
       separatorBuilder: (_, _) => const SizedBox(height: 10),
@@ -533,11 +554,11 @@ class _FeedPageState extends State<FeedPage> {
     );
   }
 
-  Widget _buildConcernTab(BuildContext context, FrostedStore store) {
+  Widget _buildConcernTab(BuildContext context, bool isLoggedIn) {
     final top = pageTopInset(context);
     final bottom = pageBottomInset(context);
 
-    if (!store.isLoggedIn) {
+    if (!isLoggedIn) {
       return FrostedEmpty(
         title: '登录后查看关注动态',
         message: '这里将展示你关注的贴吧和吧友的最新动态',
@@ -578,6 +599,7 @@ class _FeedPageState extends State<FeedPage> {
     }
     return ListView.separated(
       controller: _concernScroll,
+      scrollCacheExtent: const ScrollCacheExtent.pixels(600),
       padding: EdgeInsets.fromLTRB(14, top + 8, 14, bottom),
       itemCount: _concernThreads.length + (_concernLoadingMore ? 1 : 0),
       separatorBuilder: (_, _) => const SizedBox(height: 10),

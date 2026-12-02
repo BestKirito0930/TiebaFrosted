@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -33,6 +34,7 @@ class TiebaApi {
   static const _boundary = '--------7da3d81520810*';
   static const _pbHost = 'https://tiebac.baidu.com';
   static const _officialHost = 'https://c.tieba.baidu.com';
+  static const _isolateDecodeThreshold = 32 * 1024;
   static const _hybridHost = 'https://tieba.baidu.com';
 
   final TiebaDevice device;
@@ -412,7 +414,7 @@ class TiebaApi {
       protoBytes: reqBytes,
       clientVersion: TiebaClientVersion.v12,
     );
-    return TiebaProtoCodec.decodePbPageResponse(respBytes);
+    return _decodeProto(respBytes, TiebaProtoCodec.decodePbPageResponse);
   }
 
   /// 楼中楼详情（Protobuf V22 `pb/floor?cmd=302002&format=protobuf`）。
@@ -441,7 +443,7 @@ class TiebaApi {
       clientVersion: TiebaClientVersion.v22,
       needStokenPart: false,
     );
-    return TiebaProtoCodec.decodePbFloorResponse(respBytes);
+    return _decodeProto(respBytes, TiebaProtoCodec.decodePbFloorResponse);
   }
 
   /// 吧主页（Protobuf V12 `frs/page?cmd=301001`）。
@@ -471,7 +473,7 @@ class TiebaApi {
       clientVersion: TiebaClientVersion.v12,
       extraHeaders: {'forum_name': Uri.encodeComponent(forumName)},
     );
-    return TiebaProtoCodec.decodeFrsPageResponse(respBytes);
+    return _decodeProto(respBytes, TiebaProtoCodec.decodeFrsPageResponse);
   }
 
   /// 吧内按 thread_id 批次加载更多（Protobuf V12 `frs/threadlist?cmd=301002`）。
@@ -500,7 +502,7 @@ class TiebaApi {
       protoBytes: reqBytes,
       clientVersion: TiebaClientVersion.v12,
     );
-    return TiebaProtoCodec.decodeThreadListResponse(respBytes);
+    return _decodeProto(respBytes, TiebaProtoCodec.decodeThreadListResponse);
   }
 
   /// 吧内分区列表（Protobuf V12 `frs/generalTabList?cmd=309622`）。
@@ -529,7 +531,10 @@ class TiebaApi {
       protoBytes: reqBytes,
       clientVersion: TiebaClientVersion.v12,
     );
-    return TiebaProtoCodec.decodeGeneralTabListResponse(respBytes);
+    return _decodeProto(
+      respBytes,
+      TiebaProtoCodec.decodeGeneralTabListResponse,
+    );
   }
 
   /// 个性化推荐流（Protobuf V12 `excellent/personalized?cmd=309264`）。
@@ -552,7 +557,7 @@ class TiebaApi {
       protoBytes: reqBytes,
       clientVersion: TiebaClientVersion.v12,
     );
-    return TiebaProtoCodec.decodePersonalizedResponse(respBytes);
+    return _decodeProto(respBytes, TiebaProtoCodec.decodePersonalizedResponse);
   }
 
   /// 关注流（Protobuf V11 `concern/userlike?cmd=309474`）。
@@ -576,7 +581,7 @@ class TiebaApi {
       clientVersion: TiebaClientVersion.v11,
       signed: true,
     );
-    return TiebaProtoCodec.decodeUserLikeResponse(respBytes);
+    return _decodeProto(respBytes, TiebaProtoCodec.decodeUserLikeResponse);
   }
 
   /// 发现-热议榜（Protobuf V11 `forum/hotThreadList?cmd=309661`）。
@@ -598,7 +603,7 @@ class TiebaApi {
       clientVersion: TiebaClientVersion.v11,
       signed: true,
     );
-    return TiebaProtoCodec.decodeHotThreadListResponse(respBytes);
+    return _decodeProto(respBytes, TiebaProtoCodec.decodeHotThreadListResponse);
   }
 
   /// 热门话题榜（Protobuf V11 `recommend/topicList?cmd=309289`）。
@@ -615,7 +620,7 @@ class TiebaApi {
       clientVersion: TiebaClientVersion.v11,
       signed: true,
     );
-    return TiebaProtoCodec.decodeTopicListResponse(respBytes);
+    return _decodeProto(respBytes, TiebaProtoCodec.decodeTopicListResponse);
   }
 
   /// 话题详情（Hybrid JSON `/mo/q/newtopic/topicDetail`）。
@@ -667,7 +672,7 @@ class TiebaApi {
       protoBytes: reqBytes,
       clientVersion: TiebaClientVersion.v12,
     );
-    return TiebaProtoCodec.decodeProfileResponse(respBytes);
+    return _decodeProto(respBytes, TiebaProtoCodec.decodeProfileResponse);
   }
 
   /// 用户帖子/回复列表（Protobuf V12 `feed/userpost?cmd=303002&format=protobuf`）。
@@ -736,7 +741,7 @@ class TiebaApi {
       clientVersion: TiebaClientVersion.v12,
       needStokenPart: isThread || shape == 1,
     );
-    return TiebaProtoCodec.decodeUserPostResponse(respBytes);
+    return _decodeProto(respBytes, TiebaProtoCodec.decodeUserPostResponse);
   }
 
   /// 吧资料（Protobuf V12 `forum/getforumdetail?cmd=303021&format=protobuf`）。
@@ -1549,7 +1554,7 @@ class TiebaApi {
           responseType: ResponseType.plain,
         ),
       );
-      lastResp = _decodeJsonChecked(resp.data);
+      lastResp = await _decodeJsonChecked(resp.data);
       onProgress?.call((i + 1) / totalChunks);
     }
 
@@ -1671,11 +1676,25 @@ class TiebaApi {
     }
   }
 
-  Map<String, dynamic> _decodeJsonChecked(String? raw) {
+  /// 超过 [_isolateDecodeThreshold] 的 Protobuf 响应交给后台 Isolate 解析，
+  /// 避免翻页加载大批量帖子/楼层时卡住 120Hz UI 帧。
+  Future<T> _decodeProto<T>(
+    Uint8List bytes,
+    T Function(Uint8List) decoder,
+  ) async {
+    if (bytes.length >= _isolateDecodeThreshold) {
+      return Isolate.run(() => decoder(bytes));
+    }
+    return decoder(bytes);
+  }
+
+  Future<Map<String, dynamic>> _decodeJsonChecked(String? raw) async {
     if (raw == null || raw.trim().isEmpty) {
       throw const TiebaApiException(-1, '服务端返回空响应');
     }
-    final decoded = jsonDecode(raw);
+    final decoded = raw.length >= _isolateDecodeThreshold
+        ? await Isolate.run(() => jsonDecode(raw))
+        : jsonDecode(raw);
     final map = jObj(decoded);
     if (map == null) {
       throw const TiebaApiException(-2, '响应格式异常');

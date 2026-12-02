@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
@@ -113,16 +114,17 @@ class _UserProfilePageState extends State<UserProfilePage> {
   Widget build(BuildContext context) {
     final topInset = MediaQuery.paddingOf(context).top;
     final scheme = context.colorScheme;
-    final store = context.watch<FrostedStore>();
+    final myUid = context.select<FrostedStore, String>((s) => s.uid);
     // 资料还没回来时（或接口只给了空壳）用入口带进来的 uid，按钮才不会闪没。
     final profileUid = _user.id > 0 ? _user.id : (widget.uid ?? 0);
-    final isSelf = store.uid.isNotEmpty && store.uid == '$profileUid';
+    final isSelf = myUid.isNotEmpty && myUid == '$profileUid';
     return PrismScaffold(
       bar: const ZeroAppBar(),
       body: FrostedRefresh(
         topInset: topInset + ProfileHeaderDelegate.barHeight,
         onRefresh: _load,
         child: CustomScrollView(
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           slivers: [
             SliverPersistentHeader(
               pinned: true,
@@ -183,7 +185,9 @@ class _UserProfilePageState extends State<UserProfilePage> {
                   14,
                   4,
                   14,
-                  MediaQuery.paddingOf(context).bottom + 24,
+                  _recentPosts.isNotEmpty
+                      ? 0
+                      : MediaQuery.paddingOf(context).bottom + 24,
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -403,65 +407,77 @@ class _UserProfilePageState extends State<UserProfilePage> {
                           ),
                         ),
                       )
-                    else if (_recentPosts.isNotEmpty) ...[
+                    else if (_recentPosts.isNotEmpty)
                       const FrostedSectionTitle('近期动态'),
-                      for (var i = 0; i < _recentPosts.length; i++) ...[
-                        if (i > 0) const SizedBox(height: 8),
-                        FrostedCard(
-                          onPressed: () => openThread(
-                            context,
-                            threadId: _recentPosts[i].threadId,
-                            forumId: _recentPosts[i].forumId,
-                            forumName: _recentPosts[i].forumName,
-                            initialTitle: _recentPosts[i].title,
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                _recentPosts[i].title.isNotEmpty
-                                    ? _recentPosts[i].title
-                                    : _recentPosts[i].abstractText,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTextStyle.headline
-                                    .of(context)
-                                    .copyWith(fontWeight: FontWeight.w600),
-                              ),
-                              if (_recentPosts[i].abstractText.isNotEmpty &&
-                                  _recentPosts[i].abstractText !=
-                                      _recentPosts[i].title) ...[
-                                const SizedBox(height: 4),
-                                Text(
-                                  _recentPosts[i].abstractText,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: AppTextStyle.subheadline
-                                      .of(context)
-                                      .copyWith(color: scheme.onSurfaceVariant),
-                                ),
-                              ],
-                              const SizedBox(height: 6),
-                              Text(
-                                joinMeta([
-                                  if (_recentPosts[i].forumName.isNotEmpty)
-                                    '${_recentPosts[i].forumName}吧',
-                                  if (_recentPosts[i].createTime > 0)
-                                    formatTiebaTime(_recentPosts[i].createTime),
-                                ]),
-                                style: AppTextStyle.caption1
-                                    .of(context)
-                                    .copyWith(color: scheme.onSurfaceVariant),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ],
                   ],
                 ),
               ),
             ),
+            if (!_loading && _error == null && _recentPosts.isNotEmpty)
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  14,
+                  0,
+                  14,
+                  MediaQuery.paddingOf(context).bottom + 24,
+                ),
+                sliver: SliverList.separated(
+                  itemCount: _recentPosts.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (context, i) {
+                    final post = _recentPosts[i];
+                    return FrostedCard(
+                      key: ValueKey('profile-post-${post.threadId}-${post.postId}'),
+                      onPressed: () => openThread(
+                        context,
+                        threadId: post.threadId,
+                        forumId: post.forumId,
+                        forumName: post.forumName,
+                        initialTitle: post.title,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            post.title.isNotEmpty
+                                ? post.title
+                                : post.abstractText,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTextStyle.headline
+                                .of(context)
+                                .copyWith(fontWeight: FontWeight.w600),
+                          ),
+                          if (post.abstractText.isNotEmpty &&
+                              post.abstractText != post.title) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              post.abstractText,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyle.subheadline
+                                  .of(context)
+                                  .copyWith(color: scheme.onSurfaceVariant),
+                            ),
+                          ],
+                          const SizedBox(height: 6),
+                          Text(
+                            joinMeta([
+                              if (post.forumName.isNotEmpty)
+                                '${post.forumName}吧',
+                              if (post.createTime > 0)
+                                formatTiebaTime(post.createTime),
+                            ]),
+                            style: AppTextStyle.caption1
+                                .of(context)
+                                .copyWith(color: scheme.onSurfaceVariant),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
           ],
         ),
       ),

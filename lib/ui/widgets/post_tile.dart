@@ -29,6 +29,9 @@ class PostTile extends StatelessWidget {
     this.isFirstFloor = false,
     this.replyCount,
     this.leadingTitle = '',
+    this.commentStyle,
+    this.showUsername,
+    this.hideMedia,
     this.onAuthorTap,
     this.onAgreeTap,
     this.onReplyTap,
@@ -50,6 +53,11 @@ class PostTile extends StatelessWidget {
 
   /// 正文首行的加粗标题；主楼用它承载帖子标题，不再单独占一块。
   final String leadingTitle;
+
+  /// 由列表页整体订阅后下发，避免每条楼层重复向 `FrostedSettings` 注册监听。
+  final CommentStyle? commentStyle;
+  final bool? showUsername;
+  final bool? hideMedia;
   final VoidCallback? onAuthorTap;
   final VoidCallback? onAgreeTap;
   final VoidCallback? onReplyTap;
@@ -73,20 +81,51 @@ class PostTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final settings = context.watch<FrostedSettings>();
+    final CommentStyle style;
+    final bool showUser;
+    final bool hideMediaFlag;
+    if (commentStyle != null && showUsername != null && hideMedia != null) {
+      style = commentStyle!;
+      showUser = showUsername!;
+      hideMediaFlag = hideMedia!;
+    } else {
+      final slice = context
+          .select<
+            FrostedSettings,
+            ({CommentStyle commentStyle, bool showUsername, bool hideMedia})
+          >(
+            (s) => (
+              commentStyle: s.commentStyle,
+              showUsername: s.showBothUsernameAndNickname,
+              hideMedia: s.hideMedia,
+            ),
+          );
+      style = commentStyle ?? slice.commentStyle;
+      showUser = showUsername ?? slice.showUsername;
+      hideMediaFlag = hideMedia ?? slice.hideMedia;
+    }
     // 首楼（主楼）始终是一张卡片：融合样式只改回复区。楼中楼页顶部那块
     // 虽然也带 isFirstFloor，但它是被点开的普通楼层，仍跟随融合排版。
-    if (settings.commentStyle == CommentStyle.merged && !_isMainPost) {
-      return _buildMerged(context, settings);
+    if (style == CommentStyle.merged && !_isMainPost) {
+      return _buildMerged(
+        context,
+        showUsername: showUser,
+        hideMedia: hideMediaFlag,
+      );
     }
-    return _buildCard(context, settings);
+    return _buildCard(
+      context,
+      showUsername: showUser,
+      hideMedia: hideMediaFlag,
+    );
   }
 
-  Widget _buildCard(BuildContext context, FrostedSettings settings) {
+  Widget _buildCard(
+    BuildContext context, {
+    required bool showUsername,
+    required bool hideMedia,
+  }) {
     final scheme = context.colorScheme;
-    final showUsername = context.select<FrostedSettings, bool>(
-      (s) => s.showBothUsernameAndNickname,
-    );
     final meta = joinMeta([
       // 昵称占标题行，用户名以 @ 形式排在第二行最前。
       if (showUsername) post.author.atUserName,
@@ -188,14 +227,17 @@ class PostTile extends StatelessWidget {
             ),
             const SizedBox(height: 6),
           ],
-          _buildContent(context, settings, scheme, merged: false),
+          _buildContent(context, hideMedia: hideMedia, scheme: scheme),
           if (!isFirstFloor &&
               (post.subPosts.isNotEmpty || post.subPostNumber > 0)) ...[
             const SizedBox(height: 10),
             // 卡片内层的底色要取卡片这一层的下一级，所以取内层 context。
             Builder(
-              builder: (innerContext) =>
-                  _buildCardSubPosts(innerContext, scheme),
+              builder: (innerContext) => _buildCardSubPosts(
+                innerContext,
+                scheme,
+                showUsername: showUsername,
+              ),
             ),
           ],
           const SizedBox(height: 10),
@@ -246,11 +288,12 @@ class PostTile extends StatelessWidget {
   /// 融合样式：没有卡片底、没有独立操作栏，楼层像官方客户端一样贴在页面底色上。
   /// 字号与卡片样式回复区对齐（作者与回复正文 15pt，时间/赞 12pt，楼中楼横条 13pt），
   /// 保持在主楼正文（17pt）之下。
-  Widget _buildMerged(BuildContext context, FrostedSettings settings) {
+  Widget _buildMerged(
+    BuildContext context, {
+    required bool showUsername,
+    required bool hideMedia,
+  }) {
     final scheme = context.colorScheme;
-    final showUsername = context.select<FrostedSettings, bool>(
-      (s) => s.showBothUsernameAndNickname,
-    );
     final meta = joinMeta([
       if (showUsername) post.author.atUserName,
       if (post.time > 0) formatTiebaDay(post.time),
@@ -330,7 +373,7 @@ class PostTile extends StatelessWidget {
                     ),
                   ],
                   const SizedBox(height: 5),
-                  _buildContent(context, settings, scheme, merged: true),
+                  _buildContent(context, hideMedia: hideMedia, scheme: scheme),
                   const SizedBox(height: 6),
                   Row(
                     children: [
@@ -365,10 +408,9 @@ class PostTile extends StatelessWidget {
   }
 
   Widget _buildContent(
-    BuildContext context,
-    FrostedSettings settings,
-    ColorScheme scheme, {
-    required bool merged,
+    BuildContext context, {
+    required bool hideMedia,
+    required ColorScheme scheme,
   }) {
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
@@ -380,7 +422,7 @@ class PostTile extends StatelessWidget {
             },
       child: TiebaRichContent(
         nodes: post.content,
-        hideMedia: settings.hideMedia,
+        hideMedia: hideMedia,
         style: context
             .tuneText(
               _isMainPost ? AppTextStyle.body : AppTextStyle.subheadline,
@@ -395,7 +437,11 @@ class PostTile extends StatelessWidget {
     );
   }
 
-  Widget _buildCardSubPosts(BuildContext context, ColorScheme scheme) {
+  Widget _buildCardSubPosts(
+    BuildContext context,
+    ColorScheme scheme, {
+    required bool showUsername,
+  }) {
     final blockLevel = context.surfaceLevel.next;
     final blockBg = blockLevel.colorOf(scheme);
     return FrostedTapSurface(
@@ -416,6 +462,7 @@ class PostTile extends StatelessWidget {
                   _SubPostPreviewLine(
                     sub: post.subPosts[i],
                     lzUserId: lzUserId,
+                    showUsername: showUsername,
                   ),
                 ],
                 if (post.subPostNumber > post.subPosts.length ||
@@ -597,17 +644,19 @@ class _MergedMoreButton extends StatelessWidget {
 }
 
 class _SubPostPreviewLine extends StatelessWidget {
-  const _SubPostPreviewLine({required this.sub, required this.lzUserId});
+  const _SubPostPreviewLine({
+    required this.sub,
+    required this.lzUserId,
+    required this.showUsername,
+  });
 
   final TiebaSubPost sub;
   final int lzUserId;
+  final bool showUsername;
 
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
-    final showUsername = context.select<FrostedSettings, bool>(
-      (s) => s.showBothUsernameAndNickname,
-    );
     final style = context
         .tuneText(AppTextStyle.subheadline, FontCategory.subpost)
         .copyWith(color: scheme.onSurface);

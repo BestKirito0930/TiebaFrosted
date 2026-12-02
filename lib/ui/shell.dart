@@ -283,21 +283,60 @@ class _FrostedShellState extends State<FrostedShell>
 
   @override
   Widget build(BuildContext context) {
-    final store = context.watch<FrostedStore>();
-    final settings = context.watch<FrostedSettings>();
+    // 仅订阅主壳关心的最小字段集合，避免进吧历史写入、无关设置调整或顶/底栏显隐触发四栏整树重建。
+    final (:isLoggedIn, :accountKey, :portrait) = context
+        .select<FrostedStore, ({bool isLoggedIn, String accountKey, String portrait})>(
+          (s) => (
+            isLoggedIn: s.isLoggedIn,
+            accountKey: s.activeUid ?? 'guest',
+            portrait: s.isLoggedIn ? (s.currentAccount?.portrait ?? '') : '',
+          ),
+        );
+    final (
+      :profileTabAvatar,
+      :visibleTabsSig,
+      :liquidGlass,
+      :dockGlassStyle,
+      :dockFrostAmount,
+      :dockRefractionAmount,
+    ) = context
+        .select<
+          FrostedSettings,
+          ({
+            bool profileTabAvatar,
+            String visibleTabsSig,
+            LiquidGlassLevel liquidGlass,
+            DockGlassPreset dockGlassStyle,
+            double dockFrostAmount,
+            double dockRefractionAmount,
+          })
+        >(
+          (s) => (
+            profileTabAvatar: s.profileTabAvatar,
+            visibleTabsSig: s.visibleDockTabs.map((t) => t.name).join(','),
+            liquidGlass: s.liquidGlass,
+            dockGlassStyle: s.dockGlassStyle,
+            dockFrostAmount: s.dockFrostAmount,
+            dockRefractionAmount: s.dockRefractionAmount,
+          ),
+        );
     final disabled = context.disableAnimations;
 
-    final dockAvatar = settings.profileTabAvatar && store.isLoggedIn
-        ? (store.currentAccount?.portrait ?? '')
-        : '';
-
-    final tabs = settings.visibleDockTabs;
+    final dockAvatar = profileTabAvatar && isLoggedIn ? portrait : '';
+    final tabs = [
+      for (final name in visibleTabsSig.split(',')) ?DockTab.byName(name),
+    ];
     // 隐藏「动态」入口后可能正停在被收起的那一格上，落回第一格。
     if (tabs.isNotEmpty && !tabs.contains(_currentTab)) {
       _currentTab = tabs.first;
     }
-    final accountKey = store.activeUid ?? 'guest';
     final selected = tabs.indexOf(_currentTab);
+    final glassStyle = dockGlassStyle == DockGlassPreset.crystal
+        ? NavigationDockGlassStyle.crystal(
+            frost: dockFrostAmount,
+            refraction: dockRefractionAmount,
+          )
+        : const NavigationDockGlassStyle.prism();
 
     return Surface(
       color: SurfaceLevel.page.colorOf(context.colorScheme),
@@ -322,8 +361,9 @@ class _FrostedShellState extends State<FrostedShell>
               selector: (_, chrome) => chrome.hidden,
               builder: (context, hidden, child) => IgnorePointer(
                 ignoring: hidden,
-                child: AnimatedSlide(
-                  offset: hidden ? const Offset(0, 1) : Offset.zero,
+                child: FrostedSlideHidden(
+                  hidden: hidden,
+                  offset: const Offset(0, 1),
                   duration: disabled
                       ? Duration.zero
                       : const Duration(milliseconds: 220),
@@ -357,9 +397,9 @@ class _FrostedShellState extends State<FrostedShell>
                   selectedIndex: selected < 0 ? 0 : selected,
                   onSelected: _onDockSelected,
                   tintSelection:
-                      settings.liquidGlass != LiquidGlassLevel.off &&
-                      settings.dockGlassStyle == DockGlassPreset.crystal,
-                  glassStyle: settings.navigationDockGlassStyle,
+                      liquidGlass != LiquidGlassLevel.off &&
+                      dockGlassStyle == DockGlassPreset.crystal,
+                  glassStyle: glassStyle,
                 ),
               ),
             ),

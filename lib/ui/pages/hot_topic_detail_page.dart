@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
@@ -53,13 +54,20 @@ class _HotTopicDetailPageState extends State<HotTopicDetailPage> {
     super.dispose();
   }
 
+  bool _loadMoreQueued = false;
+
   void _onScroll() {
-    if (!_scroll.hasClients) return;
+    if (!_scroll.hasClients || _loadMoreQueued) return;
     if (_scroll.offset >= _scroll.position.maxScrollExtent - 300 &&
         _hasMore &&
         !_loading &&
         !_loadingMore) {
-      unawaited(_load(refresh: false));
+      _loadMoreQueued = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _loadMoreQueued = false;
+        if (!mounted || !_hasMore || _loading || _loadingMore) return;
+        unawaited(_load(refresh: false));
+      });
     }
   }
 
@@ -135,92 +143,128 @@ class _HotTopicDetailPageState extends State<HotTopicDetailPage> {
                       child: const Text('重试'),
                     ),
                   )
-                : ListView(
+                : CustomScrollView(
                     controller: _scroll,
-                    padding: EdgeInsets.fromLTRB(
-                      14,
-                      pageTopInset(context) + 8,
-                      14,
-                      MediaQuery.paddingOf(context).bottom + 24,
-                    ),
-                    children: [
-                      if (_detail != null) ...[
-                        FrostedCard(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '#${_detail!.topicName}#',
-                                style: AppTextStyle.title3
-                                    .of(context)
-                                    .copyWith(fontWeight: FontWeight.w700),
-                              ),
-                              if (_detail!.topicDesc.isNotEmpty) ...[
-                                const SizedBox(height: 6),
-                                Text(
-                                  _detail!.topicDesc,
-                                  style: AppTextStyle.subheadline
-                                      .of(context)
-                                      .copyWith(color: scheme.onSurfaceVariant),
-                                ),
-                              ],
-                              if (_detail!.discussNum > 0) ...[
-                                const SizedBox(height: 8),
-                                Text(
-                                  '${formatCount(_detail!.discussNum)} 次讨论',
-                                  style: AppTextStyle.caption1
-                                      .of(context)
-                                      .copyWith(color: scheme.primary),
-                                ),
-                              ],
-                            ],
-                          ),
+                    scrollCacheExtent: const ScrollCacheExtent.pixels(600),
+                    slivers: [
+                      SliverPadding(
+                        padding: EdgeInsets.fromLTRB(
+                          14,
+                          pageTopInset(context) + 8,
+                          14,
+                          0,
                         ),
-                        const SizedBox(height: 12),
-                      ],
+                        sliver: SliverToBoxAdapter(
+                          child: _detail == null
+                              ? const SizedBox.shrink()
+                              : Padding(
+                                  padding: const EdgeInsets.only(bottom: 12),
+                                  child: FrostedCard(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          '#${_detail!.topicName}#',
+                                          style: AppTextStyle.title3
+                                              .of(context)
+                                              .copyWith(
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                        ),
+                                        if (_detail!.topicDesc.isNotEmpty) ...[
+                                          const SizedBox(height: 6),
+                                          Text(
+                                            _detail!.topicDesc,
+                                            style: AppTextStyle.subheadline
+                                                .of(context)
+                                                .copyWith(
+                                                  color:
+                                                      scheme.onSurfaceVariant,
+                                                ),
+                                          ),
+                                        ],
+                                        if (_detail!.discussNum > 0) ...[
+                                          const SizedBox(height: 8),
+                                          Text(
+                                            '${formatCount(_detail!.discussNum)} 次讨论',
+                                            style: AppTextStyle.caption1
+                                                .of(context)
+                                                .copyWith(
+                                                  color: scheme.primary,
+                                                ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                        ),
+                      ),
                       if (_threads.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 36),
-                          child: FrostedEmpty(
-                            title: '暂无相关帖子',
-                            icon: FrostedGlyphs.flame,
+                        const SliverToBoxAdapter(
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 36,
+                            ),
+                            child: FrostedEmpty(
+                              title: '暂无相关帖子',
+                              icon: FrostedGlyphs.flame,
+                            ),
                           ),
                         )
                       else
-                        for (var i = 0; i < _threads.length; i++) ...[
-                          if (i > 0) const SizedBox(height: 10),
-                          ThreadCard(
-                            key: ValueKey('topic-${_threads[i].effectiveId}'),
-                            thread: _threads[i],
-                            onTap: () => openThread(
-                              context,
-                              threadId: _threads[i].effectiveId,
-                              forumId: _threads[i].forumId,
-                              forumName: _threads[i].forumName,
-                              initialTitle: _threads[i].displayTitle,
-                            ),
-                            onForumTap: () =>
-                                openForum(context, _threads[i].forumName),
-                            onImageTap: (images, index) => openImageViewer(
-                              context,
-                              images: images,
-                              initialIndex: index,
-                            ),
-                            onCommentTap: () => openThread(
-                              context,
-                              threadId: _threads[i].effectiveId,
-                              forumId: _threads[i].forumId,
-                              forumName: _threads[i].forumName,
-                              initialTitle: _threads[i].displayTitle,
-                              focusReplies: true,
-                            ),
+                        SliverPadding(
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          sliver: SliverList.separated(
+                            itemCount: _threads.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 10),
+                            itemBuilder: (context, i) {
+                              final t = _threads[i];
+                              return ThreadCard(
+                                key: ValueKey('topic-${t.effectiveId}'),
+                                thread: t,
+                                onTap: () => openThread(
+                                  context,
+                                  threadId: t.effectiveId,
+                                  forumId: t.forumId,
+                                  forumName: t.forumName,
+                                  initialTitle: t.displayTitle,
+                                ),
+                                onForumTap: () =>
+                                    openForum(context, t.forumName),
+                                onImageTap: (images, index) => openImageViewer(
+                                  context,
+                                  images: images,
+                                  initialIndex: index,
+                                ),
+                                onCommentTap: () => openThread(
+                                  context,
+                                  threadId: t.effectiveId,
+                                  forumId: t.forumId,
+                                  forumName: t.forumName,
+                                  initialTitle: t.displayTitle,
+                                  focusReplies: true,
+                                ),
+                              );
+                            },
                           ),
-                        ],
-                      if (_loadingMore)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 16),
-                          child: FrostedLoading(),
                         ),
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: EdgeInsets.only(
+                            bottom: MediaQuery.paddingOf(context).bottom + 24,
+                          ),
+                          child: _loadingMore
+                              ? const Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 16),
+                                  child: FrostedLoading(),
+                                )
+                              : const SizedBox.shrink(),
+                        ),
+                      ),
                     ],
                   ),
       ),

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
@@ -33,6 +34,7 @@ class _NotifyTabState {
   List<NotificationItem> items = [];
   bool loading = false;
   bool loadingMore = false;
+  bool loadMoreQueued = false;
   bool hasMore = false;
   bool loadedOnce = false;
   int page = 1;
@@ -92,12 +94,17 @@ class _NotificationsPageState extends State<NotificationsPage> {
 
   void _onScroll(int tab) {
     final st = _states[tab];
-    if (!st.scroll.hasClients) return;
+    if (!st.scroll.hasClients || st.loadMoreQueued) return;
     if (st.scroll.offset >= st.scroll.position.maxScrollExtent - 300 &&
         st.hasMore &&
         !st.loading &&
         !st.loadingMore) {
-      unawaited(_load(tab, refresh: false));
+      st.loadMoreQueued = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        st.loadMoreQueued = false;
+        if (!mounted || !st.hasMore || st.loading || st.loadingMore) return;
+        unawaited(_load(tab, refresh: false));
+      });
     }
   }
 
@@ -197,11 +204,11 @@ class _NotificationsPageState extends State<NotificationsPage> {
   Widget _buildTab(
     BuildContext context,
     int tab,
-    FrostedStore store,
+    bool isLoggedIn,
     double top,
     double bottom,
   ) {
-    if (!store.isLoggedIn) {
+    if (!isLoggedIn) {
       return FrostedEmpty(
         title: '登录后查看消息通知',
         message: '查看回复我的帖子、楼中楼与 @提及',
@@ -239,6 +246,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
     }
     return ListView.separated(
       controller: st.scroll,
+      scrollCacheExtent: const ScrollCacheExtent.pixels(600),
       padding: EdgeInsets.fromLTRB(14, top + 8, 14, bottom),
       itemCount: st.items.length + (st.loadingMore ? 1 : 0),
       separatorBuilder: (_, _) => const SizedBox(height: 10),
@@ -277,7 +285,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
   @override
   Widget build(BuildContext context) {
     final chrome = context.read<ChromeController>();
-    final store = context.watch<FrostedStore>();
+    final isLoggedIn = context.select<FrostedStore, bool>((s) => s.isLoggedIn);
     final top = pageTopInset(context);
     final bottom = pageBottomInset(context);
 
@@ -307,8 +315,8 @@ class _NotificationsPageState extends State<NotificationsPage> {
           child: IndexedStack(
             index: _tab,
             children: [
-              _buildTab(context, 0, store, top, bottom),
-              _buildTab(context, 1, store, top, bottom),
+              _buildTab(context, 0, isLoggedIn, top, bottom),
+              _buildTab(context, 1, isLoggedIn, top, bottom),
             ],
           ),
         ),

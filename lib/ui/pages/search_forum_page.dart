@@ -91,52 +91,76 @@ class _SearchForumViewState extends State<SearchForumView> {
       );
     }
 
-    return ListView(
-      padding: EdgeInsets.fromLTRB(
-        14,
-        4,
-        14,
-        MediaQuery.paddingOf(context).bottom + 24,
-      ),
-      children: [
-        if (_exact != null) ...[
-          const FrostedSectionTitle('精确匹配'),
-          ForumCard(
-            name: _exact!.forumName,
-            avatar: _exact!.avatar,
-            subtitle: joinMeta([
-              if (_exact!.concernNum.isNotEmpty) '关注 ${_exact!.concernNum}',
-              if (_exact!.postNum.isNotEmpty) '帖子 ${_exact!.postNum}',
-              _exact!.slogan,
-            ]),
-            onTap: () => openForum(
-              context,
-              _exact!.forumName,
-              initialAvatar: _exact!.avatar,
-            ),
-          ),
-        ],
-        if (_fuzzy.isNotEmpty) ...[
-          const FrostedSectionTitle('相关贴吧'),
-          for (var i = 0; i < _fuzzy.length; i++) ...[
-            if (i > 0) const SizedBox(height: 8),
-            ForumCard(
-              name: _fuzzy[i].forumName,
-              avatar: _fuzzy[i].avatar,
-              subtitle: joinMeta([
-                if (_fuzzy[i].concernNum.isNotEmpty)
-                  '关注 ${_fuzzy[i].concernNum}',
-                if (_fuzzy[i].postNum.isNotEmpty) '帖子 ${_fuzzy[i].postNum}',
-                _fuzzy[i].slogan,
-              ]),
-              onTap: () => openForum(
-                context,
-                _fuzzy[i].forumName,
-                initialAvatar: _fuzzy[i].avatar,
+    return CustomScrollView(
+      slivers: [
+        if (_exact != null)
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(14, 4, 14, 0),
+            sliver: SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const FrostedSectionTitle('精确匹配'),
+                  ForumCard(
+                    name: _exact!.forumName,
+                    avatar: _exact!.avatar,
+                    subtitle: joinMeta([
+                      if (_exact!.concernNum.isNotEmpty)
+                        '关注 ${_exact!.concernNum}',
+                      if (_exact!.postNum.isNotEmpty) '帖子 ${_exact!.postNum}',
+                      _exact!.slogan,
+                    ]),
+                    onTap: () => openForum(
+                      context,
+                      _exact!.forumName,
+                      initialAvatar: _exact!.avatar,
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
-        ],
+          ),
+        if (_fuzzy.isNotEmpty) ...[
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(14, _exact == null ? 4 : 0, 14, 0),
+            sliver: const SliverToBoxAdapter(
+              child: FrostedSectionTitle('相关贴吧'),
+            ),
+          ),
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              14,
+              0,
+              14,
+              MediaQuery.paddingOf(context).bottom + 24,
+            ),
+            sliver: SliverList.separated(
+              itemCount: _fuzzy.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 8),
+              itemBuilder: (context, i) {
+                final item = _fuzzy[i];
+                return ForumCard(
+                  key: ValueKey('search-forum-${item.forumName}'),
+                  name: item.forumName,
+                  avatar: item.avatar,
+                  subtitle: joinMeta([
+                    if (item.concernNum.isNotEmpty) '关注 ${item.concernNum}',
+                    if (item.postNum.isNotEmpty) '帖子 ${item.postNum}',
+                    item.slogan,
+                  ]),
+                  onTap: () => openForum(
+                    context,
+                    item.forumName,
+                    initialAvatar: item.avatar,
+                  ),
+                );
+              },
+            ),
+          ),
+        ] else
+          SliverToBoxAdapter(
+            child: SizedBox(height: MediaQuery.paddingOf(context).bottom + 24),
+          ),
       ],
     );
   }

@@ -226,8 +226,22 @@ class ProfileHeaderDelegate extends SliverPersistentHeaderDelegate {
       old.coverHeight != coverHeight ||
       old.headerAccessory != headerAccessory ||
       old.showBack != showBack ||
-      old.actions != actions ||
+      !_sameActions(old.actions, actions) ||
       old.avatarRoundedSquare != avatarRoundedSquare;
+
+  static bool _sameActions(
+    List<ProfileHeaderAction> a,
+    List<ProfileHeaderAction> b,
+  ) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].glyph != b[i].glyph || a[i].tooltip != b[i].tooltip) {
+        return false;
+      }
+    }
+    return true;
+  }
 }
 
 class _ProfileHeaderView extends StatelessWidget {
@@ -406,16 +420,14 @@ class _ProfileHeaderView extends StatelessWidget {
                 child: Transform.scale(
                   scale: m.nameScale,
                   alignment: Alignment.centerLeft,
+                  // 折叠期间只用 GPU 侧 Transform.scale，不逐帧插值 fontWeight，
+                  // 避免字体引擎反复重光栅化中间字重的字形纹理图集。
                   child: Text(
                     title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AppTextStyle.title2.of(context).copyWith(
-                      fontWeight: FontWeight.lerp(
-                        FontWeight.w700,
-                        FontWeight.w600,
-                        Curves.easeInOutCubic.transform(progress),
-                      ),
+                      fontWeight: FontWeight.w700,
                       color: scheme.onSurface,
                     ),
                   ),

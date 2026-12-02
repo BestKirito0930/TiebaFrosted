@@ -23,14 +23,24 @@ class FrostedStore extends ChangeNotifier {
   List<BlockRule> _blocks = [];
   Set<String> _topForums = {};
   List<HistoryRecord> _visitedForums = [];
+  int _topForumsVersion = 0;
+  int _visitedForumsVersion = 0;
+  final Map<String, RegExp?> _regexCache = {};
+  final Map<String, Map<String, dynamic>> _noticeStateCache = {};
 
   List<AccountRecord> get accounts => List.unmodifiable(_accounts);
   String? get activeUid => _activeUid;
   List<BlockRule> get blocks => List.unmodifiable(_blocks);
   Set<String> get topForums => Set.unmodifiable(_topForums);
 
+  /// 供 `context.select` 按标量订阅置顶吧变更，避免每次返回新 `Set.unmodifiable` 破坏相等性。
+  int get topForumsVersion => _topForumsVersion;
+
   /// 最近进过的吧，首页「经过贴吧」横滑条用。进吧写入后自动刷新。
   List<HistoryRecord> get visitedForums => List.unmodifiable(_visitedForums);
+
+  /// 供 `context.select` 按标量订阅「经过贴吧」变更。
+  int get visitedForumsVersion => _visitedForumsVersion;
 
   AccountRecord? get currentAccount {
     if (_activeUid == null || _activeUid!.isEmpty) return null;
@@ -62,8 +72,11 @@ class FrostedStore extends ChangeNotifier {
   Future<void> init() async {
     _accounts = await db.getAccounts();
     _blocks = await db.getBlocks();
+    _regexCache.clear();
     _topForums = await db.getTopForums();
     _visitedForums = await db.getHistory(type: 1, limit: 20);
+    _topForumsVersion++;
+    _visitedForumsVersion++;
     final savedUid = prefs.getString('active_account_uid');
     if (savedUid != null && _accounts.any((a) => a.uid == savedUid)) {
       _activeUid = savedUid;
@@ -99,6 +112,21 @@ class FrostedStore extends ChangeNotifier {
       await cookies.pushToWebView();
     }
     notifyListeners();
+  }
+
+  /// 翻页或进吧响应附带的新 `tbs` 静默落库：只更新内存与数据库，不推 WebView 也不触发全树重建。
+  Future<void> updateActiveTbsSilently(String tbs) async {
+    if (tbs.isEmpty || _activeUid == null || _activeUid!.isEmpty) return;
+    final idx = _accounts.indexWhere((a) => a.uid == _activeUid);
+    if (idx < 0) return;
+    final current = _accounts[idx];
+    if (current.bduss.isEmpty || current.tbs == tbs) return;
+    final updated = current.copyWith(
+      tbs: tbs,
+      updatedAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    _accounts[idx] = updated;
+    await db.upsertAccount(updated);
   }
 
   Future<void> switchAccount(String uid) async {
@@ -149,6 +177,7 @@ class FrostedStore extends ChangeNotifier {
     final next = !_topForums.contains(forumName);
     await db.setTopForum(forumName, next);
     _topForums = await db.getTopForums();
+    _topForumsVersion++;
     notifyListeners();
   }
 
@@ -172,13 +201,24 @@ class FrostedStore extends ChangeNotifier {
       ),
     );
     _blocks = await db.getBlocks();
+    _regexCache.clear();
     notifyListeners();
   }
 
   Future<void> removeBlockRule(int id) async {
     await db.deleteBlock(id);
     _blocks = await db.getBlocks();
+    _regexCache.clear();
     notifyListeners();
+  }
+
+  RegExp? _compiledRegex(String pattern) {
+    if (_regexCache.containsKey(pattern)) return _regexCache[pattern];
+    try {
+      return _regexCache[pattern] = RegExp(pattern, caseSensitive: false);
+    } on FormatException {
+      return _regexCache[pattern] = null;
+    }
   }
 
   /// 检查内容/用户/贴吧是否命中屏蔽规则（白名单优先放行）。
@@ -200,11 +240,8 @@ class FrostedStore extends ChangeNotifier {
         case BlockRuleType.keyword:
           if (text.isEmpty) return false;
           if (rule.isRegex) {
-            try {
-              return RegExp(val, caseSensitive: false).hasMatch(text);
-            } on FormatException {
-              return false;
-            }
+            final re = _compiledRegex(val);
+            return re != null && re.hasMatch(text);
           }
           return lowerText.contains(val.toLowerCase());
         case BlockRuleType.user:
@@ -261,6 +298,7 @@ class FrostedStore extends ChangeNotifier {
       ),
     );
     _visitedForums = await db.getHistory(type: 1, limit: 20);
+    _visitedForumsVersion++;
     notifyListeners();
   }
 
@@ -269,12 +307,16 @@ class FrostedStore extends ChangeNotifier {
   /// 这个账号上次落盘的通知状态：`items` / `seen` / `at`（上次拉取时间）。
   Map<String, dynamic> noticeState(String uid) {
     if (uid.isEmpty) return <String, dynamic>{};
+    final cached = _noticeStateCache[uid];
+    if (cached != null) return cached;
     final raw = prefs.getString('notice_state_$uid');
     if (raw == null || raw.isEmpty) return <String, dynamic>{};
     try {
       final decoded = jsonDecode(raw);
       if (decoded is! Map) return <String, dynamic>{};
-      return {for (final e in decoded.entries) e.key.toString(): e.value};
+      final map = {for (final e in decoded.entries) e.key.toString(): e.value};
+      _noticeStateCache[uid] = map;
+      return map;
     } on FormatException {
       return <String, dynamic>{};
     }
@@ -287,13 +329,12 @@ class FrostedStore extends ChangeNotifier {
     int? checkedAt,
   }) {
     if (uid.isEmpty) return;
-    prefs.setString(
-      'notice_state_$uid',
-      jsonEncode({
-        'items': items,
-        'seen': seen,
-        'at': ?checkedAt,
-      }),
-    );
+    final map = <String, dynamic>{
+      'items': items,
+      'seen': seen,
+      'at': ?checkedAt,
+    };
+    _noticeStateCache[uid] = map;
+    prefs.setString('notice_state_$uid', jsonEncode(map));
   }
 }

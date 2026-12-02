@@ -31,49 +31,90 @@ class _PressScaleState extends State<PressScale>
   /// 按住多久才开始缩：比一次滑动的起步（到达 slop）更长，点按仍能看见。
   static const _revealDelay = Duration(milliseconds: 90);
 
-  late final _press = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 90),
-    reverseDuration: const Duration(milliseconds: 140),
-  );
-  late final _curve = CurvedAnimation(
-    parent: _press,
-    curve: Curves.easeOutCubic,
-  );
+  /// 懒创建：列表里几十张未按住的卡片/图片不需要提前分配 Ticker 与 AnimationController。
+  AnimationController? _press;
+  CurvedAnimation? _curve;
 
   int? _pointer;
   Offset? _origin;
   Timer? _reveal;
+  ScrollPosition? _scroll;
+  double _pixels = 0;
+  double _downPixels = 0;
+
+  AnimationController _ensureController() {
+    final existing = _press;
+    if (existing != null) return existing;
+    final controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 90),
+      reverseDuration: const Duration(milliseconds: 140),
+    );
+    _press = controller;
+    _curve = CurvedAnimation(parent: controller, curve: Curves.easeOutCubic);
+    if (mounted) setState(() {});
+    return controller;
+  }
+
+  void _attachScroll(ScrollPosition? scroll) {
+    if (identical(_scroll, scroll)) return;
+    _scroll?.removeListener(_onScroll);
+    _scroll = scroll;
+    _pixels = scroll?.pixels ?? 0;
+    scroll?.addListener(_onScroll);
+  }
+
+  void _detachScroll() {
+    _scroll?.removeListener(_onScroll);
+    _scroll = null;
+  }
 
   @override
   void dispose() {
     _reveal?.cancel();
-    _curve.dispose();
-    _press.dispose();
+    _detachScroll();
+    _curve?.dispose();
+    _press?.dispose();
     super.dispose();
   }
 
   bool get _active =>
       widget.enabled && !(MediaQuery.maybeDisableAnimationsOf(context) ?? false);
 
+  void _onScroll() {
+    final pixels = _scroll?.pixels ?? 0;
+    if ((pixels - _pixels).abs() <= 0.5) return;
+    _pixels = pixels;
+    _release(immediate: true);
+  }
+
+  bool get _scrolledSinceDown {
+    final scroll = _scroll;
+    return scroll != null && (scroll.pixels - _downPixels).abs() > 0.5;
+  }
+
   void _onDown(PointerDownEvent event) {
     if (!_active || _pointer != null) return;
     // 正在惯性滚动时按住只是想让列表停下，不该给卡片按压缩放。
-    final scroll = Scrollable.maybeOf(context);
-    if (scroll != null && scroll.position.isScrollingNotifier.value) return;
+    final scroll = Scrollable.maybeOf(context)?.position;
+    if (scroll != null && scroll.isScrollingNotifier.value) return;
     _pointer = event.pointer;
     _origin = event.position;
+    _downPixels = scroll?.pixels ?? 0;
+    _attachScroll(scroll);
     _reveal?.cancel();
     _reveal = Timer(_revealDelay, () {
       _reveal = null;
-      if (!mounted || _pointer == null) return;
-      _press.forward();
+      if (!mounted || _pointer == null || _scrolledSinceDown) return;
+      _ensureController().forward();
     });
   }
 
   void _onMove(PointerMoveEvent event) {
     if (event.pointer != _pointer) return;
-    if ((event.position - _origin!).distance > _cancelSlop) {
+    final origin = _origin;
+    if (origin == null) return;
+    if ((event.position - origin).distance > _cancelSlop) {
       _release(immediate: true);
     }
   }
@@ -87,36 +128,37 @@ class _PressScaleState extends State<PressScale>
   void _release({bool immediate = false}) {
     _reveal?.cancel();
     _reveal = null;
+    _detachScroll();
     if (_pointer == null) return;
     _pointer = null;
     _origin = null;
+    final controller = _press;
+    if (controller == null) return;
     if (immediate) {
-      _press.value = 0;
+      controller.value = 0;
     } else {
-      _press.reverse();
+      controller.reverse();
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return NotificationListener<ScrollStartNotification>(
-      onNotification: (_) {
-        _release(immediate: true);
-        return false;
-      },
-      child: Listener(
-        onPointerDown: _onDown,
-        onPointerMove: _onMove,
-        onPointerUp: _onEnd,
-        onPointerCancel: _onEnd,
-        child: AnimatedBuilder(
-          animation: _curve,
-          builder: (context, child) => Transform.scale(
-            scale: 1 - (1 - widget.scale) * _curve.value,
+    final curve = _curve;
+    return Listener(
+      onPointerDown: _onDown,
+      onPointerMove: _onMove,
+      onPointerUp: _onEnd,
+      onPointerCancel: _onEnd,
+      child: AnimatedBuilder(
+        animation: curve ?? kAlwaysDismissedAnimation,
+        builder: (context, child) {
+          final value = curve?.value ?? 0.0;
+          return Transform.scale(
+            scale: 1 - (1 - widget.scale) * value,
             child: child,
-          ),
-          child: widget.child,
-        ),
+          );
+        },
+        child: widget.child,
       ),
     );
   }

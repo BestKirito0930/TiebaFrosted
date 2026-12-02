@@ -155,38 +155,61 @@ class _TiebaFrostedAppState extends State<TiebaFrostedApp> {
           create: (_) => ChromeController(),
         ),
       ],
-      child: Consumer<FrostedSettings>(
-        builder: (context, settings, _) {
-          final themeMode = switch (settings.darkMode) {
-            1 => ThemeMode.light,
-            2 => ThemeMode.dark,
-            _ => ThemeMode.system,
-          };
-          return PrismApp(
-            title: 'TiebaFrosted',
-            debugShowCheckedModeBanner: false,
-            theme: _themeFor(Brightness.light),
-            darkTheme: _themeFor(Brightness.dark),
-            themeMode: themeMode,
-            textScale: settings.fontScale,
-            minTextScale: 0.85,
-            maxTextScale: 1.3,
-            liquidGlass: settings.liquidGlassQuality,
-            localizationsDelegates: FrostedUiLocalizations.delegates,
-            supportedLocales: const [Locale('zh', 'CN')],
-            locale: const Locale('zh', 'CN'),
-            builder: (context, child) => ScrollConfiguration(
-              behavior: const _FrostedScrollBehavior(),
-              child: ViewScope(
-                size: MediaQuery.sizeOf(context),
-                isMobile: true,
-                child: child ?? const SizedBox.shrink(),
-              ),
+      child:
+          Selector<
+            FrostedSettings,
+            ({
+              int darkMode,
+              int accentColor,
+              ColorStyle colorStyle,
+              double fontScale,
+              LiquidGlassLevel liquidGlass,
+            })
+          >(
+            selector: (_, s) => (
+              darkMode: s.darkMode,
+              accentColor: s.accentColor,
+              colorStyle: s.colorStyle,
+              fontScale: s.fontScale,
+              liquidGlass: s.liquidGlass,
             ),
-            home: const FrostedShell(),
-          );
-        },
-      ),
+            child: const FrostedShell(),
+            builder: (context, slice, shell) {
+              final themeMode = switch (slice.darkMode) {
+                1 => ThemeMode.light,
+                2 => ThemeMode.dark,
+                _ => ThemeMode.system,
+              };
+              final liquidGlass = switch (slice.liquidGlass) {
+                LiquidGlassLevel.off => null,
+                LiquidGlassLevel.standard => LiquidGlassQuality.standard,
+                LiquidGlassLevel.ultra => LiquidGlassQuality.ultra,
+              };
+              return PrismApp(
+                title: 'TiebaFrosted',
+                debugShowCheckedModeBanner: false,
+                theme: _themeFor(Brightness.light),
+                darkTheme: _themeFor(Brightness.dark),
+                themeMode: themeMode,
+                textScale: slice.fontScale,
+                minTextScale: 0.85,
+                maxTextScale: 1.3,
+                liquidGlass: liquidGlass,
+                localizationsDelegates: FrostedUiLocalizations.delegates,
+                supportedLocales: const [Locale('zh', 'CN')],
+                locale: const Locale('zh', 'CN'),
+                builder: (context, child) => ScrollConfiguration(
+                  behavior: const _FrostedScrollBehavior(),
+                  child: ViewScope(
+                    size: MediaQuery.sizeOf(context),
+                    isMobile: true,
+                    child: child ?? const SizedBox.shrink(),
+                  ),
+                ),
+                home: shell,
+              );
+            },
+          ),
     );
   }
 }

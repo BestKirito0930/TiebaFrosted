@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
@@ -69,9 +70,9 @@ class _ThreadPageState extends State<ThreadPage> {
 
   /// 本页自己的顶栏/底栏收起状态。
   ///
-  /// 不复用全局 [ChromeController]：那样滚动详情页会把主壳底栏一起藏掉，
-  /// 返回时还得靠 dispose 复位，容易留下脏状态。
-  bool _barHidden = false;
+  /// 用局部 ValueNotifier 驱动顶/底栏滑出隐藏，切换显隐时不重建帖子列表树；
+  /// 同时不复用全局 [ChromeController]，避免滚动详情页藏掉主壳底栏。
+  final ValueNotifier<bool> _barHidden = ValueNotifier<bool>(false);
   TiebaPageInfo _pageInfo = const TiebaPageInfo();
   TiebaPost? _firstFloor;
   List<TiebaPost> _posts = [];
@@ -231,10 +232,11 @@ class _ThreadPageState extends State<ThreadPage> {
     }
   }
 
-  /// 首屏渲染后把回复区顶到可视区顶部。
+  /// 把回复区顶到可视区顶部（首次聚焦回复区或切换排序时用）。
   ///
   /// 用 [_repliesKey] 的偏移量而不是估算高度：主楼长短差别很大，估算会飘。
   void _scrollToReplies() {
+    _barHidden.value = false;
     final ctx = _repliesKey.currentContext;
     if (ctx == null || !_scroll.hasClients) return;
     final box = ctx.findRenderObject();
@@ -246,6 +248,7 @@ class _ThreadPageState extends State<ThreadPage> {
 
   @override
   void dispose() {
+    _barHidden.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -257,14 +260,24 @@ class _ThreadPageState extends State<ThreadPage> {
   bool get _hasMoreInDirection =>
       _isDesc ? _currentPage > 1 : _pageInfo.hasMoreAfter(_currentPage);
 
+  bool _loadMoreQueued = false;
+
   void _onScroll() {
-    if (!_scroll.hasClients) return;
+    if (!_scroll.hasClients || _loadMoreQueued) return;
     if (_scroll.offset < _scroll.position.maxScrollExtent - 360) return;
     if (_loading || _loadingMore || _loadMoreError != null) return;
     if (!_hasMoreInDirection) return;
-    unawaited(
-      _load(page: _isDesc ? _currentPage - 1 : _currentPage + 1, reset: false),
-    );
+    _loadMoreQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadMoreQueued = false;
+      if (!mounted || _loading || _loadingMore || _loadMoreError != null) {
+        return;
+      }
+      if (!_hasMoreInDirection) return;
+      unawaited(
+        _load(page: _isDesc ? _currentPage - 1 : _currentPage + 1, reset: false),
+      );
+    });
   }
 
   /// 往上补一页更早的楼层（跳楼进来时用）。
@@ -309,6 +322,7 @@ class _ThreadPageState extends State<ThreadPage> {
     int postId = 0,
     int jumpFloorNum = 0,
     required bool reset,
+    bool scrollToReplies = false,
   }) async {
     if (reset) {
       setState(() {
@@ -365,7 +379,11 @@ class _ThreadPageState extends State<ThreadPage> {
         _loading = false;
         _loadingMore = false;
       });
-      if (reset && widget.focusReplies && !_focusedReplies) {
+      if (scrollToReplies) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _scrollToReplies();
+        });
+      } else if (reset && widget.focusReplies && !_focusedReplies) {
         _focusedReplies = true;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) _scrollToReplies();
@@ -931,8 +949,35 @@ class _ThreadPageState extends State<ThreadPage> {
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
-    final settings = context.watch<FrostedSettings>();
-    final replyEnabled = !settings.hideReplyComposer;
+    final (
+      :hideReplyComposer,
+      :hideReply,
+      :autoHideBars,
+      :commentStyle,
+      :showUsername,
+      :hideMedia,
+    ) = context
+        .select<
+          FrostedSettings,
+          ({
+            bool hideReplyComposer,
+            bool hideReply,
+            bool autoHideBars,
+            CommentStyle commentStyle,
+            bool showUsername,
+            bool hideMedia,
+          })
+        >(
+          (s) => (
+            hideReplyComposer: s.hideReplyComposer,
+            hideReply: s.hideReply,
+            autoHideBars: s.autoHideBars,
+            commentStyle: s.commentStyle,
+            showUsername: s.showBothUsernameAndNickname,
+            hideMedia: s.hideMedia,
+          ),
+        );
+    final replyEnabled = !hideReplyComposer;
     final title = _effectiveForumName.isNotEmpty
         ? '$_effectiveForumName吧'
         : '帖子详情';
@@ -940,8 +985,7 @@ class _ThreadPageState extends State<ThreadPage> {
     return FrostedPage(
       title: title,
       centerTitle: true,
-      hidden: _barHidden,
-      footHidden: _barHidden,
+      hiddenListenable: _barHidden,
       titleWidget: _ForumTitlePill(
         forumName: _effectiveForumName,
         avatar: _effectiveForumAvatar,
@@ -956,7 +1000,7 @@ class _ThreadPageState extends State<ThreadPage> {
       ),
       // 收藏 / 只看楼主 / 更多 已下移到回复区那一行；「隐藏回复」时回复区整块不渲染，
       // 动作仍留在顶栏，否则帖内就没有入口了。
-      actions: settings.hideReply ? _threadActions(scheme) : const [],
+      actions: hideReply ? _threadActions(scheme) : const [],
       foot: _BottomReplyBar(
         replyCount: _thread.replyNum,
         currentPage: _currentPage,
@@ -966,16 +1010,24 @@ class _ThreadPageState extends State<ThreadPage> {
         onPageTap: _showThreadActions,
       ),
       body: ChromeScrollListener(
-        enabled: settings.autoHideBars,
+        enabled: autoHideBars,
         onHiddenChanged: (hidden) {
-          if (mounted && hidden != _barHidden) {
-            setState(() => _barHidden = hidden);
+          if (mounted && hidden != _barHidden.value) {
+            _barHidden.value = hidden;
           }
         },
         child: FrostedRefresh(
           topInset: pageTopInset(context),
           onRefresh: () => _load(page: 1, reset: true),
-          child: _buildBody(context, scheme, settings),
+          child: _buildBody(
+            context,
+            scheme,
+            hideReply: hideReply,
+            replyEnabled: replyEnabled,
+            commentStyle: commentStyle,
+            showUsername: showUsername,
+            hideMedia: hideMedia,
+          ),
         ),
       ),
     );
@@ -983,11 +1035,14 @@ class _ThreadPageState extends State<ThreadPage> {
 
   Widget _buildBody(
     BuildContext context,
-    ColorScheme scheme,
-    FrostedSettings settings,
-  ) {
+    ColorScheme scheme, {
+    required bool hideReply,
+    required bool replyEnabled,
+    required CommentStyle commentStyle,
+    required bool showUsername,
+    required bool hideMedia,
+  }) {
     final top = pageTopInset(context);
-    final replyEnabled = !settings.hideReplyComposer;
     if (_loading && _firstFloor == null && _posts.isEmpty) {
       return FeedSkeletonList(topInset: top, count: 4);
     }
@@ -1006,6 +1061,7 @@ class _ThreadPageState extends State<ThreadPage> {
     final bottomPad = MediaQuery.paddingOf(context).bottom + 96;
     return CustomScrollView(
       controller: _scroll,
+      scrollCacheExtent: const ScrollCacheExtent.pixels(600),
       slivers: [
         SliverPadding(
           padding: EdgeInsets.fromLTRB(14, top + 8, 14, 0),
@@ -1022,6 +1078,9 @@ class _ThreadPageState extends State<ThreadPage> {
                     replyCount: _thread.replyNum,
                     // 标题并进主楼正文首行，不再单独占一块。
                     leadingTitle: _thread.displayTitle,
+                    commentStyle: commentStyle,
+                    showUsername: showUsername,
+                    hideMedia: hideMedia,
                     onAuthorTap: _firstFloor!.author.id > 0
                         ? () => openUserProfile(
                             context,
@@ -1081,7 +1140,7 @@ class _ThreadPageState extends State<ThreadPage> {
                   ),
                   const SizedBox(height: 12),
                 ],
-                if (!settings.hideReply) ...[
+                if (!hideReply) ...[
                   Row(
                     key: _repliesKey,
                     children: [
@@ -1093,15 +1152,22 @@ class _ThreadPageState extends State<ThreadPage> {
                           value: _sortType,
                           onChanged: (v) {
                             if (v == _sortType) return;
+                            _jumpPostId = 0;
                             setState(() {
                               _sortType = v;
                               _posts = [];
                             });
-                            if (_scroll.hasClients) _scroll.jumpTo(0);
+                            _scrollToReplies();
                             // 倒序从最后一页进，直接就是最新回复；正序/热门从第一页。
                             final last = _pageInfo.effectiveTotalPage;
                             final target = v == 1 && last > 0 ? last : 1;
-                            unawaited(_load(page: target, reset: true));
+                            unawaited(
+                              _load(
+                                page: target,
+                                reset: true,
+                                scrollToReplies: true,
+                              ),
+                            );
                           },
                           segments: const [
                             (0, '正序'),
@@ -1118,8 +1184,18 @@ class _ThreadPageState extends State<ThreadPage> {
             ),
           ),
         ),
-        if (!settings.hideReply) ...[
-          if (_posts.isEmpty && !_loading)
+        if (!hideReply) ...[
+          if (_posts.isEmpty && _loading)
+            SliverToBoxAdapter(
+              child: SizedBox(
+                height: (MediaQuery.sizeOf(context).height - top - 160).clamp(
+                  180.0,
+                  double.infinity,
+                ),
+                child: const FrostedLoading(),
+              ),
+            )
+          else if (_posts.isEmpty && !_loading)
             const SliverToBoxAdapter(
               child: Padding(
                 padding: EdgeInsets.symmetric(horizontal: 14, vertical: 36),
@@ -1136,9 +1212,7 @@ class _ThreadPageState extends State<ThreadPage> {
               sliver: SliverList.separated(
                 itemCount: _posts.length,
                 separatorBuilder: (_, _) => SizedBox(
-                  height: settings.commentStyle == CommentStyle.merged
-                      ? 18
-                      : 10,
+                  height: commentStyle == CommentStyle.merged ? 18 : 10,
                 ),
                 itemBuilder: (context, i) {
                   final post = _posts[i];
@@ -1146,6 +1220,9 @@ class _ThreadPageState extends State<ThreadPage> {
                     key: ValueKey('post-${post.id}'),
                     post: post,
                     lzUserId: _lzUserId,
+                    commentStyle: commentStyle,
+                    showUsername: showUsername,
+                    hideMedia: hideMedia,
                     onAuthorTap: post.author.id > 0
                         ? () => openUserProfile(
                             context,

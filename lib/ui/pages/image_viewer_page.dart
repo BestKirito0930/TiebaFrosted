@@ -78,7 +78,14 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
 
   /// 当前屏幕上按下的手指。
   final Set<int> _activePointers = <int>{};
-  bool _imageZoomed = false;
+
+  /// 按页隔离的横向可平移余量查询器：
+  /// - 避免预构建相邻长图时自动放大污染当前页的翻页判定；
+  /// - 当长图铺满屏宽或放大图贴到左右边缘时，横滑直接交给外层翻页切换楼层图片。
+  final Map<int, bool Function(double dx)> _canPanXByIndex = {};
+
+  bool _currentSlideCanPanX(double dx) =>
+      _canPanXByIndex[_index]?.call(dx) ?? false;
 
   /// 翻页由自己数指针实现：PageView 自带的横向拖动会抢在捏合之前赢下手势，
   /// 第一根手指先横向动过的「错峰捏合」就会失效，所以它只负责渲染。
@@ -196,7 +203,7 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
       _cancelSwipe();
       return;
     }
-    if (_imageZoomed || !_page.hasClients) return;
+    if (!_page.hasClients) return;
     _swipePointer = event.pointer;
     _swipeFromIndex = _index;
     _swipeStart = event.position;
@@ -209,14 +216,21 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
 
   void _onPointerMove(PointerMoveEvent event) {
     if (event.pointer != _swipePointer) return;
-    if (_activePointers.length > 1 || _imageZoomed) {
+    if (_activePointers.length > 1) {
       _cancelSwipe();
       return;
     }
     final delta = event.position - _swipeStart;
     if (!_swiping) {
       if (delta.distance < 12) return;
-      // 以竖向为主：交给本页的上下拖关闭，不翻页。
+      // 当前页在放大态且该横向方向上仍可继续平移图片内容：把拖动留给图片，
+      // 同时推进起点，等拖到边缘后再继续横滑即可在同次手势里无缝衔接翻页。
+      if (_currentSlideCanPanX(delta.dx)) {
+        _swipeStart = event.position;
+        _swipeStartPixels = _page.position.pixels;
+        return;
+      }
+      // 以竖向为主：交给本页的上下拖关闭或长图竖向阅读，不翻页。
       if (delta.dx.abs() <= delta.dy.abs() * 1.2) {
         _swipePointer = null;
         return;
@@ -263,8 +277,8 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
     } else if (deltaPages < -0.25 || velocity > 500) {
       target = _swipeFromIndex - 1;
     }
-    final last = _images.length - 1;
-    _animateToPage(last < 0 ? 0 : target.clamp(0, last));
+    final maxPage = _hasMore ? _images.length : _images.length - 1;
+    _animateToPage(maxPage < 0 ? 0 : target.clamp(0, maxPage));
   }
 
   void _cancelSwipe() {
@@ -416,9 +430,15 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
                     onUpgrade: () => _upgradeToOrigin(i),
                     onTap: () => Navigator.of(context).maybePop(),
                     onLongPress: _showActions,
-                    onZoomChanged: (zoomed) {
-                      _imageZoomed = zoomed;
-                      if (zoomed) _cancelSwipe();
+                    onBindCanPanX: (probe, {required bool attach}) {
+                      if (attach) {
+                        _canPanXByIndex[i] = probe;
+                      } else if (identical(_canPanXByIndex[i], probe)) {
+                        _canPanXByIndex.remove(i);
+                      }
+                    },
+                    onPinchStart: () {
+                      if (i == _index) _cancelSwipe();
                     },
                     onDismissProgress: (alpha) => _backdropAlpha.value = alpha,
                     onDismissed: () => Navigator.of(context).maybePop(),
@@ -565,6 +585,8 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
   }
 }
 
+enum _ZoomPanMode { none, undecided, panning, delegated }
+
 /// 单张可缩放、双击定点放大、未放大时上下拖跟手关闭的大图画布。
 class _ZoomableImageSlide extends StatefulWidget {
   const _ZoomableImageSlide({
@@ -575,7 +597,8 @@ class _ZoomableImageSlide extends StatefulWidget {
     required this.onUpgrade,
     required this.onTap,
     required this.onLongPress,
-    required this.onZoomChanged,
+    required this.onBindCanPanX,
+    required this.onPinchStart,
     required this.onDismissProgress,
     required this.onDismissed,
   });
@@ -590,7 +613,9 @@ class _ZoomableImageSlide extends StatefulWidget {
   final VoidCallback onUpgrade;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
-  final ValueChanged<bool> onZoomChanged;
+  final void Function(bool Function(double dx) probe, {required bool attach})
+  onBindCanPanX;
+  final VoidCallback onPinchStart;
   final ValueChanged<double> onDismissProgress;
   final VoidCallback onDismissed;
 
@@ -649,12 +674,34 @@ class _ZoomableImageSlideState extends State<_ZoomableImageSlide>
   /// 放大态自己接管平移：`InteractiveViewer` 的边界按「画布」算，会把图片拖进
   /// 上下留白，也不认竖向权重；这里按图片内容算边界，长图竖向再按权重加速。
   int? _panPointer;
+  Offset _panStart = Offset.zero;
   Offset? _panLastPosition;
+  Offset _edgeOverscroll = Offset.zero;
+  _ZoomPanMode _panMode = _ZoomPanMode.none;
 
   /// 当前画布尺寸（`LayoutBuilder` 每帧给的最新值），平移夹取要用。
   Size _viewport = Size.zero;
 
+  late final bool Function(double dx) _panXProbe = _canPanHorizontally;
+
   bool get _isLongImage => isLongImage(widget.aspect);
+
+  bool _canPanHorizontally(double dx) {
+    if (!_isZoomed || _viewport.isEmpty) return false;
+    final scale = _transform.value.getMaxScaleOnAxis();
+    final content = containedImageSize(
+      viewport: _viewport,
+      aspect: widget.aspect,
+    );
+    if (content.isEmpty) return false;
+    return canPanHorizontally(
+      dx: dx,
+      scale: scale,
+      translationX: _transform.value.getTranslation().x,
+      viewportWidth: _viewport.width,
+      contentWidth: content.width,
+    );
+  }
 
   void _onPointerDown(PointerDownEvent event) {
     setState(() => _pointers.add(event.pointer));
@@ -663,9 +710,13 @@ class _ZoomableImageSlideState extends State<_ZoomableImageSlide>
       return;
     }
     if (_isZoomed) {
-      // 放大后单指直接进入平移，不再参与下拉关闭。
+      // 放大后先待定方向：横滑贴边（或长图铺满屏宽）时把控制权让给外层翻页，
+      // 其余情况全量按单指平移处理，不吞掉起步偏移。
       _panPointer = event.pointer;
+      _panStart = event.position;
       _panLastPosition = event.position;
+      _edgeOverscroll = Offset.zero;
+      _panMode = _ZoomPanMode.undecided;
       _dragReturnAnim.stop();
       _zoomAnim.stop();
       return;
@@ -683,11 +734,39 @@ class _ZoomableImageSlideState extends State<_ZoomableImageSlide>
       if (_pointers.length > 1) {
         _panPointer = null;
         _panLastPosition = null;
+        _panMode = _ZoomPanMode.none;
+        return;
+      }
+      if (_panMode == _ZoomPanMode.delegated) return;
+      if (_panMode == _ZoomPanMode.undecided) {
+        final total = event.position - _panStart;
+        if (total.distance < 12) return;
+        if (total.dx.abs() > total.dy.abs() * 1.2 &&
+            !_canPanHorizontally(total.dx)) {
+          _panMode = _ZoomPanMode.delegated;
+          return;
+        }
+        _panMode = _ZoomPanMode.panning;
+        _panLastPosition = event.position;
+        _panBy(total);
         return;
       }
       final last = _panLastPosition;
       _panLastPosition = event.position;
-      if (last != null) _panBy(event.position - last);
+      if (last != null) {
+        final step = event.position - last;
+        if (!_canPanHorizontally(step.dx)) {
+          _edgeOverscroll += step;
+          if (_edgeOverscroll.distance >= 12 &&
+              _edgeOverscroll.dx.abs() > _edgeOverscroll.dy.abs() * 1.2) {
+            _panMode = _ZoomPanMode.delegated;
+            return;
+          }
+        } else {
+          _edgeOverscroll = Offset.zero;
+        }
+        _panBy(step);
+      }
       return;
     }
     if (event.pointer != _dragPointer) return;
@@ -723,6 +802,7 @@ class _ZoomableImageSlideState extends State<_ZoomableImageSlide>
     if (pointer == _panPointer) {
       _panPointer = null;
       _panLastPosition = null;
+      _panMode = _ZoomPanMode.none;
     }
     if (pointer != _dragPointer) return;
     _dragPointer = null;
@@ -750,6 +830,7 @@ class _ZoomableImageSlideState extends State<_ZoomableImageSlide>
     _dragPointer = null;
     _panPointer = null;
     _panLastPosition = null;
+    _panMode = _ZoomPanMode.none;
     _lastMovePosition = null;
     _lastMoveTime = null;
     if (_dragOffset.value != Offset.zero) _springDragBack();
@@ -826,10 +907,20 @@ class _ZoomableImageSlideState extends State<_ZoomableImageSlide>
     super.initState();
     _zoomAnim.addListener(_tickZoom);
     _dragReturnAnim.addListener(_tickDragReturn);
+    widget.onBindCanPanX(_panXProbe, attach: true);
+  }
+
+  @override
+  void didUpdateWidget(covariant _ZoomableImageSlide oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.onBindCanPanX != widget.onBindCanPanX) {
+      widget.onBindCanPanX(_panXProbe, attach: true);
+    }
   }
 
   @override
   void dispose() {
+    widget.onBindCanPanX(_panXProbe, attach: false);
     _zoomAnim.removeListener(_tickZoom);
     _dragReturnAnim.removeListener(_tickDragReturn);
     _zoomCurve.dispose();
@@ -860,14 +951,12 @@ class _ZoomableImageSlideState extends State<_ZoomableImageSlide>
     final Matrix4 target;
     if (_isZoomed) {
       target = Matrix4.identity();
-      widget.onZoomChanged(false);
     } else {
       final x = -_doubleTapLocal.dx * (_doubleTapScale - 1);
       final y = -_doubleTapLocal.dy * (_doubleTapScale - 1);
       target = Matrix4.identity()
         ..translateByDouble(x, y, 0, 1)
         ..scaleByDouble(_doubleTapScale, _doubleTapScale, 1, 1);
-      widget.onZoomChanged(true);
       _maybeUpgrade(_doubleTapScale);
     }
     _animateTo(target);
@@ -909,7 +998,6 @@ class _ZoomableImageSlideState extends State<_ZoomableImageSlide>
       _transform.value = Matrix4.identity()
         ..translateByDouble(viewport.width * (1 - scale) / 2, 0, 0, 1)
         ..scaleByDouble(scale, scale, 1, 1);
-      widget.onZoomChanged(true);
       _maybeUpgrade(scale);
     });
   }
@@ -918,7 +1006,7 @@ class _ZoomableImageSlideState extends State<_ZoomableImageSlide>
     // 1x 下 pan 已关闭，收到多指手势基本就是双指缩放：先把翻页锁住，
     // 免得 PageView 在第二根手指落下前把第一根手指抢走。
     if (details.pointerCount >= 2) {
-      widget.onZoomChanged(true);
+      widget.onPinchStart();
     }
   }
 
@@ -931,10 +1019,7 @@ class _ZoomableImageSlideState extends State<_ZoomableImageSlide>
     if (scale < _zoomResetScale) {
       // 差一点点没放大成功的直接弹回 1x，别留在「既没放大又翻不了页」的状态。
       if (scale != 1.0) _animateTo(Matrix4.identity());
-      widget.onZoomChanged(false);
-      return;
     }
-    widget.onZoomChanged(true);
   }
 
   @override

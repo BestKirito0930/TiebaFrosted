@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
@@ -87,12 +88,22 @@ class _SubPostsPageState extends State<SubPostsPage> {
   /// 只看 `has_more` 会让楼中楼永远停在前 30 条。
   bool get _hasMore => _pageInfo.hasMoreAfter(_page);
 
+  bool _loadMoreQueued = false;
+
   void _onScroll() {
-    if (!_scroll.hasClients) return;
+    if (!_scroll.hasClients || _loadMoreQueued) return;
     if (_scroll.offset < _scroll.position.maxScrollExtent - 300) return;
     if (_loading || _loadingMore || _loadMoreError != null) return;
     if (!_hasMore) return;
-    unawaited(_load(refresh: false));
+    _loadMoreQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadMoreQueued = false;
+      if (!mounted || _loading || _loadingMore || _loadMoreError != null) {
+        return;
+      }
+      if (!_hasMore) return;
+      unawaited(_load(refresh: false));
+    });
   }
 
   Future<void> _load({required bool refresh}) async {
@@ -290,15 +301,32 @@ class _SubPostsPageState extends State<SubPostsPage> {
     final floorNum = _parentPost?.floor ?? 0;
     final title = floorNum > 0 ? '$floorNum楼的回复' : '楼中楼';
     final scheme = context.colorScheme;
-    final settings = context.watch<FrostedSettings>();
-    final merged = settings.commentStyle == CommentStyle.merged;
+    final (:commentStyle, :hideReplyComposer, :showUsername, :hideMedia) =
+        context
+            .select<
+              FrostedSettings,
+              ({
+                CommentStyle commentStyle,
+                bool hideReplyComposer,
+                bool showUsername,
+                bool hideMedia,
+              })
+            >(
+              (s) => (
+                commentStyle: s.commentStyle,
+                hideReplyComposer: s.hideReplyComposer,
+                showUsername: s.showBothUsernameAndNickname,
+                hideMedia: s.hideMedia,
+              ),
+            );
+    final merged = commentStyle == CommentStyle.merged;
     final bottom = MediaQuery.paddingOf(context).bottom;
 
     return FrostedPage(
       title: title,
       resizeToAvoidBottomInset: true,
       // 「隐藏回帖功能」时整条输入栏收起，楼中楼只看不写。
-      foot: settings.hideReplyComposer
+      foot: hideReplyComposer
           ? null
           : FrostedBlurBar(
               child: Padding(
@@ -349,6 +377,7 @@ class _SubPostsPageState extends State<SubPostsPage> {
                   )
                 : CustomScrollView(
                     controller: _scroll,
+                    scrollCacheExtent: const ScrollCacheExtent.pixels(600),
                     slivers: [
                       SliverPadding(
                         padding: EdgeInsets.fromLTRB(
@@ -368,6 +397,9 @@ class _SubPostsPageState extends State<SubPostsPage> {
                                   ),
                                   lzUserId: widget.lzUserId,
                                   isFirstFloor: true,
+                                  commentStyle: commentStyle,
+                                  showUsername: showUsername,
+                                  hideMedia: hideMedia,
                                   onAuthorTap: _parentPost!.author.id > 0
                                       ? () => openUserProfile(
                                           context,
@@ -428,6 +460,8 @@ class _SubPostsPageState extends State<SubPostsPage> {
                                 key: ValueKey('sub-${sub.id}'),
                                 subPost: sub,
                                 lzUserId: widget.lzUserId,
+                                commentStyle: commentStyle,
+                                showUsername: showUsername,
                                 onAuthorTap: sub.author.id > 0
                                     ? () => openUserProfile(
                                         context,
@@ -436,7 +470,7 @@ class _SubPostsPageState extends State<SubPostsPage> {
                                         initialName: sub.author.displayName,
                                       )
                                     : null,
-                                onReplyTap: settings.hideReplyComposer
+                                onReplyTap: hideReplyComposer
                                     ? null
                                     : () =>
                                           setState(() => _replyTarget = sub),

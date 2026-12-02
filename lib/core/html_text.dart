@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'emoticons.dart';
 
 /// 贴吧富文本 AST 节点类型（兼容 Protobuf `PbContent` 与纯文本 `#(滑稽)` 解析）。
@@ -70,16 +72,26 @@ final class RichVoiceNode extends TiebaRichNode {
   final int durationMs;
 }
 
-/// 解析纯文本中的 `#(表情)`、`[表情]` 与 HTTP/HTTPS 链接为富文本节点列表。
+final RegExp _plainTextPattern = RegExp(
+  r'#\(([^()]{1,16})\)|\[([^\[\]]{1,16})\]|(https?://[^\s<>"]+)',
+);
+
+const int _plainTextCacheLimit = 512;
+final LinkedHashMap<String, List<TiebaRichNode>> _plainTextCache =
+    LinkedHashMap<String, List<TiebaRichNode>>();
+
+/// 解析纯文本中的 `#(表情)`、`[表情]` 与 HTTP/HTTPS 链接为富文本节点列表（带 512 条 LRU 缓存）。
 List<TiebaRichNode> parseTiebaPlainText(String text) {
   if (text.isEmpty) return const [];
-  final pattern = RegExp(
-    r'#\(([^()]{1,16})\)|\[([^\[\]]{1,16})\]|(https?://[^\s<>"]+)',
-  );
+  final cached = _plainTextCache.remove(text);
+  if (cached != null) {
+    _plainTextCache[text] = cached;
+    return cached;
+  }
   final nodes = <TiebaRichNode>[];
   var cursor = 0;
 
-  for (final m in pattern.allMatches(text)) {
+  for (final m in _plainTextPattern.allMatches(text)) {
     if (m.start > cursor) {
       nodes.add(RichTextNode(text.substring(cursor, m.start)));
     }
@@ -103,7 +115,12 @@ List<TiebaRichNode> parseTiebaPlainText(String text) {
   if (cursor < text.length) {
     nodes.add(RichTextNode(text.substring(cursor)));
   }
-  return nodes;
+  final result = List<TiebaRichNode>.unmodifiable(nodes);
+  if (_plainTextCache.length >= _plainTextCacheLimit) {
+    _plainTextCache.remove(_plainTextCache.keys.first);
+  }
+  _plainTextCache[text] = result;
+  return result;
 }
 
 /// 解析贴吧 `bsize` 字段（形如 `"1080,1920"`）。

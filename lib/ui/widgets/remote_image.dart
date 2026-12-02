@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
@@ -27,6 +29,7 @@ class RemoteImage extends StatelessWidget {
     this.alignment = Alignment.center,
     this.radius = 0,
     this.cacheWidth,
+    this.maxCacheWidth = 1080,
     this.resizeCache = true,
     this.placeholderColor,
     this.transparentPlaceholder = false,
@@ -42,6 +45,9 @@ class RemoteImage extends StatelessWidget {
   final AlignmentGeometry alignment;
   final double radius;
   final int? cacheWidth;
+
+  /// 列表/卡片预览的解码宽度硬上限（默认 1080px），杜绝缺宽控件原尺寸解码或超长图冲空缓存池。
+  final int maxCacheWidth;
   final bool resizeCache;
   final Color? placeholderColor;
   final bool transparentPlaceholder;
@@ -65,11 +71,14 @@ class RemoteImage extends StatelessWidget {
           ? (cacheWidth ??
                 (width != null && width!.isFinite
                     ? (width! * dpr).round()
-                    : null))
+                    : maxCacheWidth))
           : null;
       final quantizedW = rawTargetW == null
           ? null
-          : quantizeImageCacheWidth(rawTargetW);
+          : math.min(
+              quantizeImageCacheWidth(rawTargetW.clamp(1, maxCacheWidth)),
+              maxCacheWidth,
+            );
       final provider = TiebaCachedImageProvider(
         normalized,
         cacheWidth: quantizedW,
@@ -106,10 +115,17 @@ class RemoteImage extends StatelessWidget {
       );
     }
     if (radius > 0) {
-      child = ClipRSuperellipse(
-        borderRadius: BorderRadius.circular(radius),
-        child: child,
-      );
+      final isCircle =
+          width != null &&
+          height != null &&
+          (width! - height!).abs() < 0.5 &&
+          radius >= width! / 2;
+      child = isCircle
+          ? ClipOval(child: child)
+          : ClipRRect(
+              borderRadius: BorderRadius.circular(radius),
+              child: child,
+            );
     }
     if (width != null || height != null) {
       return SizedBox(width: width, height: height, child: child);
@@ -172,8 +188,10 @@ class TiebaEmoticonImage extends StatelessWidget {
     if (normalized.isEmpty) {
       return Text('#($fallbackName)', style: fallbackStyle);
     }
+    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 2.0;
+    final decodeWidth = (size * dpr).round().clamp(32, 128);
     return Image(
-      image: TiebaCachedImageProvider(normalized, cacheWidth: 160),
+      image: TiebaCachedImageProvider(normalized, cacheWidth: decodeWidth),
       width: size,
       height: size,
       fit: BoxFit.contain,

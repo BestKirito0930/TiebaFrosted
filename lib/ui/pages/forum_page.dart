@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
@@ -114,13 +115,28 @@ class _ForumPageState extends State<ForumPage> {
     return menu.isEmpty ? -1 : menu.first.sortType;
   }
 
+  bool _loadMoreQueued = false;
+
   void _onScroll() {
-    if (!_scroll.hasClients) return;
-    final state = _sections[_section];
+    if (!_scroll.hasClients || _loadMoreQueued) return;
+    final sectionKey = _section;
+    final state = _sections[sectionKey];
     if (state == null) return;
     if (!state.hasMore || state.loading || state.loadingMore) return;
     if (_scroll.offset >= _scroll.position.maxScrollExtent - 360) {
-      unawaited(_load(key: _section, refresh: false));
+      _loadMoreQueued = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _loadMoreQueued = false;
+        if (!mounted || _section != sectionKey) return;
+        final current = _sections[sectionKey];
+        if (current == null ||
+            !current.hasMore ||
+            current.loading ||
+            current.loadingMore) {
+          return;
+        }
+        unawaited(_load(key: sectionKey, refresh: false));
+      });
     }
   }
 
@@ -538,6 +554,7 @@ class _ForumPageState extends State<ForumPage> {
         },
         child: CustomScrollView(
           controller: _scroll,
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           slivers: [
             SliverPersistentHeader(
               pinned: true,

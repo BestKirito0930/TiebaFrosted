@@ -277,10 +277,13 @@ class _SingleRichImage extends StatelessWidget {
           aspect: aspect,
           maxHeight: maxHeight,
         );
+        final isUltraLong =
+            image.width > 0 && image.height > image.width * 3;
         final preview = RemoteImage(
           url: image.url,
           width: size.width,
           height: size.height,
+          maxCacheWidth: isUltraLong ? 480 : 1080,
           // 尺寸按真实宽高比算好了，普通图不会裁；长图靠顶部对齐露出开头。
           fit: size.cropped ? BoxFit.cover : BoxFit.contain,
           alignment: Alignment.topCenter,
@@ -335,14 +338,18 @@ class _RichVideoBox extends StatelessWidget {
     final aspect = (video.width > 0 && video.height > 0)
         ? (video.width / video.height).clamp(0.6, 2.0)
         : 16 / 9;
-    final child = ClipRSuperellipse(
+    final child = ClipRRect(
       borderRadius: BorderRadius.circular(AppCorner.md),
       child: AspectRatio(
         aspectRatio: aspect,
         child: Stack(
           fit: StackFit.expand,
           children: [
-            RemoteImage(url: video.coverUrl, fit: BoxFit.cover),
+            RemoteImage(
+              url: video.coverUrl,
+              cacheWidth: 768,
+              fit: BoxFit.cover,
+            ),
             const ColoredBox(color: Color(0x3D000000)),
             Center(
               child: Container(
@@ -421,6 +428,7 @@ class TiebaImageGrid extends StatelessWidget {
       final aspect = (img.width > 0 && img.height > 0)
           ? (img.width / img.height).clamp(0.7, 2.2)
           : 16 / 10;
+      final isUltraLong = img.width > 0 && img.height > img.width * 3;
       return LayoutBuilder(
         builder: (context, constraints) {
           final w = (constraints.maxWidth * 0.78).clamp(160.0, 320.0);
@@ -433,6 +441,7 @@ class TiebaImageGrid extends StatelessWidget {
                 url: img.url,
                 width: w,
                 height: h,
+                maxCacheWidth: isUltraLong ? 480 : 768,
                 fit: BoxFit.cover,
                 radius: AppCorner.md,
               ),
@@ -463,6 +472,11 @@ class TiebaImageGrid extends StatelessWidget {
                         url: shown[i].url,
                         width: itemW,
                         height: itemH,
+                        maxCacheWidth:
+                            shown[i].width > 0 &&
+                                shown[i].height > shown[i].width * 3
+                            ? 360
+                            : 540,
                         fit: BoxFit.cover,
                         radius: AppCorner.sm + 4,
                       ),
@@ -470,12 +484,10 @@ class TiebaImageGrid extends StatelessWidget {
                         Positioned.fill(
                           child: Container(
                             alignment: Alignment.center,
-                            decoration: ShapeDecoration(
+                            decoration: BoxDecoration(
                               color: const Color(0x66000000),
-                              shape: RoundedSuperellipseBorder(
-                                borderRadius: BorderRadius.circular(
-                                  AppCorner.sm + 4,
-                                ),
+                              borderRadius: BorderRadius.circular(
+                                AppCorner.sm + 4,
                               ),
                             ),
                             child: Text(

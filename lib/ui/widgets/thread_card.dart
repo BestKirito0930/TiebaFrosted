@@ -50,24 +50,8 @@ class ThreadCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final settings = context.watch<FrostedSettings>();
     final scheme = context.colorScheme;
     final title = thread.displayTitle;
-    final abstractText = thread.abstractText.trim();
-    final showAbs = settings.showThreadAbstract &&
-        abstractText.isNotEmpty &&
-        abstractText != title;
-    final metaParts = <String>[
-      // 昵称占标题行，用户名以 @ 形式排在时间前面。
-      if (settings.showBothUsernameAndNickname) thread.author.atUserName,
-      if (thread.createTime > 0)
-        formatTiebaTime(thread.createTime)
-      else if (thread.lastTimeInt > 0)
-        formatTiebaTime(thread.lastTimeInt)
-      else if (thread.lastTimeStr.isNotEmpty)
-        thread.lastTimeStr,
-      if (thread.author.ipAddress.isNotEmpty) thread.author.ipAddress,
-    ];
 
     if (compact) {
       return Semantics(
@@ -107,6 +91,45 @@ class ThreadCard extends StatelessWidget {
         ),
       );
     }
+
+    final (
+      :showThreadAbstract,
+      :showBothUsernameAndNickname,
+      :showSingleLineTitle,
+      :hideMedia,
+    ) = context
+        .select<
+          FrostedSettings,
+          ({
+            bool showThreadAbstract,
+            bool showBothUsernameAndNickname,
+            bool showSingleLineTitle,
+            bool hideMedia,
+          })
+        >(
+          (s) => (
+            showThreadAbstract: s.showThreadAbstract,
+            showBothUsernameAndNickname: s.showBothUsernameAndNickname,
+            showSingleLineTitle: s.showSingleLineTitle,
+            hideMedia: s.hideMedia,
+          ),
+        );
+    final abstractText = thread.abstractText.trim();
+    final showAbs =
+        showThreadAbstract &&
+        abstractText.isNotEmpty &&
+        abstractText != title;
+    final metaParts = <String>[
+      // 昵称占标题行，用户名以 @ 形式排在时间前面。
+      if (showBothUsernameAndNickname) thread.author.atUserName,
+      if (thread.createTime > 0)
+        formatTiebaTime(thread.createTime)
+      else if (thread.lastTimeInt > 0)
+        formatTiebaTime(thread.lastTimeInt)
+      else if (thread.lastTimeStr.isNotEmpty)
+        thread.lastTimeStr,
+      if (thread.author.ipAddress.isNotEmpty) thread.author.ipAddress,
+    ];
 
     return Semantics(
       button: true,
@@ -221,7 +244,7 @@ class ThreadCard extends StatelessWidget {
                 Expanded(
                   child: Text(
                     title.isNotEmpty ? title : '（无标题）',
-                    maxLines: settings.showSingleLineTitle ? 1 : 2,
+                    maxLines: showSingleLineTitle ? 1 : 2,
                     overflow: TextOverflow.ellipsis,
                     style: context
                         .tuneText(AppTextStyle.headline, FontCategory.title)
@@ -241,9 +264,9 @@ class ThreadCard extends StatelessWidget {
                     .copyWith(color: scheme.onSurfaceVariant),
               ),
             ],
-            if (!settings.hideMedia && thread.video != null) ...[
+            if (!hideMedia && thread.video != null) ...[
               const SizedBox(height: 10),
-              ClipRSuperellipse(
+              ClipRRect(
                 borderRadius: BorderRadius.circular(AppCorner.md),
                 child: AspectRatio(
                   aspectRatio: 16 / 9,
@@ -252,6 +275,7 @@ class ThreadCard extends StatelessWidget {
                     children: [
                       RemoteImage(
                         url: thread.video!.thumbnailUrl,
+                        cacheWidth: 768,
                         fit: BoxFit.cover,
                       ),
                       const ColoredBox(color: Color(0x3D000000)),
@@ -275,7 +299,7 @@ class ThreadCard extends StatelessWidget {
                   ),
                 ),
               ),
-            ] else if (!settings.hideMedia && thread.images.isNotEmpty) ...[
+            ] else if (!hideMedia && thread.images.isNotEmpty) ...[
               const SizedBox(height: 10),
               TiebaImageGrid(
                 images: thread.images,
@@ -381,13 +405,23 @@ class _ActionPill extends StatelessWidget {
                 children: [
                   iconWidget,
                   const SizedBox(width: 5),
-                  CountRoll(
-                    text: label,
-                    style: AppTextStyle.footnote.of(context).copyWith(
-                      color: color,
-                      fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                  if (animated)
+                    CountRoll(
+                      text: label,
+                      style: AppTextStyle.footnote.of(context).copyWith(
+                        color: color,
+                        fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                      ),
+                    )
+                  else
+                    Text(
+                      label,
+                      maxLines: 1,
+                      style: AppTextStyle.footnote.of(context).copyWith(
+                        color: color,
+                        fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
