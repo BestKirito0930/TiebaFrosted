@@ -351,7 +351,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
                             onPressed: () => openUserPost(
                               context,
                               uid: _user.id,
-                              title: '${_user.displayName}的帖子',
+                              title: '${_user.displayName}的帖子与回复',
                             ),
                           ),
                           FrostedListRow(

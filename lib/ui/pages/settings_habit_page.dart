@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -110,6 +111,19 @@ class SettingsHabitPage extends StatelessWidget {
               ),
               if (settings.hasFeedEntry)
                 FrostedListRow(
+                  title: const Text('推荐页自动刷新'),
+                  subtitle: Text(
+                    settings.feedAutoRefresh == FeedAutoRefresh.off
+                        ? '关闭（沿用本地快照，仅手动刷新）'
+                        : settings.feedAutoRefresh == FeedAutoRefresh.always
+                        ? '每次打开或切回前台时自动刷新'
+                        : '${settings.feedAutoRefresh.label}后重新打开时自动刷新',
+                  ),
+                  trailing: const GlyphIcon(Glyphs.chevronForward, size: 16),
+                  onPressed: () => _pickFeedAutoRefresh(context, settings),
+                ),
+              if (settings.hasFeedEntry)
+                FrostedListRow(
                   title: const Text('左右滑动切换动态页'),
                   subtitle: const Text('在推荐、关注、热榜之间横滑切换'),
                   trailing: Switch(
@@ -175,4 +189,24 @@ class SettingsHabitPage extends StatelessWidget {
       ),
     );
   }
+}
+
+Future<void> _pickFeedAutoRefresh(
+  BuildContext context,
+  FrostedSettings settings,
+) async {
+  final picked = await showFrostedChoices<FeedAutoRefresh>(
+    context,
+    title: '推荐页自动刷新',
+    choices: [
+      for (final option in FeedAutoRefresh.values)
+        FrostedChoice(
+          value: option,
+          label: option.label,
+          selected: option == settings.feedAutoRefresh,
+        ),
+    ],
+  );
+  if (picked == null) return;
+  await settings.setFeedAutoRefresh(picked);
 }

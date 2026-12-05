@@ -6,9 +6,12 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../data/auto_sign_scheduler.dart';
 import '../data/dock_tabs.dart';
 import '../data/native_channels.dart';
 import '../data/notice_center.dart';
+import '../data/oksign_notifier.dart';
+import '../data/repo.dart';
 import '../data/settings.dart';
 import '../data/store.dart';
 import '../data/updater.dart';
@@ -45,7 +48,9 @@ class _FrostedShellState extends State<FrostedShell>
   Timer? _longPressTimer;
   Offset? _pressStart;
   StreamSubscription<String>? _deepLinkSub;
+  StreamSubscription<NoticeNotificationPayload>? _noticeTapSub;
   NoticeCenter? _notices;
+  AutoSignScheduler? _autoSign;
 
   @override
   void initState() {
@@ -59,12 +64,32 @@ class _FrostedShellState extends State<FrostedShell>
         : tabs[startTab.clamp(0, tabs.length - 1)];
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      // 通知中心起来以后自己排定时拉取，新通知回到这里弹横幅。
+      // 通知中心起来以后自己排定时拉取，新通知同时接入前台横幅与系统通知栏。
       final center = context.read<NoticeCenter>();
-      _notices = center..onHeadsUp = _onHeadsUp;
+      _notices = center
+        ..onHeadsUp = _onHeadsUp
+        ..onSystemNotify = _onSystemNotify
+        ..onClearSystemNotices = () => unawaited(noticeNotifier.cancel());
       center.bootstrap();
+
+      // 每日定时签到调度：同步 Android 原生闹钟并在前台兜底补签。
+      _autoSign = AutoSignScheduler(
+        repo: context.read<TiebaRepo>(),
+        settings: context.read<FrostedSettings>(),
+        store: context.read<FrostedStore>(),
+        accentProvider: () => mounted ? context.colorScheme.primary : null,
+        onCompleted: (_) {
+          if (mounted) context.read<ChromeController>().requestHomeRefresh();
+        },
+      )..bootstrap();
+
+      unawaited(_handleInitialNotificationLaunch());
       unawaited(_handleInitialDeepLink());
       unawaited(_notifyUpdateIfAny());
+    });
+    // 热启动点击系统通知栏跳转对应帖子或通知中心。
+    _noticeTapSub = noticeNotifier.taps.listen((payload) {
+      if (mounted) unawaited(_handleNoticePayload(payload));
     });
     // 冷启动走 initialLink，热启动走这条流；两者都交给同一个分发器。
     _deepLinkSub = NativeChannels.deepLinks().listen((link) {
@@ -72,10 +97,53 @@ class _FrostedShellState extends State<FrostedShell>
     });
   }
 
-  /// 切到后台别继续按分钟拉通知，回来再补一次。
+  /// 切到后台交给 Android JobScheduler；回到前台同步后台状态并补查通知与定时签到。
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _notices?.setForeground(state == AppLifecycleState.resumed);
+    final resumed = state == AppLifecycleState.resumed;
+    _notices?.setForeground(resumed);
+    if (resumed) {
+      unawaited(_autoSign?.onResume());
+    }
+  }
+
+  void _onSystemNotify(List<NoticeItem> fresh) {
+    if (!mounted || fresh.isEmpty) return;
+    unawaited(
+      noticeNotifier.showNotices(
+        fresh,
+        accent: context.colorScheme.primary,
+        requestPermission: false,
+      ),
+    );
+  }
+
+  Future<void> _handleInitialNotificationLaunch() async {
+    final payload = await noticeNotifier.consumeLaunchPayload();
+    if (payload != null && mounted) {
+      await _handleNoticePayload(payload);
+    }
+  }
+
+  Future<void> _handleNoticePayload(NoticeNotificationPayload payload) async {
+    if (!mounted) return;
+    final center = _notices ?? context.read<NoticeCenter>();
+    await center.reloadFromStorage();
+    if (!mounted) return;
+    if (payload.noticeId.isNotEmpty) {
+      center.markSeen(payload.noticeId);
+    }
+    if (payload.isThread) {
+      await openThread(
+        context,
+        threadId: payload.threadId,
+        forumName: payload.forumName,
+        postId: payload.postId > 0 ? payload.postId : null,
+        initialTitle: payload.title,
+      );
+      return;
+    }
+    await openNoticeCenter(context);
   }
 
   /// 新通知：顶上弹一条 prism 横幅，点开进通知中心。
@@ -121,8 +189,15 @@ class _FrostedShellState extends State<FrostedShell>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _deepLinkSub?.cancel();
+    _noticeTapSub?.cancel();
     _longPressTimer?.cancel();
+    _autoSign?.dispose();
+    _autoSign = null;
     if (_notices?.onHeadsUp == _onHeadsUp) _notices?.onHeadsUp = null;
+    if (_notices?.onSystemNotify == _onSystemNotify) {
+      _notices?.onSystemNotify = null;
+    }
+    _notices?.onClearSystemNotices = null;
     super.dispose();
   }
 

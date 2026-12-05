@@ -51,7 +51,7 @@
       <div>
         <p class="badge">
           <span class="dot" aria-hidden="true"></span>
-          最新版本 <strong>v1.3.2</strong> · build 21
+          最新版本 <strong>v1.3.3</strong> · build 22
         </p>
         <h1>贴吧客户端，<br><span>液态玻璃与跟手手感</span>。</h1>
         <p class="hero-lead">
@@ -63,7 +63,7 @@
         <div class="hero-actions">
           <a class="btn btn--primary" href="https://github.com/ashshay/TiebaFrosted/releases/latest">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>
-            下载 v1.3.2
+            下载 v1.3.3
           </a>
           <a class="btn btn--ghost" href="https://github.com/ashshay/TiebaFrosted">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M12 .5C5.73.5.99 5.24.99 11.5c0 4.86 3.15 8.98 7.52 10.44.55.1.75-.24.75-.53v-1.86c-3.06.67-3.7-1.47-3.7-1.47-.5-1.27-1.23-1.61-1.23-1.61-1-.68.08-.67.08-.67 1.11.08 1.7 1.14 1.7 1.14.99 1.69 2.6 1.2 3.23.92.1-.72.39-1.2.7-1.48-2.44-.28-5.01-1.22-5.01-5.45 0-1.2.43-2.19 1.14-2.96-.12-.28-.5-1.4.1-2.92 0 0 .93-.3 3.05 1.13a10.5 10.5 0 0 1 2.77-.37c.94 0 1.89.13 2.78.37 2.11-1.43 3.04-1.13 3.04-1.13.6 1.52.22 2.64.11 2.92.71.77 1.14 1.76 1.14 2.96 0 4.24-2.58 5.17-5.03 5.44.4.34.75 1.01.75 2.04v3.02c0 .3.2.64.76.53a11.01 11.01 0 0 0 7.51-10.44C23.01 5.24 18.27.5 12 .5Z"/></svg>
@@ -77,7 +77,7 @@
           </li>
           <li>
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M9 9h6v6H9z"/></svg>
-            arm64 + armv7 + x86_64 · 58.3 MB
+            arm64 + armv7 + x86_64 · 58.5 MB
           </li>
           <li>
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3 4 6.5V12c0 4.4 3.2 7.9 8 9 4.8-1.1 8-4.6 8-9V6.5L12 3Z"/></svg>
@@ -199,7 +199,7 @@
         <div class="card">
           <h3>直接安装</h3>
           <ol>
-            <li>从 <a href="https://github.com/ashshay/TiebaFrosted/releases/latest">Releases</a> 下载 <code>TiebaFrosted-1.3.2-all.apk</code></li>
+            <li>从 <a href="https://github.com/ashshay/TiebaFrosted/releases/latest">Releases</a> 下载 <code>TiebaFrosted-1.3.3-all.apk</code></li>
             <li>在手机上点击安装，允许「安装未知来源应用」</li>
             <li>首次启动会请求通知权限（用于一键签到的进度播报）</li>
           </ol>
@@ -209,7 +209,7 @@
         </div>
         <div class="card">
           <h3>通过 adb</h3>
-          <pre><code>adb install -r TiebaFrosted-1.3.2-all.apk</code></pre>
+          <pre><code>adb install -r TiebaFrosted-1.3.3-all.apk</code></pre>
           <h3 style="margin-top: var(--space-5)">系统要求</h3>
           <ul>
             <li>Android 7.0（API 24）及以上</li>
@@ -229,6 +229,16 @@
         <p>按版本记录主要改动。</p>
       </div>
       <ul class="log">
+        <li>
+          <h3>v1.3.3 <span>2026-12-05</span></h3>
+          <ul>
+            <li>融合模式评论区支持在一级页面直接预览楼中楼回复（含发言者、<code>@对象</code>、<code>[楼主]</code>、表情、媒体占位与楼中楼分类字号），全部可见时自动隐藏冗余的展开条</li>
+            <li>修复他人个人主页无法查看对方回复：他人回复查询切换为 <code>7.2.0.0</code> 兼容协议且不携带 <code>stoken</code>，修复同帖多回复拆行展示与少于 10 条聚合页的翻页中断，并区分真实隐私隐藏状态</li>
+            <li>修复首页关注贴吧超过 32 个时刷新打乱等级排序的问题，补齐确定性稳定排序与分页去重；升级置顶贴吧为「置顶贴吧 / 关注贴吧」分组布局，长按菜单与吧主页菜单均可置顶且取消后即时回到原等级位置</li>
+            <li>通知中心接入 Android 系统通知栏（支持前后台定时检查、冷热启动点击直达原帖与已读自动清除）；修复每日定时自动签到，补齐原生 <code>AlarmManager</code> + <code>JobScheduler</code> + 重启恢复调度、前台补签与签到时间选择器</li>
+            <li>设置 → 使用习惯新增可选的「推荐页自动刷新」（默认关闭，可选 15 分钟至 6 小时或每次打开）；底栏液态玻璃测试页替换为《银河系搭车客指南》中英对照选段并支持双向循环滑动</li>
+          </ul>
+        </li>
         <li>
           <h3>v1.3.2 <span>2026-12-02</span></h3>
           <ul>

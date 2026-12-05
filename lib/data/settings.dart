@@ -35,6 +35,39 @@ enum NotifyInterval {
   }
 }
 
+/// 推荐页离开后再次打开时的自动刷新阈值。
+///
+/// [minutes] 为 `0` 表示关闭（仅手动刷新），`-1` 表示每次冷启动或切回前台都刷新。
+enum FeedAutoRefresh {
+  off(0, '关闭（仅手动刷新）'),
+  fifteenMinutes(15, '超过 15 分钟'),
+  thirtyMinutes(30, '超过 30 分钟'),
+  oneHour(60, '超过 1 小时'),
+  threeHours(180, '超过 3 小时'),
+  sixHours(360, '超过 6 小时'),
+  always(-1, '每次打开都刷新');
+
+  const FeedAutoRefresh(this.minutes, this.label);
+
+  final int minutes;
+  final String label;
+
+  static FeedAutoRefresh fromMinutes(int? minutes) {
+    for (final value in values) {
+      if (value.minutes == minutes) return value;
+    }
+    return off;
+  }
+
+  /// 判断上次刷新时间 [lastUpdatedMs]（毫秒，0 表示未知/旧快照）相对 [nowMs] 是否应自动刷新。
+  bool isStale({required int lastUpdatedMs, required int nowMs}) {
+    if (this == off) return false;
+    if (this == always) return true;
+    if (lastUpdatedMs <= 0) return true;
+    return nowMs - lastUpdatedMs >= minutes * 60 * 1000;
+  }
+}
+
 /// 清透液态玻璃底栏默认参数（0% 磨砂 + 100% 折射）。
 const double defaultDockFrostAmount = 0.0;
 const double defaultDockRefractionAmount = 1.0;
@@ -138,6 +171,9 @@ class FrostedSettings extends ChangeNotifier {
   /// 进入「动态」时默认停在哪个分栏：0 推荐 / 1 关注 / 2 热榜。
   int defaultFeedTab = 0;
 
+  /// 推荐页长时间关闭或切后台后再打开时是否自动刷新（默认关闭，沿用本地快照）。
+  FeedAutoRefresh feedAutoRefresh = FeedAutoRefresh.off;
+
   // 屏蔽总开关
   bool enableBlock = true;
   bool blockVideoThread = false;
@@ -147,11 +183,14 @@ class FrostedSettings extends ChangeNotifier {
   int autoSignHour = 9;
   int autoSignMinute = 0;
   bool okSignUseOfficial = true;
+  String autoSignLastDate = '';
+  String autoSignLastSummary = '';
 
-  // 通知：回复 / @提到 的提醒开关、前台横幅与自动检查频率
+  // 通知：回复 / @提到 的提醒开关、系统通知栏、前台横幅与自动检查频率
   bool notifyReplies = true;
   bool notifyAt = true;
   bool notifyBanner = true;
+  bool notifySystem = true;
   NotifyInterval notifyInterval = NotifyInterval.fifteen;
 
   // 自定义与杂项
@@ -226,6 +265,9 @@ class FrostedSettings extends ChangeNotifier {
         ? defaultDockTabOrder
         : normalizeDockTabOrder(storedDockTabs.map(DockTab.byName).nonNulls);
     defaultFeedTab = (_prefs.getInt('default_feed_tab') ?? 0).clamp(0, 2);
+    feedAutoRefresh = FeedAutoRefresh.fromMinutes(
+      _prefs.getInt('feed_auto_refresh_minutes'),
+    );
 
     enableBlock = _prefs.getBool('enable_block') ?? true;
     blockVideoThread = _prefs.getBool('block_video_thread') ?? false;
@@ -234,10 +276,13 @@ class FrostedSettings extends ChangeNotifier {
     autoSignHour = (_prefs.getInt('auto_sign_hour') ?? 9).clamp(0, 23);
     autoSignMinute = (_prefs.getInt('auto_sign_minute') ?? 0).clamp(0, 59);
     okSignUseOfficial = _prefs.getBool('oksign_use_official') ?? true;
+    autoSignLastDate = _prefs.getString('auto_sign_last_date') ?? '';
+    autoSignLastSummary = _prefs.getString('auto_sign_last_summary') ?? '';
 
     notifyReplies = _prefs.getBool('notify_replies') ?? true;
     notifyAt = _prefs.getBool('notify_at') ?? true;
     notifyBanner = _prefs.getBool('notify_banner') ?? true;
+    notifySystem = _prefs.getBool('notify_system') ?? true;
     notifyInterval = NotifyInterval.fromMinutes(
       _prefs.getInt('notify_interval'),
     );
@@ -533,6 +578,13 @@ class FrostedSettings extends ChangeNotifier {
     await _prefs.setInt('default_feed_tab', defaultFeedTab);
   }
 
+  Future<void> setFeedAutoRefresh(FeedAutoRefresh value) async {
+    if (feedAutoRefresh == value) return;
+    feedAutoRefresh = value;
+    notifyListeners();
+    await _prefs.setInt('feed_auto_refresh_minutes', value.minutes);
+  }
+
   Future<void> setEnableBlock(bool value) async {
     if (enableBlock == value) return;
     enableBlock = value;
@@ -569,6 +621,25 @@ class FrostedSettings extends ChangeNotifier {
     await _prefs.setBool('oksign_use_official', value);
   }
 
+  /// 记录最近一次自动签到的日期（`YYYY-MM-DD`）与结果摘要，用于每日去重与设置页展示。
+  Future<void> recordAutoSignResult({
+    required String date,
+    required String summary,
+  }) async {
+    autoSignLastDate = date;
+    autoSignLastSummary = summary;
+    notifyListeners();
+    await _prefs.setString('auto_sign_last_date', date);
+    await _prefs.setString('auto_sign_last_summary', summary);
+  }
+
+  /// 后台 isolate 落盘后重读磁盘状态，保证前台 UI 立即同步。
+  Future<void> reloadFromDisk() async {
+    await _prefs.reload();
+    _load();
+    notifyListeners();
+  }
+
   Future<void> setNotifyReplies(bool value) async {
     if (notifyReplies == value) return;
     notifyReplies = value;
@@ -588,6 +659,13 @@ class FrostedSettings extends ChangeNotifier {
     notifyBanner = value;
     notifyListeners();
     await _prefs.setBool('notify_banner', value);
+  }
+
+  Future<void> setNotifySystem(bool value) async {
+    if (notifySystem == value) return;
+    notifySystem = value;
+    notifyListeners();
+    await _prefs.setBool('notify_system', value);
   }
 
   Future<void> setNotifyInterval(NotifyInterval value) async {
