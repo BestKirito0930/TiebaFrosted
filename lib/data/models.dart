@@ -1180,11 +1180,25 @@ class UploadPicResult {
     required this.picId,
     required this.width,
     required this.height,
+    this.smallUrl = '',
+    this.smallWidth = 0,
+    this.smallHeight = 0,
+    this.bigUrl = '',
+    this.bigWidth = 0,
+    this.bigHeight = 0,
+    this.originUrl = '',
   });
 
   final String picId;
   final int width;
   final int height;
+  final String smallUrl;
+  final int smallWidth;
+  final int smallHeight;
+  final String bigUrl;
+  final int bigWidth;
+  final int bigHeight;
+  final String originUrl;
 
   String get insertTag => '#(pic,$picId,$width,$height)';
 }

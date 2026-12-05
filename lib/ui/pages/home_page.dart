@@ -14,7 +14,6 @@ import '../../data/store.dart';
 import '../../data/tab_cache.dart';
 import '../chrome.dart';
 import '../routes.dart';
-import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/forum_card.dart';
 import '../widgets/glyphs.dart';
@@ -128,7 +127,9 @@ class _HomePageState extends State<HomePage> {
         _forumsInitialized = true;
         _forumsLoading = false;
       });
-      unawaited(TabSnapshotCache.instance.saveFollowedForums(_accountKey, list));
+      unawaited(
+        TabSnapshotCache.instance.saveFollowedForums(_accountKey, list),
+      );
     } on Object catch (e) {
       if (!mounted) return;
       setState(() {
@@ -156,16 +157,12 @@ class _HomePageState extends State<HomePage> {
     final (:forumListSingle, :homeShowHistoryForum, :autoHideBars) = context
         .select<
           FrostedSettings,
-          ({
-            bool forumListSingle,
-            bool homeShowHistoryForum,
-            bool autoHideBars,
-          })
+          ({bool forumListSingle, bool homeShowHistoryForum, bool autoHideBars})
         >(
           (s) => (
             forumListSingle: s.forumListSingle,
             homeShowHistoryForum: s.homeShowHistoryForum,
-            autoHideBars: s.autoHideBars,
+            autoHideBars: s.topBarHidesOnScroll,
           ),
         );
     final store = context.read<FrostedStore>();
@@ -376,11 +373,10 @@ class _HomePageState extends State<HomePage> {
         key: ValueKey('forum-${f.forumId}-${f.forumName}'),
         name: f.forumName,
         avatar: f.avatar,
-        subtitle: joinMeta([
-          if (f.levelName.isNotEmpty) f.levelName,
-          if (f.curScore > 0) '经验 ${f.curScore}/${f.levelUpScore}',
-        ]),
+        subtitle: f.curScore > 0 ? '经验 ${f.curScore}/${f.levelUpScore}' : '',
         levelId: f.levelId,
+        // 头衔并进等级徽章，副标题只留经验进度。
+        levelName: f.levelName,
         isSigned: f.isSign,
         isPinned: pinned,
         compact: compact,
@@ -411,17 +407,32 @@ class _HomePageState extends State<HomePage> {
       required EdgeInsets padding,
     }) {
       if (compact) {
+        // 双排＝每行两张卡片，和单排是同一套排版，只是尺寸收小一号。
+        // 用按行切分的列表而不是固定格高的 Grid：卡片高度随字号和头衔长短
+        // 自然变化，不会因为写死格高把内容挤出去。
+        final rows = (items.length + 1) ~/ 2;
         return SliverPadding(
           padding: padding,
-          sliver: SliverGrid.builder(
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              mainAxisExtent: 52,
-              crossAxisSpacing: 8,
-              mainAxisSpacing: 8,
-            ),
-            itemCount: items.length,
-            itemBuilder: (_, idx) => buildForumItem(items[idx], compact: true),
+          sliver: SliverList.separated(
+            itemCount: rows,
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
+            itemBuilder: (_, row) {
+              final right = row * 2 + 1;
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: buildForumItem(items[row * 2], compact: true),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: right < items.length
+                        ? buildForumItem(items[right], compact: true)
+                        : const SizedBox.shrink(),
+                  ),
+                ],
+              );
+            },
           ),
         );
       }
@@ -458,16 +469,13 @@ class _HomePageState extends State<HomePage> {
         ),
       ],
       if (hasNormal) ...[
-        if (hasPinned)
-          buildSectionHeader('关注贴吧', topPad: 8),
+        if (hasPinned) buildSectionHeader('关注贴吧', topPad: 8),
         buildForumSliver(
           normalForums,
           compact: compact,
           padding: EdgeInsets.fromLTRB(
             14,
-            hasPinned
-                ? 0
-                : (header != null ? 8 : top + 8),
+            hasPinned ? 0 : (header != null ? 8 : top + 8),
             14,
             bottom,
           ),

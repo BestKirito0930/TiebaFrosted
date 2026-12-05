@@ -449,11 +449,7 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
           child: FrostedSegmentedControl<int>(
             value: _tab,
             onChanged: _switchTab,
-            segments: const [
-              (0, '推荐'),
-              (1, '关注'),
-              (2, '热榜'),
-            ],
+            segments: const [(0, '推荐'), (1, '关注'), (2, '热榜')],
           ),
         ),
         actions: [
@@ -487,7 +483,7 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
       body: ChromeScrollListener(
         onHiddenChanged: chrome.setHidden,
         enabled: context.select<FrostedSettings, bool>(
-          (s) => s.autoHideBars,
+          (s) => s.topBarHidesOnScroll,
         ),
         child: FrostedRefresh(
           topInset: pageTopInset(context),

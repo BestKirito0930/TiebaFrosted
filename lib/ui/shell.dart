@@ -1,13 +1,14 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../data/auto_sign_scheduler.dart';
 import '../data/dock_tabs.dart';
+import '../data/im_center.dart';
 import '../data/native_channels.dart';
 import '../data/notice_center.dart';
 import '../data/oksign_notifier.dart';
@@ -23,6 +24,7 @@ import 'pages/me_page.dart';
 import 'pages/notifications_page.dart';
 import 'routes.dart';
 import 'widgets/common.dart';
+import 'widgets/glyphs.dart';
 import 'widgets/remote_image.dart';
 
 /// 应用主壳：四格页面（首页 / 动态 / 消息 / 我的）+ Prism 液态玻璃悬浮底栏。
@@ -42,14 +44,13 @@ class FrostedShell extends StatefulWidget {
 class _FrostedShellState extends State<FrostedShell>
     with WidgetsBindingObserver {
   DockTab _currentTab = DockTab.home;
-  final GlobalKey _dockKey = GlobalKey();
-  DockTab? _lastTapTab;
-  DateTime? _lastTapAt;
-  Timer? _longPressTimer;
-  Offset? _pressStart;
+
+  /// 平板右栏：帖子详情这类页面进这里，而不是整页盖住左边列表。
+  final DetailPaneController _detailPane = DetailPaneController();
   StreamSubscription<String>? _deepLinkSub;
   StreamSubscription<NoticeNotificationPayload>? _noticeTapSub;
   NoticeCenter? _notices;
+  ImCenter? _im;
   AutoSignScheduler? _autoSign;
 
   @override
@@ -71,6 +72,15 @@ class _FrostedShellState extends State<FrostedShell>
         ..onSystemNotify = _onSystemNotify
         ..onClearSystemNotices = () => unawaited(noticeNotifier.cancel());
       center.bootstrap();
+
+      // 本地私信中枢：恢复本地会话并在需要时维持长连接，新私信接入前台横幅。
+      final im = context.read<ImCenter>();
+      _im = im
+        ..onIncomingMessages = _onIncomingDm
+        ..onMiscNoticePush = () {
+          if (mounted) unawaited(_notices?.refresh(announce: true));
+        };
+      unawaited(im.bootstrap());
 
       // 每日定时签到调度：同步 Android 原生闹钟并在前台兜底补签。
       _autoSign = AutoSignScheduler(
@@ -102,6 +112,7 @@ class _FrostedShellState extends State<FrostedShell>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final resumed = state == AppLifecycleState.resumed;
     _notices?.setForeground(resumed);
+    _im?.setForeground(resumed);
     if (resumed) {
       unawaited(_autoSign?.onResume());
     }
@@ -127,6 +138,17 @@ class _FrostedShellState extends State<FrostedShell>
 
   Future<void> _handleNoticePayload(NoticeNotificationPayload payload) async {
     if (!mounted) return;
+    if (payload.isPrivateMessage) {
+      await (_im ?? context.read<ImCenter>()).reloadFromStorage();
+      if (!mounted) return;
+      await openPrivateChat(
+        context,
+        uid: payload.peerUid,
+        nameShow: payload.title,
+        portrait: payload.peerPortrait,
+      );
+      return;
+    }
     final center = _notices ?? context.read<NoticeCenter>();
     await center.reloadFromStorage();
     if (!mounted) return;
@@ -144,6 +166,30 @@ class _FrostedShellState extends State<FrostedShell>
       return;
     }
     await openNoticeCenter(context);
+  }
+
+  /// 新私信：顶上弹一条 prism 横幅，点开直达对应本地会话。
+  void _onIncomingDm(List<ImIncomingEvent> events) {
+    if (!mounted || events.isEmpty) return;
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+    final first = events.first;
+    final text = events.length == 1
+        ? '${first.peerName}：${first.preview}'
+        : '${first.peerName}：${first.preview}（共 ${events.length} 条新私信）';
+    BannerHost.maybeOf(context)?.show(
+      text,
+      onTap: () {
+        if (!mounted) return;
+        unawaited(
+          openPrivateChat(
+            context,
+            uid: first.peerUid,
+            nameShow: first.peerName,
+            portrait: first.peerPortrait,
+          ),
+        );
+      },
+    );
   }
 
   /// 新通知：顶上弹一条 prism 横幅，点开进通知中心。
@@ -190,7 +236,7 @@ class _FrostedShellState extends State<FrostedShell>
     WidgetsBinding.instance.removeObserver(this);
     _deepLinkSub?.cancel();
     _noticeTapSub?.cancel();
-    _longPressTimer?.cancel();
+    _detailPane.dispose();
     _autoSign?.dispose();
     _autoSign = null;
     if (_notices?.onHeadsUp == _onHeadsUp) _notices?.onHeadsUp = null;
@@ -198,6 +244,10 @@ class _FrostedShellState extends State<FrostedShell>
       _notices?.onSystemNotify = null;
     }
     _notices?.onClearSystemNotices = null;
+    if (_im?.onIncomingMessages == _onIncomingDm) {
+      _im?.onIncomingMessages = null;
+    }
+    _im?.onMiscNoticePush = null;
     super.dispose();
   }
 
@@ -215,73 +265,34 @@ class _FrostedShellState extends State<FrostedShell>
     return tabs[position];
   }
 
-  void _handleDockPointerDown(PointerDownEvent event) {
-    _cancelLongPress();
-    final box = _dockKey.currentContext?.findRenderObject();
-    if (box is! RenderBox) return;
-    _pressStart = event.position;
-    final tab = _tabAt(_dockIndexAt(box.globalToLocal(event.position), box.size));
+  /// 「首页」「动态」「消息」双击导航图标回到顶部并手动刷新，「我的」保持单击切页。
+  void _onNavDoubleTap(int position) {
+    final tab = _tabAt(position);
+    if (tab == null) return;
+    final chrome = context.read<ChromeController>();
+    chrome.setHidden(false);
+    if (_currentTab != tab) {
+      setState(() => _currentTab = tab);
+    }
+    switch (tab) {
+      case DockTab.home:
+        chrome.requestHomeRefresh();
+      case DockTab.feed:
+        chrome.requestFeedRefresh();
+      case DockTab.notifications:
+        chrome.requestNotificationsRefresh();
+      case DockTab.me:
+        break;
+    }
+  }
+
+  /// 长按「我的」快速切账号。
+  void _onNavLongPress(int position) {
+    final tab = _tabAt(position);
     if (tab != DockTab.me) return;
     if (!context.read<FrostedSettings>().quickSwitchAccount) return;
     if (!context.read<FrostedStore>().isLoggedIn) return;
-    _longPressTimer = Timer(const Duration(milliseconds: 480), () {
-      _longPressTimer = null;
-      _pressStart = null;
-      if (mounted) unawaited(_quickSwitchAccount());
-    });
-  }
-
-  void _handleDockPointerMove(PointerMoveEvent event) {
-    final start = _pressStart;
-    if (start == null) return;
-    if ((event.position - start).distance > 12) _cancelLongPress();
-  }
-
-  void _cancelLongPress() {
-    _longPressTimer?.cancel();
-    _longPressTimer = null;
-    _pressStart = null;
-  }
-
-  void _handleDockPointerUp(PointerUpEvent event) {
-    _cancelLongPress();
-    final box = _dockKey.currentContext?.findRenderObject();
-    if (box is! RenderBox) return;
-    final position = _dockIndexAt(box.globalToLocal(event.position), box.size);
-    final tab = _tabAt(position);
-    if (tab == null) return;
-    // 「首页」「动态」「消息」支持双击底栏图标回顶并手动刷新，「我的」保持单击切页。
-    if (tab == DockTab.me) {
-      _lastTapTab = null;
-      return;
-    }
-    final now = DateTime.now();
-    final lastAt = _lastTapAt;
-    if (_lastTapTab == tab &&
-        lastAt != null &&
-        now.difference(lastAt) <= const Duration(milliseconds: 320)) {
-      _lastTapTab = null;
-      _lastTapAt = null;
-      HapticFeedback.lightImpact();
-      final chrome = context.read<ChromeController>();
-      chrome.setHidden(false);
-      if (_currentTab != tab) {
-        setState(() => _currentTab = tab);
-      }
-      switch (tab) {
-        case DockTab.home:
-          chrome.requestHomeRefresh();
-        case DockTab.feed:
-          chrome.requestFeedRefresh();
-        case DockTab.notifications:
-          chrome.requestNotificationsRefresh();
-        case DockTab.me:
-          break;
-      }
-    } else {
-      _lastTapTab = tab;
-      _lastTapAt = now;
-    }
+    if (mounted) unawaited(_quickSwitchAccount());
   }
 
   Future<void> _quickSwitchAccount() async {
@@ -327,40 +338,14 @@ class _FrostedShellState extends State<FrostedShell>
     DockTab.me => MePage(key: ValueKey('me-$accountKey')),
   };
 
-  int _dockIndexAt(Offset local, Size size) {
-    final count = context.read<FrostedSettings>().visibleDockTabs.length;
-    if (count <= 0) return -1;
-    const edge = 21.0;
-    const barPadding = 4.0;
-    const maxBar = 360.0;
-    const minLens = 84.0;
-    final barWidth = math.min(size.width - edge * 2, maxBar);
-    final barLeft = (size.width - barWidth) / 2;
-    final span = barWidth - barPadding * 2;
-    final pitch = (span - barPadding * 2) / count;
-    final double itemWidth;
-    final double inset;
-    if (count == 1) {
-      itemWidth = span;
-      inset = 0;
-    } else if (pitch + barPadding * 2 >= minLens) {
-      itemWidth = pitch;
-      inset = barPadding;
-    } else {
-      final lens = math.min(minLens, span);
-      itemWidth = (span - lens) / (count - 1);
-      inset = (lens - itemWidth) / 2;
-    }
-    final x = local.dx - barLeft - barPadding - inset;
-    if (x < 0) return -1;
-    return (x / itemWidth).floor().clamp(0, count - 1);
-  }
-
   @override
   Widget build(BuildContext context) {
     // 仅订阅主壳关心的最小字段集合，避免进吧历史写入、无关设置调整或顶/底栏显隐触发四栏整树重建。
     final (:isLoggedIn, :accountKey, :portrait) = context
-        .select<FrostedStore, ({bool isLoggedIn, String accountKey, String portrait})>(
+        .select<
+          FrostedStore,
+          ({bool isLoggedIn, String accountKey, String portrait})
+        >(
           (s) => (
             isLoggedIn: s.isLoggedIn,
             accountKey: s.activeUid ?? 'guest',
@@ -413,73 +398,114 @@ class _FrostedShellState extends State<FrostedShell>
           )
         : const NavigationDockGlassStyle.prism();
 
-    return Surface(
-      color: SurfaceLevel.page.colorOf(context.colorScheme),
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: BottomInsetScope(
-              inset: NavigationDock.insetOf(context),
-              child: IndexedStack(
-                index: selected < 0 ? 0 : selected,
-                children: [
-                  for (final tab in tabs) _pageOf(tab, accountKey),
-                ],
+    final tabs_ = IndexedStack(
+      index: selected < 0 ? 0 : selected,
+      children: [for (final tab in tabs) _pageOf(tab, accountKey)],
+    );
+    final twoPane = context.canShowTwoPane;
+
+    return ListenableBuilder(
+      listenable: _detailPane,
+      // 平板右栏开着时先把系统返回交给它：先退右栏自己的页面栈，再清空右栏；
+      // 右栏空了才走原来的返回（退根路由或退出应用）。
+      builder: (context, child) => PopScope(
+        canPop: !(twoPane && _detailPane.hasContent),
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) return;
+          _detailPane.handleBack();
+        },
+        child: child!,
+      ),
+      child: Surface(
+        color: SurfaceLevel.page.colorOf(context.colorScheme),
+        child: AdaptiveShellScaffold(
+          body: twoPane
+              ? DetailPaneScope(
+                  controller: _detailPane,
+                  child: TwoPaneScaffold(
+                    master: tabs_,
+                    detail: DetailPane(
+                      controller: _detailPane,
+                      placeholder: const _DetailPlaceholder(),
+                    ),
+                  ),
+                )
+              : tabs_,
+          destinations: [
+            for (final tab in tabs)
+              NavigationDockDestination(
+                glyph: tab.glyph,
+                label: tab.label,
+                icon: tab == DockTab.me && dockAvatar.isNotEmpty
+                    ? Avatar(url: dockAvatar, size: 28)
+                    : null,
               ),
-            ),
-          ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: Selector<ChromeController, bool>(
-              selector: (_, chrome) => chrome.hidden,
-              builder: (context, hidden, child) => IgnorePointer(
-                ignoring: hidden,
-                child: FrostedSlideHidden(
-                  hidden: hidden,
-                  offset: const Offset(0, 1),
+          ],
+          selectedIndex: selected < 0 ? 0 : selected,
+          onSelected: _onDockSelected,
+          onDoubleTap: _onNavDoubleTap,
+          onLongPress: _onNavLongPress,
+          // 开双栏时不再收窄成内容列：左右两栏本来就各自够窄，
+          // 再把整对框进 840 只会浪费平板给的空间。
+          capped: !twoPane,
+          tintSelection:
+              liquidGlass != LiquidGlassLevel.off &&
+              dockGlassStyle == DockGlassPreset.crystal,
+          glassStyle: glassStyle,
+          // 只有手机形态有底栏，滚动隐藏的动画也只对底栏有意义；
+          // 侧边栏收起来就等于把导航收没了，不做这件事。
+          dockWrapper: (context, dock) => Selector<ChromeController, bool>(
+            selector: (_, chrome) => chrome.hidden,
+            builder: (context, hidden, child) => IgnorePointer(
+              ignoring: hidden,
+              child: FrostedSlideHidden(
+                hidden: hidden,
+                offset: const Offset(0, 1),
+                duration: disabled
+                    ? Duration.zero
+                    : const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                child: AnimatedLiquidGlassFade(
+                  opacity: hidden ? 0 : 1,
                   duration: disabled
                       ? Duration.zero
-                      : const Duration(milliseconds: 220),
-                  curve: Curves.easeOutCubic,
-                  child: AnimatedLiquidGlassFade(
-                    opacity: hidden ? 0 : 1,
-                    duration: disabled
-                        ? Duration.zero
-                        : const Duration(milliseconds: 160),
-                    child: child,
-                  ),
-                ),
-              ),
-              child: Listener(
-                onPointerDown: _handleDockPointerDown,
-                onPointerMove: _handleDockPointerMove,
-                onPointerUp: _handleDockPointerUp,
-                onPointerCancel: (_) => _cancelLongPress(),
-                child: NavigationDock(
-                  key: _dockKey,
-                  destinations: [
-                    for (final tab in tabs)
-                      NavigationDockDestination(
-                        glyph: tab.glyph,
-                        label: tab.label,
-                        icon: tab == DockTab.me && dockAvatar.isNotEmpty
-                            ? Avatar(url: dockAvatar, size: 28)
-                            : null,
-                      ),
-                  ],
-                  selectedIndex: selected < 0 ? 0 : selected,
-                  onSelected: _onDockSelected,
-                  tintSelection:
-                      liquidGlass != LiquidGlassLevel.off &&
-                      dockGlassStyle == DockGlassPreset.crystal,
-                  glassStyle: glassStyle,
+                      : const Duration(milliseconds: 160),
+                  child: child,
                 ),
               ),
             ),
+            child: dock,
           ),
-        ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 平板右栏还没选中任何内容时的占位。
+class _DetailPlaceholder extends StatelessWidget {
+  const _DetailPlaceholder();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    final muted = scheme.onSurfaceVariant.withValues(alpha: 0.6);
+    return ColoredBox(
+      color: SurfaceLevel.page.colorOf(scheme),
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            GlyphIcon(FrostedGlyphs.forum, size: 40, color: muted),
+            const SizedBox(height: 12),
+            Text(
+              '从左边挑一个帖子',
+              style: AppTextStyle.subheadline
+                  .of(context)
+                  .copyWith(color: muted),
+            ),
+          ],
+        ),
       ),
     );
   }

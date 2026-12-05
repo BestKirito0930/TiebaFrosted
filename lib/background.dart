@@ -8,6 +8,7 @@ import 'core/device.dart';
 import 'data/api.dart';
 import 'data/auto_sign_scheduler.dart';
 import 'data/cookie_vault.dart';
+import 'data/im_center.dart';
 import 'data/local_db.dart';
 import 'data/media_saver.dart';
 import 'data/notice_center.dart';
@@ -83,6 +84,8 @@ Future<void> frostedBackgroundMain() async {
         repo: repo,
         settings: settings,
         store: store,
+        db: db,
+        device: device,
       );
     }
   } on Object {
@@ -146,24 +149,45 @@ Future<void> _runBackgroundNoticeCheck({
   required TiebaRepo repo,
   required FrostedSettings settings,
   required FrostedStore store,
+  required LocalDb db,
+  required TiebaDevice device,
 }) async {
   if (!settings.notifySystem) return;
-  if (!settings.notifyReplies && !settings.notifyAt) return;
-  Future<void>? notifyFuture;
-  final center = NoticeCenter(
+  if (settings.notifyReplies || settings.notifyAt) {
+    Future<void>? notifyFuture;
+    final center = NoticeCenter(
+      repo: repo,
+      settings: settings,
+      store: store,
+    )..onSystemNotify = (fresh) {
+      notifyFuture = noticeNotifier.showNotices(
+        fresh,
+        requestPermission: false,
+      );
+    };
+    try {
+      await center.refresh(announce: true);
+      if (notifyFuture != null) await notifyFuture;
+    } finally {
+      center.dispose();
+    }
+  }
+
+  // 前台主引擎正在维持长连接时跳过后台私信补拉，避免同账号二次握手顶掉前台会话。
+  final fgMs = store.prefs.getInt('im_fg_heartbeat_ms');
+  if (ImCenter.isForegroundHeartbeatFresh(fgMs)) return;
+
+  // 顺带用短连接检查一次私信收件箱，有新私信时落库并推系统通知。
+  final freshDm = await ImCenter.checkBackgroundPrivateMessages(
     repo: repo,
-    settings: settings,
     store: store,
-  )..onSystemNotify = (fresh) {
-    notifyFuture = noticeNotifier.showNotices(
-      fresh,
+    db: db,
+    device: device,
+  );
+  if (freshDm.isNotEmpty) {
+    await noticeNotifier.showPrivateMessages(
+      freshDm,
       requestPermission: false,
     );
-  };
-  try {
-    await center.refresh(announce: true);
-    if (notifyFuture != null) await notifyFuture;
-  } finally {
-    center.dispose();
   }
 }

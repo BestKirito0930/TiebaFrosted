@@ -2913,6 +2913,35 @@ abstract final class TiebaProtoCodec {
     );
   }
 
+  /// 构造 `SetUserBlackReqIdl`（cmd=309697）：1=禁止，2=允许。
+  static Uint8List encodeSetUserBlackRequest({
+    required TiebaDevice device,
+    required String bduss,
+    required int targetUid,
+    bool blockFollow = false,
+    bool blockInteract = false,
+    bool blockChat = true,
+    String stoken = '',
+    String zid = '',
+  }) {
+    final common = encodeCommonRequest(
+      device: device,
+      clientVersion: TiebaClientVersion.v22,
+      bduss: bduss,
+      stoken: stoken,
+      zid: zid,
+    );
+    final data = ProtoWriter()
+      ..writeMessage(1, common)
+      ..writeInt64(2, targetUid)
+      ..writeSubMessage(3, (perm) {
+        perm.writeInt32(1, blockFollow ? 1 : 2);
+        perm.writeInt32(2, blockInteract ? 1 : 2);
+        perm.writeInt32(3, blockChat ? 1 : 2);
+      });
+    return _wrapRequestData(data.toBytes());
+  }
+
   static String _firstNonEmpty(List<String> values) {
     for (final v in values) {
       if (v.trim().isNotEmpty) return v.trim();

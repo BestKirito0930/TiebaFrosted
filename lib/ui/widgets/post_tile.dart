@@ -422,7 +422,7 @@ class PostTile extends StatelessWidget {
               HapticFeedback.selectionClick();
               onCopyTap!();
             },
-      child: TiebaRichContent(
+      child: CollapsibleRichContent(
         nodes: post.content,
         hideMedia: hideMedia,
         style: context

@@ -792,6 +792,17 @@ class TiebaRepo {
     tbsOverride: tbsOverride,
   );
 
+  /// 禁止或恢复某用户向自己发私信（调用官方 `setUserBlack` cmd=309697）。
+  Future<void> setUserChatBlocked({
+    required int targetUid,
+    required bool blocked,
+  }) => _write(
+    (_) => api.setUserBlack(
+      targetUid: targetUid,
+      blockChat: blocked,
+    ),
+  );
+
   Future<void> modifyProfile({
     required String nickName,
     required String intro,

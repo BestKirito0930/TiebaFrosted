@@ -7,12 +7,21 @@
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28"/>
 
+    <!-- 平板/折叠屏：显式声明可伸缩，避免个别 ROM 按自身策略把大屏 App 处理成
+         信箱式单窗口；configChanges 已含 screenSize/smallestScreenSize/density，
+         旋转与分屏不重建 Activity，尺寸变化直接交给 Flutter 重排。 -->
+    <supports-screens
+        android:largeScreens="true"
+        android:xlargeScreens="true"
+        android:anyDensity="true"/>
+
     <application
         android:label="TiebaFrosted"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:enableOnBackInvokedCallback="true"
+        android:resizeableActivity="true"
         android:usesCleartextTraffic="true">
         <activity
             android:name=".MainActivity"

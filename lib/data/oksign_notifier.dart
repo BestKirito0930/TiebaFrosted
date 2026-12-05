@@ -5,6 +5,7 @@ import 'dart:ui' show Color;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
+import 'im_center.dart';
 import 'notice_center.dart';
 
 /// 点击系统通知后的路由载荷。
@@ -16,16 +17,21 @@ class NoticeNotificationPayload {
     this.postId = 0,
     this.forumName = '',
     this.title = '',
+    this.peerUid = 0,
+    this.peerPortrait = '',
   });
 
-  final String action; // 'thread' | 'notice_center'
+  final String action; // 'thread' | 'notice_center' | 'dm'
   final String noticeId;
   final int threadId;
   final int postId;
   final String forumName;
   final String title;
+  final int peerUid;
+  final String peerPortrait;
 
   bool get isThread => action == 'thread' && threadId > 0;
+  bool get isPrivateMessage => action == 'dm' && peerUid > 0;
 
   static String encodeNoticeCenter() =>
       jsonEncode(const {'action': 'notice_center'});
@@ -37,6 +43,13 @@ class NoticeNotificationPayload {
     'postId': notice.item.postId,
     'forumName': notice.item.forumName,
     'title': notice.item.title,
+  });
+
+  static String encodePrivateMessage(ImIncomingEvent event) => jsonEncode({
+    'action': 'dm',
+    'peerUid': event.peerUid,
+    'title': event.peerName,
+    'peerPortrait': event.peerPortrait,
   });
 
   static NoticeNotificationPayload? tryParse(String? raw) {
@@ -55,6 +68,8 @@ class NoticeNotificationPayload {
         postId: toInt(decoded['postId']),
         forumName: decoded['forumName']?.toString() ?? '',
         title: decoded['title']?.toString() ?? '',
+        peerUid: toInt(decoded['peerUid']),
+        peerPortrait: decoded['peerPortrait']?.toString() ?? '',
       );
     } on FormatException {
       return null;
@@ -331,10 +346,76 @@ class NoticeSystemNotifier {
     }
   }
 
+  static const dmChannelId = 'tieba_frosted_dm';
+  static const _dmChannelName = '私信';
+  static const _dmChannelDescription = '收到新私信时的系统通知';
+  static const _dmNotificationId = 2090;
+
+  /// 将后台补拉到的新私信推到系统通知栏，点击直达对应本地会话页。
+  Future<void> showPrivateMessages(
+    List<ImIncomingEvent> fresh, {
+    Color? accent,
+    bool requestPermission = false,
+  }) async {
+    if (fresh.isEmpty) return;
+    final ok = await _bridge.ensureReady(requestPermission: requestPermission);
+    if (!ok) return;
+
+    final first = fresh.first;
+    final String title;
+    final String body;
+    final String payload = NoticeNotificationPayload.encodePrivateMessage(first);
+    final StyleInformation style;
+
+    if (fresh.length == 1) {
+      title = '${first.peerName} 发来私信';
+      body = first.preview;
+      style = BigTextStyleInformation(body, contentTitle: title);
+    } else {
+      title = '收到 ${fresh.length} 条新私信';
+      body = '${first.peerName}：${first.preview}';
+      style = InboxStyleInformation(
+        [
+          for (final item in fresh.take(5))
+            '${item.peerName}：${item.preview}',
+        ],
+        contentTitle: title,
+        summaryText: '点击查看本地私信',
+      );
+    }
+
+    try {
+      await _bridge.plugin.show(
+        id: _dmNotificationId,
+        title: title,
+        body: body,
+        payload: payload,
+        notificationDetails: NotificationDetails(
+          android: AndroidNotificationDetails(
+            dmChannelId,
+            _dmChannelName,
+            channelDescription: _dmChannelDescription,
+            icon: _SystemNotificationBridge.icon,
+            importance: Importance.high,
+            priority: Priority.high,
+            color: accent,
+            autoCancel: true,
+            channelShowBadge: true,
+            number: fresh.length,
+            styleInformation: style,
+          ),
+        ),
+      );
+    } on Object {
+      // 忽略系统通知失败
+    }
+  }
+
   Future<void> cancel() async {
     if (!_SystemNotificationBridge.supported) return;
     try {
       await _bridge.plugin.cancel(id: _notificationId);
+      await _bridge.plugin.cancel(id: _dmNotificationId);
     } on Object {
       // 忽略
     }

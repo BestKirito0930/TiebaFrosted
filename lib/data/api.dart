@@ -1506,6 +1506,32 @@ class TiebaApi {
     );
   }
 
+  /// 设置用户黑名单权限（cmd=309697，支持单独禁止/允许对方私信）。
+  Future<void> setUserBlack({
+    required int targetUid,
+    bool blockFollow = false,
+    bool blockInteract = false,
+    bool blockChat = true,
+  }) async {
+    final cred = credentialProvider();
+    final req = TiebaProtoCodec.encodeSetUserBlackRequest(
+      device: device,
+      bduss: cred.bduss,
+      stoken: cred.stoken,
+      zid: cred.zid,
+      targetUid: targetUid,
+      blockFollow: blockFollow,
+      blockInteract: blockInteract,
+      blockChat: blockChat,
+    );
+    final raw = await _postProto(
+      path: '/c/c/user/setUserBlack?cmd=309697',
+      protoBytes: req,
+      clientVersion: TiebaClientVersion.v22,
+    );
+    TiebaProtoCodec.unwrapResponse(raw);
+  }
+
   /// 修改个人资料。
   Future<void> modifyProfile({
     required String nickName,
@@ -1810,15 +1836,42 @@ class TiebaApi {
         info.obj('origin_pic') ??
         picInfo ??
         info;
+    final bigPic =
+        picInfo?.obj('bigPic') ??
+        picInfo?.obj('big_pic') ??
+        info.obj('bigPic') ??
+        info.obj('big_pic') ??
+        originPic;
+    final smallPic =
+        picInfo?.obj('smallPic') ??
+        picInfo?.obj('small_pic') ??
+        info.obj('smallPic') ??
+        info.obj('small_pic') ??
+        bigPic;
     final picId = info.str(
       'picId',
       info.str('pic_id', info.str('pic_id_encode')),
     );
     if (picId.isEmpty) throw const TiebaApiException(-1, '上传图片未返回 picId');
+    String picUrlOf(Map<String, dynamic> m) =>
+        m.str('picUrl', m.str('pic_url', m.str('url')));
+    final originUrl = picUrlOf(originPic);
+    final bigUrl = picUrlOf(bigPic).isNotEmpty ? picUrlOf(bigPic) : originUrl;
+    final smallUrl =
+        picUrlOf(smallPic).isNotEmpty ? picUrlOf(smallPic) : bigUrl;
+    final origW = originPic.intOf('width', width);
+    final origH = originPic.intOf('height', height);
     return UploadPicResult(
       picId: picId,
-      width: originPic.intOf('width', width),
-      height: originPic.intOf('height', height),
+      width: origW,
+      height: origH,
+      smallUrl: smallUrl,
+      smallWidth: smallPic.intOf('width', origW),
+      smallHeight: smallPic.intOf('height', origH),
+      bigUrl: bigUrl,
+      bigWidth: bigPic.intOf('width', origW),
+      bigHeight: bigPic.intOf('height', origH),
+      originUrl: originUrl.isNotEmpty ? originUrl : bigUrl,
     );
   }
 

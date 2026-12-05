@@ -32,11 +32,7 @@ class SettingsHabitPage extends StatelessWidget {
                 child: FrostedSegmentedControl<int>(
                   value: settings.defaultFeedTab,
                   onChanged: settings.setDefaultFeedTab,
-                  segments: const [
-                    (0, '推荐'),
-                    (1, '关注'),
-                    (2, '热榜'),
-                  ],
+                  segments: const [(0, '推荐'), (1, '关注'), (2, '热榜')],
                 ),
               ),
             ),
@@ -48,10 +44,7 @@ class SettingsHabitPage extends StatelessWidget {
               child: FrostedSegmentedControl<int>(
                 value: settings.defaultSortType,
                 onChanged: settings.setDefaultSortType,
-                segments: const [
-                  (0, '最新回复'),
-                  (1, '最新发布'),
-                ],
+                segments: const [(0, '最新回复'), (1, '最新发布')],
               ),
             ),
           ),
@@ -155,14 +148,34 @@ class SettingsHabitPage extends StatelessWidget {
                 ),
               ),
               FrostedListRow(
-                title: const Text('滚动时自动隐藏顶栏与底栏'),
-                subtitle: const Text('向下浏览时收起两只栏，回滑或到顶时重新出现'),
+                title: const Text('发私信风险提示'),
+                subtitle: const Text('发送前提示第三方客户端的风险，可一键改用官方客户端'),
+                trailing: Switch(
+                  value: settings.privateMessageWarning,
+                  onChanged: settings.setPrivateMessageWarning,
+                ),
+                onPressed: () => settings.setPrivateMessageWarning(
+                  !settings.privateMessageWarning,
+                ),
+              ),
+              FrostedListRow(
+                title: const Text('滚动时自动隐藏顶栏'),
+                subtitle: const Text('向下浏览时收起顶栏，回滑或到顶时重新出现'),
                 trailing: Switch(
                   value: settings.autoHideBars,
                   onChanged: settings.setAutoHideBars,
                 ),
                 onPressed: () =>
                     settings.setAutoHideBars(!settings.autoHideBars),
+              ),
+              FrostedListRow(
+                title: const Text('顶栏不隐藏'),
+                subtitle: const Text('开启后无论怎么滚动，顶栏都常驻（优先于上一项）'),
+                trailing: Switch(
+                  value: settings.keepTopBar,
+                  onChanged: settings.setKeepTopBar,
+                ),
+                onPressed: () => settings.setKeepTopBar(!settings.keepTopBar),
               ),
               FrostedListRow(
                 title: const Text('预测性返回手势'),

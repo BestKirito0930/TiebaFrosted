@@ -104,10 +104,20 @@ class _UserProfilePageState extends State<UserProfilePage> {
     }
   }
 
-  /// 私信入口：走网页版 `im/pcmsg`，登录态由 CookieVault 推进 WebView。
+  /// 私信入口：直进本地聊天页（不再打开网页版）。
   Future<void> _openPrivateMessage() {
     final uid = _user.id > 0 ? _user.id : (widget.uid ?? 0);
-    return openPrivateMessages(context, uid: uid);
+    return openPrivateChat(
+      context,
+      uid: uid,
+      name: _user.name,
+      nameShow: _user.nameShow.isNotEmpty
+          ? _user.nameShow
+          : widget.initialName,
+      portrait: _user.portrait.isNotEmpty
+          ? _user.portrait
+          : widget.portrait,
+    );
   }
 
   @override

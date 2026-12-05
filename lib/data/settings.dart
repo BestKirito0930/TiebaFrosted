@@ -130,6 +130,9 @@ class FrostedSettings extends ChangeNotifier {
 
   /// 发贴 / 回贴前提示第三方客户端风险，并可一键改用官方客户端（默认开）。
   bool postOrReplyWarning = true;
+
+  /// 发私信前提示第三方客户端风险，并可一键改用官方客户端（默认开）。
+  bool privateMessageWarning = true;
   bool profileTabAvatar = true;
   bool hideReply = false;
   bool hideMedia = false;
@@ -151,6 +154,11 @@ class FrostedSettings extends ChangeNotifier {
 
   /// 滚动时自动收起顶栏与底栏（关掉后两只栏常驻）。
   bool autoHideBars = true;
+
+  /// 顶栏常驻：开启后无论怎么滚动，顶栏都不收起（优先于 [autoHideBars]）。
+  ///
+  /// 底栏已经不参与滚动隐藏，所以这里只管顶栏。
+  bool keepTopBar = false;
 
   /// 首页顶部显示「经过贴吧」横滑条。
   bool homeShowHistoryForum = true;
@@ -206,17 +214,18 @@ class FrostedSettings extends ChangeNotifier {
 
   NavigationDockGlassStyle get navigationDockGlassStyle =>
       dockGlassStyle == DockGlassPreset.crystal
-          ? NavigationDockGlassStyle.crystal(
-              frost: dockFrostAmount,
-              refraction: dockRefractionAmount,
-            )
-          : const NavigationDockGlassStyle.prism();
+      ? NavigationDockGlassStyle.crystal(
+          frost: dockFrostAmount,
+          refraction: dockRefractionAmount,
+        )
+      : const NavigationDockGlassStyle.prism();
 
   void _load() {
     darkMode = _prefs.getInt('dark_mode') ?? 0;
     accentColor = _prefs.getInt('accent_color') ?? 0;
     final styleIdx = _prefs.getInt('color_style') ?? ColorStyle.soft.index;
-    colorStyle = ColorStyle.values[styleIdx.clamp(0, ColorStyle.values.length - 1)];
+    colorStyle =
+        ColorStyle.values[styleIdx.clamp(0, ColorStyle.values.length - 1)];
     final glassIdx =
         _prefs.getInt('liquid_glass') ?? LiquidGlassLevel.standard.index;
     liquidGlass = LiquidGlassLevel
@@ -244,6 +253,7 @@ class FrostedSettings extends ChangeNotifier {
     confirmBeforeLike = _prefs.getBool('confirm_before_like') ?? false;
     quickSwitchAccount = _prefs.getBool('quick_switch_account') ?? true;
     postOrReplyWarning = _prefs.getBool('post_or_reply_warning') ?? true;
+    privateMessageWarning = _prefs.getBool('private_message_warning') ?? true;
     profileTabAvatar = _prefs.getBool('profile_tab_avatar') ?? true;
     hideReply = _prefs.getBool('hide_reply') ?? false;
     hideMedia = _prefs.getBool('hide_media') ?? false;
@@ -256,6 +266,7 @@ class FrostedSettings extends ChangeNotifier {
         .values[commentIdx.clamp(0, CommentStyle.values.length - 1)];
     swipeSwitchFeed = _prefs.getBool('swipe_switch_feed') ?? true;
     autoHideBars = _prefs.getBool('auto_hide_bars') ?? true;
+    keepTopBar = _prefs.getBool('keep_top_bar') ?? false;
     homeShowHistoryForum = _prefs.getBool('home_show_history_forum') ?? true;
     useWebView = _prefs.getBool('use_webview') ?? true;
     predictiveBack = _prefs.getBool('predictive_back') ?? true;
@@ -455,6 +466,13 @@ class FrostedSettings extends ChangeNotifier {
     await _prefs.setBool('post_or_reply_warning', value);
   }
 
+  Future<void> setPrivateMessageWarning(bool value) async {
+    if (privateMessageWarning == value) return;
+    privateMessageWarning = value;
+    notifyListeners();
+    await _prefs.setBool('private_message_warning', value);
+  }
+
   Future<void> setProfileTabAvatar(bool value) async {
     if (profileTabAvatar == value) return;
     profileTabAvatar = value;
@@ -539,6 +557,16 @@ class FrostedSettings extends ChangeNotifier {
     await _prefs.setBool('auto_hide_bars', value);
   }
 
+  Future<void> setKeepTopBar(bool value) async {
+    if (keepTopBar == value) return;
+    keepTopBar = value;
+    notifyListeners();
+    await _prefs.setBool('keep_top_bar', value);
+  }
+
+  /// 顶栏是否允许随滚动收起：两个开关都放开才收。
+  bool get topBarHidesOnScroll => autoHideBars && !keepTopBar;
+
   Future<void> setStartTab(int value) async {
     final next = value.clamp(0, 3);
     if (startTab == next) return;
@@ -552,10 +580,7 @@ class FrostedSettings extends ChangeNotifier {
     if (listEquals(next, dockTabs)) return;
     dockTabs = next;
     notifyListeners();
-    await _prefs.setStringList(
-      'dock_tabs',
-      [for (final tab in next) tab.name],
-    );
+    await _prefs.setStringList('dock_tabs', [for (final tab in next) tab.name]);
   }
 
   Future<void> resetDockTabs() => setDockTabs(defaultDockTabOrder);
@@ -564,7 +589,10 @@ class FrostedSettings extends ChangeNotifier {
   ///
   /// [dockTabs] 仍然保存完整四格顺序，关掉开关后原位置立刻回来。
   List<DockTab> get visibleDockTabs => hideFeedEntry
-      ? [for (final tab in dockTabs) if (tab != DockTab.feed) tab]
+      ? [
+          for (final tab in dockTabs)
+            if (tab != DockTab.feed) tab,
+        ]
       : dockTabs;
 
   /// 底栏是否还留着「动态」这一格。
