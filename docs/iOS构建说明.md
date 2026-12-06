@@ -8,7 +8,7 @@ Android 目录与主分支保持一致，iOS 相关改动不影响 Android 产�
 | 路径 | 说明 |
 | --- | --- |
 | `ios/` | Flutter iOS 平台工程（Runner、xcworkspace、xcassets、Swift 桥接） |
-| `ios/Podfile` | 平台 `iOS 15.0`，与 `IPHONEOS_DEPLOYMENT_TARGET = 15.0` 对齐 |
+| `ios/Runner.xcodeproj` | `IPHONEOS_DEPLOYMENT_TARGET = 15.0`，插件走 Swift Package Manager（无 Podfile） |
 | `ios/Runner/TiebaWebSession.swift` | `frosted/cookies` 通道：读 / 注入 / 清理贴吧 Cookie（WKWebView 共享 cookie store） |
 | `.github/workflows/ios.yml` | macOS runner：`flutter build ios --release --no-codesign` → 打包未签名 IPA |
 
@@ -26,11 +26,10 @@ TiebaFrosted-<版本>-unsigned.ipa.sha256
 
 ## 本地 / 手动构建
 
-需要 macOS + Xcode 16 以上 + Flutter 3.47.6：
+需要 macOS + **Xcode 26 以上**（`video_player_avfoundation 2.12` 用了 iOS 26 SDK 的 Swift 6.2 接口，Xcode 16.4 编不过）+ Flutter 3.47.6：
 
 ```bash
 flutter pub get
-cd ios && pod install --repo-update && cd ..
 flutter build ios --release --no-codesign
 
 mkdir -p Payload
