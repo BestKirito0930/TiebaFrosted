@@ -155,6 +155,12 @@ class FrostedSettings extends ChangeNotifier {
   /// 滚动时自动收起顶栏与底栏（关掉后两只栏常驻）。
   bool autoHideBars = true;
 
+  /// 评论区（帖子楼层）默认排序：0=正序 / 1=倒序 / 2=最热。
+  ///
+  /// 与 [defaultSortType] 是两回事——那个是吧内帖子列表的「最新回复 / 最新发布」，
+  /// 这个管帖子里楼层的排列。默认正序。
+  int commentDefaultSort = 0;
+
   /// 顶栏常驻：开启后无论怎么滚动，顶栏都不收起（优先于 [autoHideBars]）。
   ///
   /// 底栏已经不参与滚动隐藏，所以这里只管顶栏。
@@ -194,8 +200,9 @@ class FrostedSettings extends ChangeNotifier {
   String autoSignLastDate = '';
   String autoSignLastSummary = '';
 
-  // 通知：回复 / @提到 的提醒开关、系统通知栏、前台横幅与自动检查频率
+  // 通知：回复 / 点赞 / @提到 的提醒开关、系统通知栏、前台横幅与自动检查频率
   bool notifyReplies = true;
+  bool notifyLikes = true;
   bool notifyAt = true;
   bool notifyBanner = true;
   bool notifySystem = true;
@@ -267,6 +274,10 @@ class FrostedSettings extends ChangeNotifier {
     swipeSwitchFeed = _prefs.getBool('swipe_switch_feed') ?? true;
     autoHideBars = _prefs.getBool('auto_hide_bars') ?? true;
     keepTopBar = _prefs.getBool('keep_top_bar') ?? false;
+    commentDefaultSort = (_prefs.getInt('comment_default_sort') ?? 0).clamp(
+      0,
+      2,
+    );
     homeShowHistoryForum = _prefs.getBool('home_show_history_forum') ?? true;
     useWebView = _prefs.getBool('use_webview') ?? true;
     predictiveBack = _prefs.getBool('predictive_back') ?? true;
@@ -291,6 +302,7 @@ class FrostedSettings extends ChangeNotifier {
     autoSignLastSummary = _prefs.getString('auto_sign_last_summary') ?? '';
 
     notifyReplies = _prefs.getBool('notify_replies') ?? true;
+    notifyLikes = _prefs.getBool('notify_likes') ?? true;
     notifyAt = _prefs.getBool('notify_at') ?? true;
     notifyBanner = _prefs.getBool('notify_banner') ?? true;
     notifySystem = _prefs.getBool('notify_system') ?? true;
@@ -564,6 +576,14 @@ class FrostedSettings extends ChangeNotifier {
     await _prefs.setBool('keep_top_bar', value);
   }
 
+  Future<void> setCommentDefaultSort(int value) async {
+    final next = value.clamp(0, 2);
+    if (commentDefaultSort == next) return;
+    commentDefaultSort = next;
+    notifyListeners();
+    await _prefs.setInt('comment_default_sort', next);
+  }
+
   /// 顶栏是否允许随滚动收起：两个开关都放开才收。
   bool get topBarHidesOnScroll => autoHideBars && !keepTopBar;
 
@@ -680,6 +700,13 @@ class FrostedSettings extends ChangeNotifier {
     notifyAt = value;
     notifyListeners();
     await _prefs.setBool('notify_at', value);
+  }
+
+  Future<void> setNotifyLikes(bool value) async {
+    if (notifyLikes == value) return;
+    notifyLikes = value;
+    notifyListeners();
+    await _prefs.setBool('notify_likes', value);
   }
 
   Future<void> setNotifyBanner(bool value) async {

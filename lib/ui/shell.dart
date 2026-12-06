@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
@@ -17,6 +16,7 @@ import '../data/settings.dart';
 import '../data/store.dart';
 import '../data/updater.dart';
 import 'chrome.dart';
+import 'desktop_shortcuts.dart';
 import 'dock_tab_ui.dart';
 import 'pages/feed_page.dart';
 import 'pages/home_page.dart';
@@ -49,6 +49,7 @@ class _FrostedShellState extends State<FrostedShell>
   final DetailPaneController _detailPane = DetailPaneController();
   StreamSubscription<String>? _deepLinkSub;
   StreamSubscription<NoticeNotificationPayload>? _noticeTapSub;
+  StreamSubscription<DesktopCommand>? _shortcutSub;
   NoticeCenter? _notices;
   ImCenter? _im;
   AutoSignScheduler? _autoSign;
@@ -105,6 +106,33 @@ class _FrostedShellState extends State<FrostedShell>
     _deepLinkSub = NativeChannels.deepLinks().listen((link) {
       if (mounted) unawaited(openTiebaUrl(context, link));
     });
+    // 桌面快捷键（Ctrl+R / Ctrl+1…4）：顶层只负责按键，动标签页还得主壳来。
+    _shortcutSub = DesktopShortcutBus.instance.commands.listen(_onDesktopCommand);
+  }
+
+  /// 桌面快捷键落地的部分：刷新当前标签页 / 按序号切标签。
+  void _onDesktopCommand(DesktopCommand command) {
+    if (!mounted) return;
+    switch (command) {
+      case DesktopCommand.refreshTab:
+        final tabs = context.read<FrostedSettings>().visibleDockTabs;
+        final position = tabs.indexOf(_currentTab);
+        if (position >= 0) _onNavDoubleTap(position);
+      case DesktopCommand.tab1:
+        _selectTabAt(0);
+      case DesktopCommand.tab2:
+        _selectTabAt(1);
+      case DesktopCommand.tab3:
+        _selectTabAt(2);
+      case DesktopCommand.tab4:
+        _selectTabAt(3);
+    }
+  }
+
+  void _selectTabAt(int index) {
+    final tabs = context.read<FrostedSettings>().visibleDockTabs;
+    if (index < 0 || index >= tabs.length) return;
+    _onDockSelected(index);
   }
 
   /// 切到后台交给 Android JobScheduler；回到前台同步后台状态并补查通知与定时签到。
@@ -236,6 +264,7 @@ class _FrostedShellState extends State<FrostedShell>
     WidgetsBinding.instance.removeObserver(this);
     _deepLinkSub?.cancel();
     _noticeTapSub?.cancel();
+    _shortcutSub?.cancel();
     _detailPane.dispose();
     _autoSign?.dispose();
     _autoSign = null;
@@ -302,7 +331,7 @@ class _FrostedShellState extends State<FrostedShell>
       showFrostedToast(context, '只有一个账号，可在「设置 → 账号管理」添加更多账号');
       return;
     }
-    HapticFeedback.mediumImpact();
+    Haptics.mediumImpact();
     final activeUid = store.activeUid;
     final picked = await showFrostedChoices<String>(
       context,

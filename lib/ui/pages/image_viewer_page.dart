@@ -309,10 +309,13 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
       final url = current.originUrl.isNotEmpty
           ? current.originUrl
           : current.url;
-      await context.read<MediaSaver>().saveImageFromUrl(url);
+      final saved = await context.read<MediaSaver>().saveImageFromUrl(url);
       if (mounted) {
-        HapticFeedback.lightImpact();
-        showFrostedToast(context, '已保存到系统相册');
+        Haptics.lightImpact();
+        showFrostedToast(
+          context,
+          MediaSaver.savedMessage(saved, '已保存到系统相册'),
+        );
       }
     } on Object catch (e) {
       if (mounted) {
@@ -347,7 +350,7 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
   Future<void> _showActions() async {
     final current = _current;
     if (current == null) return;
-    HapticFeedback.mediumImpact();
+    Haptics.mediumImpact();
     final picked = await showFrostedChoices<String>(
       context,
       title: '图片操作',
@@ -516,7 +519,7 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
                           scale: 0.94,
                           child: FrostedTapSurface(
                             onPressed: () {
-                              HapticFeedback.selectionClick();
+                              Haptics.selectionClick();
                               setState(() => _originIndexes.add(_index));
                             },
                             pill: true,
@@ -817,7 +820,7 @@ class _ZoomableImageSlideState extends State<_ZoomableImageSlide>
     }
     final dy = _dragOffset.value.dy;
     if (dy.abs() > 110 || _dragVelocity.abs() > 650) {
-      HapticFeedback.selectionClick();
+      Haptics.selectionClick();
       widget.onDismissed();
       return;
     }

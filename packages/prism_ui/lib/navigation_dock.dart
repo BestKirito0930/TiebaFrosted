@@ -11,6 +11,7 @@ import 'package:prism_ui/bar_item_presence.dart';
 import 'package:prism_ui/card_surface.dart';
 import 'package:prism_ui/common_button.dart';
 import 'package:prism_ui/context.dart';
+import 'package:prism_ui/haptics.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/surface.dart';
@@ -1321,7 +1322,7 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
     _lens.springTo(position, _followSpring);
     final index = _indexAt(position);
     if (index != _pressedIndex) {
-      HapticFeedback.selectionClick();
+      Haptics.selectionClick();
       _pressedIndex = index;
     }
   }
@@ -1346,7 +1347,7 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
         .clamp(pressed - 1, pressed + 1)
         .clamp(0, _lastIndex);
     if (index != pressed) {
-      HapticFeedback.selectionClick();
+      Haptics.selectionClick();
       _pressedIndex = index;
     }
   }

@@ -172,6 +172,42 @@ void main() {
     expect(settings.topBarHidesOnScroll, isFalse, reason: '顶栏被钉住了');
   });
 
+  testWidgets('使用习惯里的「评论区默认排序」可切换并落盘', (tester) async {
+    final settings = await bootApp(tester);
+    expect(settings.commentDefaultSort, 0, reason: '默认正序');
+
+    final navContext = tester.element(find.text('首页'));
+    openSettingsHabit(navContext);
+    await tester.pumpAndSettle();
+
+    // 三段与帖子页底栏的排序文案必须一致。
+    expect(find.text('评论区默认排序'), findsOneWidget);
+    expect(find.text('正序'), findsOneWidget);
+    expect(find.text('倒序'), findsOneWidget);
+    // 「最热」在底栏用的是「热门」，设置页按用户要求的措辞用「最热」。
+    expect(find.text('最热'), findsOneWidget);
+
+    await tester.tap(find.text('倒序'));
+    await tester.pumpAndSettle();
+    expect(settings.commentDefaultSort, 1);
+    expect(
+      (await SharedPreferences.getInstance()).getInt('comment_default_sort'),
+      1,
+    );
+
+    await tester.tap(find.text('最热'));
+    await tester.pumpAndSettle();
+    expect(settings.commentDefaultSort, 2);
+    expect(
+      (await SharedPreferences.getInstance()).getInt('comment_default_sort'),
+      2,
+    );
+
+    await tester.tap(find.text('正序'));
+    await tester.pumpAndSettle();
+    expect(settings.commentDefaultSort, 0);
+  });
+
   testWidgets('SettingsThemePage controls all update theme and liquid glass', (
     tester,
   ) async {

@@ -137,7 +137,7 @@ class SettingsPage extends StatelessWidget {
             ],
           ),
           const FrostedSectionTitle('通知'),
-          // 通知：回复 / @提到 都进通知中心，这里只管开关与频率。
+          // 通知：回复 / 点赞 / @提到 都进通知中心，这里只管开关与频率。
           Builder(
             builder: (context) {
               final center = context.watch<NoticeCenter>();
@@ -150,9 +150,10 @@ class SettingsPage extends StatelessWidget {
                     subtitle: Text(
                       unread > 0
                           ? '$unread 条未读 · 回复 ${center.unreadOf(NoticeKind.reply)}'
+                                ' · 点赞 ${center.unreadOf(NoticeKind.like)}'
                                 ' · @提到 ${center.unreadOf(NoticeKind.at)}'
                           : (store.isLoggedIn
-                                ? '回复与 @提到都集中在这里'
+                                ? '回复、点赞与 @提到都集中在这里'
                                 : '登录后才会收到通知'),
                     ),
                     trailing: unread > 0
@@ -172,6 +173,18 @@ class SettingsPage extends StatelessWidget {
                         settings.setNotifyReplies(!settings.notifyReplies),
                   ),
                   FrostedListRow(
+                    leading: const GlyphIcon(FrostedGlyphs.thumbUp, size: 19),
+                    title: const Text('点赞通知'),
+                    subtitle: const Text('有人赞你的帖子或楼层时提醒'),
+                    trailing: Switch(
+                      value: settings.notifyLikes,
+                      onChanged: settings.setNotifyLikes,
+                    ),
+                    onPressed: () => settings.setNotifyLikes(
+                      !settings.notifyLikes,
+                    ),
+                  ),
+                  FrostedListRow(
                     leading: const GlyphIcon(FrostedGlyphs.at, size: 19),
                     title: const Text('@提到通知'),
                     subtitle: const Text('有人在帖子里 @你时提醒'),
@@ -184,7 +197,9 @@ class SettingsPage extends StatelessWidget {
                   FrostedListRow(
                     leading: const GlyphIcon(FrostedGlyphs.bell, size: 19),
                     title: const Text('系统通知栏提醒'),
-                    subtitle: const Text('新回复或 @提到 推送到系统通知栏，后台定时生效，点开直达原帖'),
+                    subtitle: const Text(
+                      '新回复、点赞或 @提到 推送到系统通知栏，后台定时生效，点开直达原帖',
+                    ),
                     trailing: Switch(
                       value: settings.notifySystem,
                       onChanged: (v) async {

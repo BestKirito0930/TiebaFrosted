@@ -7,8 +7,8 @@ import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/physics.dart' show SpringSimulation;
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/haptics.dart';
 import 'package:prism_ui/l10n.dart';
 import 'package:prism_ui/card_surface.dart';
 import 'package:prism_ui/color.dart';
@@ -2291,7 +2291,7 @@ class _PopupMenuState extends State<PopupMenu>
       return;
     }
     if (index != null) {
-      HapticFeedback.selectionClick();
+      Haptics.selectionClick();
     }
     _hold(row);
   }
@@ -2310,7 +2310,7 @@ class _PopupMenuState extends State<PopupMenu>
         return;
       }
       onTap();
-      HapticFeedback.selectionClick();
+      Haptics.selectionClick();
       setState(() {
         _pressed = _headerIndex;
         _landed = true;

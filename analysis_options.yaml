@@ -6,6 +6,7 @@ analyzer:
     # 它们的 dev_dependency（如 flutter_localizations）不在本工程解析范围内。
     - packages/**
     - ios/**
+    - windows/**
 include: package:flutter_lints/flutter.yaml
 
 linter:

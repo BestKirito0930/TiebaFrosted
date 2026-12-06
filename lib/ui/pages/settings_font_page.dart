@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
@@ -28,7 +27,7 @@ class SettingsFontPage extends StatelessWidget {
         if (!untouched)
           TextButton(
             onPressed: () {
-              HapticFeedback.selectionClick();
+              Haptics.selectionClick();
               settings.resetFontTuning();
               settings.setFontScale(1);
             },
@@ -60,7 +59,7 @@ class SettingsFontPage extends StatelessWidget {
                       if (scalePercent != 100) ...[
                         FrostedTapSurface(
                           onPressed: () {
-                            HapticFeedback.selectionClick();
+                            Haptics.selectionClick();
                             settings.setFontScale(1.0);
                           },
                           pill: true,
@@ -259,7 +258,7 @@ class _StepButton extends StatelessWidget {
         onPressed: onPressed == null
             ? null
             : () {
-                HapticFeedback.selectionClick();
+                Haptics.selectionClick();
                 onPressed!();
               },
         pill: true,

@@ -9,12 +9,12 @@ import 'package:provider/provider.dart';
 
 import '../../core/html_text.dart';
 import '../../data/models.dart';
-import '../../data/native_channels.dart';
 import '../../data/repo.dart';
 import '../../data/settings.dart';
 import '../../data/store.dart';
 import '../chrome.dart';
 import '../routes.dart';
+import '../share.dart';
 import '../theme.dart';
 import '../thread_images.dart';
 import '../widgets/common.dart';
@@ -79,6 +79,10 @@ class _ThreadPageState extends State<ThreadPage> {
   String _tbs = '';
 
   int _sortType = 0; // 0=正序, 1=倒序, 2=热门
+
+  /// 默认排序只采纳一次：进页面取设置里的「评论区默认排序」，之后用户在本帖
+  /// 底栏临时切换不再跟随设置，也不会把临时选择写回设置。
+  bool _sortSeeded = false;
   bool _seeLz = false;
   int _currentPage = 1;
 
@@ -121,22 +125,42 @@ class _ThreadPageState extends State<ThreadPage> {
   /// pb/page 的 `pid` 只是「从这条之后开始」的游标，`jumpfloor` 对后面的页
   /// 也不生效，所以先用楼层接口把 pid 解析成楼层号，再按楼层号二分出页码。
   Future<void> _initialLoad() async {
+    _seedCommentSort();
     final postId = widget.initialPostId ?? 0;
     if (postId <= 0) {
-      await _load(page: 1, reset: true);
+      // 默认倒序时从最后一页进，直接就是最新回复；正序 / 最热从第一页。
+      var page = 1;
+      if (_sortType == 1) {
+        page = await _resolveLastPage();
+        if (!mounted) return;
+      }
+      await _load(page: page, reset: true);
       return;
     }
+    // 倒序从最后一页进，才落在最新回复；先按默认排序定位页码。
     final resolved = await _resolveTarget(postId);
     if (!mounted) return;
+    _jumpPostId = resolved.postId;
     if (resolved.floor <= 0) {
       // 拿不到楼层就退回按 pid 拉取，至少能落在附近。
       await _load(page: 1, postId: postId, reset: true);
       return;
     }
-    _jumpPostId = resolved.postId;
     final page = await _locatePageForFloor(resolved.floor);
     if (!mounted) return;
     await _load(page: page, jumpFloorNum: resolved.floor, reset: true);
+  }
+
+  /// 采纳设置里的「评论区默认排序」。
+  ///
+  /// 跳楼进来（`initialPostId > 0`）时不动排序：那是「去看这条回复」，
+  /// 楼层号在正序里才有意义，套上倒序会让定位绕一大圈还可能落错页。
+  void _seedCommentSort() {
+    if (_sortSeeded) return;
+    _sortSeeded = true;
+    if (widget.initialPostId != null && widget.initialPostId! > 0) return;
+    final configured = context.read<FrostedSettings>().commentDefaultSort;
+    if (configured >= 0 && configured <= 2) _sortType = configured;
   }
 
   Future<({int floor, int postId})> _resolveTarget(int postId) async {
@@ -153,6 +177,27 @@ class _ThreadPageState extends State<ThreadPage> {
       // 忽略：走 pid 兜底
     }
     return (floor: 0, postId: 0);
+  }
+
+  /// 倒序起步时先问一次总页数，直接落在最后一页。
+  ///
+  /// 先拉第 1 页只为拿 `total_page`（顺带把主楼拿到手），失败就退回第 1 页，
+  /// 至少不会卡住。
+  Future<int> _resolveLastPage() async {
+    try {
+      final res = await context.read<TiebaRepo>().getThreadPage(
+        threadId: widget.threadId,
+        page: 1,
+        seeLz: _seeLz,
+        sortType: _sortType,
+        forumId: _forum.id > 0 ? _forum.id : widget.forumId,
+        mark: widget.fromStore,
+      );
+      final total = res.page.effectiveTotalPage;
+      return total > 1 ? total : 1;
+    } on Object {
+      return 1;
+    }
   }
 
   /// 按楼层号找出它所在的页码：楼层在页内递增，直接二分。
@@ -516,7 +561,7 @@ class _ThreadPageState extends State<ThreadPage> {
     setState(() {
       _thread = _thread.copyWith(collectStatus: nextCollect ? 1 : 0);
     });
-    HapticFeedback.lightImpact();
+    Haptics.lightImpact();
     try {
       await context.read<TiebaRepo>().toggleThreadStore(
         threadId: widget.threadId,
@@ -693,7 +738,8 @@ class _ThreadPageState extends State<ThreadPage> {
         await Clipboard.setData(ClipboardData(text: url));
         if (mounted) showFrostedToast(context, '已复制链接');
       case 'share':
-        await NativeChannels.shareText(
+        await shareOrCopyText(
+          context,
           '${_thread.displayTitle}\n$url',
           subject: _thread.displayTitle,
         );

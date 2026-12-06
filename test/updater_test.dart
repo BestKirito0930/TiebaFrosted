@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show TargetPlatform;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tieba_frosted/data/updater.dart';
 
@@ -77,6 +78,75 @@ void main() {
 
     test('拿不到版本号时为 null', () {
       expect(updateInfoFromRelease(release(tag: 'latest')), isNull);
+    });
+  });
+
+  group('桌面平台的附件匹配', () {
+    test('Windows 认 MSIX，且优先于免安装 zip', () {
+      final info = updateInfoFromRelease(
+        release(
+          tag: 'v1.5.0',
+          assets: [
+            {
+              'name': 'TiebaFrosted-1.5.0-arm64.apk',
+              'browser_download_url': 'https://example.com/a.apk',
+              'size': 21 * 1024 * 1024,
+            },
+            {
+              'name': 'TiebaFrosted-1.5.0-windows.zip',
+              'browser_download_url': 'https://example.com/a.zip',
+              'size': 40 * 1024 * 1024,
+            },
+            {
+              'name': 'TiebaFrosted-1.5.0-windows.msix',
+              'browser_download_url': 'https://example.com/a.msix',
+              'size': 48 * 1024 * 1024,
+            },
+          ],
+        ),
+        platform: TargetPlatform.windows,
+      );
+      expect(info!.downloadUrl, 'https://example.com/a.msix');
+      expect(info.sizeLabel, '48 MB');
+    });
+
+    test('Windows 上只有 APK 附件时退回 Release 页面', () {
+      final info = updateInfoFromRelease(
+        release(
+          tag: 'v1.5.0',
+          htmlUrl:
+              'https://github.com/ashshay/TiebaFrosted/releases/tag/v1.5.0',
+          assets: [
+            {
+              'name': 'TiebaFrosted-1.5.0-arm64.apk',
+              'browser_download_url': 'https://example.com/a.apk',
+              'size': 1024,
+            },
+          ],
+        ),
+        platform: TargetPlatform.windows,
+      );
+      expect(info!.downloadUrl, contains('/releases/tag/v1.5.0'));
+    });
+
+    test('Android 仍然只认 APK，不会挑到桌面包', () {
+      final info = updateInfoFromRelease(
+        release(
+          tag: 'v1.5.0',
+          assets: [
+            {
+              'name': 'TiebaFrosted-1.5.0-windows.msix',
+              'browser_download_url': 'https://example.com/a.msix',
+            },
+            {
+              'name': 'TiebaFrosted-1.5.0-arm64.apk',
+              'browser_download_url': 'https://example.com/a.apk',
+            },
+          ],
+        ),
+        platform: TargetPlatform.android,
+      );
+      expect(info!.downloadUrl, 'https://example.com/a.apk');
     });
   });
 

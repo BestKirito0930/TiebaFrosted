@@ -821,6 +821,54 @@ class TiebaRepo {
     int page = 1,
   }) => api.atMe(page: page);
 
+  /// 谁赞了我（`/c/u/feed/agreeme`）。
+  Future<({List<NotificationItem> items, bool hasMore})> getAgreeMe({
+    int page = 1,
+  }) => api.agreeMe(page: page);
+
+  /// 点赞通知缺头像/昵称时，按 uid 单独补一次资料。
+  ///
+  /// `agreeme` 实测不保证带操作人信息（字段形状随版本变），而用户资料接口
+  /// `/c/u/user/profile` 只要给 uid 就能回昵称与 portrait，所以头像与名字
+  /// 永远有第二条路可走。查不到就返回 null，界面保持「贴吧用户」。
+  Future<TiebaUser?> getUserBrief(int uid) async {
+    if (uid <= 0) return null;
+    final cached = _userBriefCache[uid];
+    if (cached != null) return cached;
+    try {
+      final res = await api.userProfile(targetUid: uid);
+      final user = res.user;
+      if (user.id <= 0 && user.nameShow.isEmpty && user.portrait.isEmpty) {
+        return null;
+      }
+      _userBriefCache[uid] = user;
+      return user;
+    } on Object {
+      // 补资料失败不该让通知列表报错，静默退化成占位。
+      return null;
+    }
+  }
+
+  /// uid → 资料。点赞通知会反复渲染同一批人，缓一层免得重复请求。
+  final Map<int, TiebaUser> _userBriefCache = {};
+
+  /// 已知资料的 uid 直接登记进来（来自磁盘缓存或上一次补全），后续不再请求。
+  void primeUserBrief(int uid, {required String name, required String portrait}) {
+    if (uid <= 0) return;
+    final cached = _userBriefCache[uid];
+    if (cached != null) {
+      if (cached.nameShow.isNotEmpty || cached.portrait.isNotEmpty) return;
+    }
+    _userBriefCache[uid] = TiebaUser(
+      id: uid,
+      nameShow: name,
+      portrait: portrait,
+    );
+  }
+
+  /// 当前已补齐的 uid → 资料，供界面写回磁盘缓存。
+  Map<int, TiebaUser> get userBriefCache => _userBriefCache;
+
   // ---- Search ----
 
   Future<SearchSugResult> getSearchSuggestions(String keyword) =>

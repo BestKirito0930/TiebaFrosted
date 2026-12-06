@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import 'adaptive.dart';
+import 'haptics.dart';
 import 'inherited.dart';
 import 'navigation_dock.dart';
 import 'sidebar.dart';
@@ -232,7 +233,7 @@ class _NavProbeState extends State<_NavProbe> {
       final pressed = _pressIndex;
       _cancelPress();
       if (pressed >= 0) {
-        HapticFeedback.mediumImpact();
+        Haptics.mediumImpact();
         widget.onLongPress!(pressed);
       }
     });
@@ -261,7 +262,7 @@ class _NavProbeState extends State<_NavProbe> {
         now.difference(lastAt) <= AdaptiveShellScaffold.doubleTapWindow) {
       _lastIndex = -1;
       _lastAt = null;
-      HapticFeedback.lightImpact();
+      Haptics.lightImpact();
       widget.onDoubleTap!(index);
       return;
     }

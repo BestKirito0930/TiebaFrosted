@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
@@ -299,12 +298,12 @@ class _AutoSignTimeDialogState extends State<_AutoSignTimeDialog> {
   ];
 
   void _stepHour(int delta) {
-    HapticFeedback.selectionClick();
+    Haptics.selectionClick();
     setState(() => _hour = (_hour + delta + 24) % 24);
   }
 
   void _stepMinute(int delta) {
-    HapticFeedback.selectionClick();
+    Haptics.selectionClick();
     setState(() => _minute = (_minute + delta + 60) % 60);
   }
 
@@ -367,7 +366,7 @@ class _AutoSignTimeDialogState extends State<_AutoSignTimeDialog> {
               for (final preset in _presets)
                 FrostedTapSurface(
                   onPressed: () {
-                    HapticFeedback.selectionClick();
+                    Haptics.selectionClick();
                     setState(() {
                       _hour = preset.$1;
                       _minute = preset.$2;

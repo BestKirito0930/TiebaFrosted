@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
@@ -138,7 +137,7 @@ class PostTile extends StatelessWidget {
       onLongPress: onMoreTap == null
           ? null
           : () {
-              HapticFeedback.mediumImpact();
+              Haptics.mediumImpact();
               onMoreTap!();
             },
       child: Column(
@@ -305,7 +304,7 @@ class PostTile extends StatelessWidget {
       onLongPress: onMoreTap == null
           ? null
           : () {
-              HapticFeedback.mediumImpact();
+              Haptics.mediumImpact();
               onMoreTap!();
             },
       child: Padding(
@@ -419,7 +418,7 @@ class PostTile extends StatelessWidget {
       onLongPress: onCopyTap == null
           ? null
           : () {
-              HapticFeedback.selectionClick();
+              Haptics.selectionClick();
               onCopyTap!();
             },
       child: CollapsibleRichContent(
@@ -497,7 +496,7 @@ class PostTile extends StatelessWidget {
         onPressed: onAgreeTap == null
             ? null
             : () {
-                HapticFeedback.lightImpact();
+                Haptics.lightImpact();
                 onAgreeTap!();
               },
         pill: true,
@@ -558,7 +557,7 @@ class PostTile extends StatelessWidget {
         onPressed: onAgreeTap == null
             ? null
             : () {
-                HapticFeedback.lightImpact();
+                Haptics.lightImpact();
                 onAgreeTap!();
               },
         pill: true,

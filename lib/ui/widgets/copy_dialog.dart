@@ -36,7 +36,7 @@ Future<void> showCopyTextDialog(BuildContext context, String text) async {
     ),
   );
   if (copied == true && context.mounted) {
-    HapticFeedback.selectionClick();
+    Haptics.selectionClick();
     showFrostedToast(context, '已复制到剪贴板');
   }
 }

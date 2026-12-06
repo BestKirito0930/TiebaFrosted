@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
@@ -140,7 +139,7 @@ class _FrostedRefreshState extends State<FrostedRefresh>
 
     if (!_crossedThreshold && next >= _threshold) {
       _crossedThreshold = true;
-      HapticFeedback.selectionClick();
+      Haptics.selectionClick();
     } else if (_crossedThreshold && next < _threshold - 8) {
       _crossedThreshold = false;
     }

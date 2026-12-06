@@ -43,6 +43,8 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+# Gradle 生成的中间产物（flutter build apk 之后会出现在 android/build）
+/android/build/
 
 # Widget Preview related
 .widget_preview/

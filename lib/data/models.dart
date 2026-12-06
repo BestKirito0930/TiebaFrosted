@@ -1105,21 +1105,297 @@ class NotificationItem {
   final int time;
   final bool isFloor;
 
+  /// 解析 `/c/u/feed/replyme`、`/c/u/feed/atme`、`/c/u/feed/agreeme` 的公共条目。
+  ///
+  /// 三条接口的字段形状并不统一，而且 `agreeme` 在真机上实测过两轮都取不到
+  /// 用户名——说明它的字段既不在顶层也不在 `replyer` 这类固定键下。所以这里
+  /// 改成三层兜底，不再依赖具体键名：
+  ///
+  /// 1. 先找「身份对象」（`replyer` / `agree_user` / `user` / `last_replyer`…）；
+  /// 2. 再读顶层同义字段（`user_name` / `name_show` / `portrait`…）；
+  /// 3. 最后在任意嵌套层里广度优先搜同名键（最多 4 层），跳过正文类子树，
+  ///    避免把「被赞帖子的作者」误当成点赞人。
   factory NotificationItem.fromJson(Map<String, dynamic> j) {
-    final replyer = j.obj('replyer');
+    final actor = firstActorObject(j);
     return NotificationItem(
-      threadId: j.intOf('thread_id'),
-      postId: j.intOf('post_id'),
-      title: j.str('title'),
-      content: j.str('content'),
-      quoteContent: j.str('quote_content'),
-      forumName: j.str('fname'),
-      userName: replyer?.str('name_show', replyer.str('name')) ?? '',
-      userPortrait: replyer?.str('portrait') ?? '',
-      userId: replyer?.intOf('id') ?? 0,
-      time: j.intOf('time'),
+      threadId: _pickInt(j, actor, const [
+        'thread_id',
+        'tid',
+        'threadId',
+      ], deep: true),
+      postId: _pickInt(j, actor, const ['post_id', 'pid', 'postId'], deep: true),
+      title: _pickString(j, actor, _titleKeys, deep: true),
+      content: _pickString(j, actor, const ['content', 'post_content']),
+      quoteContent: firstNonEmpty([
+        j.str('quote_content'),
+        _pickString(j, actor, _abstractKeys, deep: true),
+      ]),
+      forumName: _pickString(j, actor, _forumKeys, deep: true),
+      userName: _pickString(j, actor, _nameKeys, deep: true),
+      userPortrait: _pickString(j, actor, _portraitKeys, deep: true),
+      userId: _pickInt(
+        j,
+        actor,
+        const ['user_id', 'uid', 'userid', 'agree_uid', 'replyer_id'],
+        deep: true,
+        allowActorBareId: true,
+      ),
+      time: _pickInt(j, actor, const ['time', 'create_time'], deep: true),
       isFloor: j.boolean('is_floor'),
     );
+  }
+
+  /// 被赞帖子标题可能出现的键名。
+  static const _titleKeys = [
+    'thread_name',
+    'thread_title',
+    'title',
+    'post_title',
+  ];
+
+  /// 被赞帖子摘要可能出现的键名。
+  static const _abstractKeys = [
+    'abstract',
+    'abstract_text',
+    'thread_abstract',
+    'post_content',
+  ];
+
+  static const _forumKeys = [
+    'fname',
+    'forum_name',
+    'forum_name_show',
+    'kw',
+  ];
+
+  static const _nameKeys = [
+    'name_show',
+    'name',
+    'user_name',
+    'user_name_show',
+    'nickname',
+    'show_nickname',
+    'replyer_name',
+    'agree_user_name',
+  ];
+
+  static const _portraitKeys = [
+    'portrait',
+    'user_portrait',
+    'head_url',
+    'avatar',
+  ];
+
+  /// 正文类子树：搜「谁」和「哪条帖子」的时候都要跳过。
+  static const _contentKeys = {
+    'content',
+    'post_content',
+    'rich_abstract',
+    'abstract',
+    'media',
+    'quote_content',
+    'thread_info',
+    'first_post',
+    'post_list',
+  };
+
+  /// 可以顺着往下找的身份容器：名字里带 user / replyer / agree 的，多半就是
+  /// 「谁」这一侧的数据，深层搜索要允许穿过。
+  static const _actorContainers = {
+    'replyer',
+    'agree_user',
+    'agree_info',
+    'replyer_info',
+    'user_info',
+    'user',
+    'last_replyer',
+  };
+
+  /// 明确属于「别人」的子树：被赞帖子的作者、被引用的用户。深层搜索必须跳过。
+  static const _foreignActorKeys = {'quote_user', 'author', 'thread_author'};
+
+  static bool _ok(String value) {
+    final v = value.trim();
+    return v.isNotEmpty && v != 'null' && v != '0' && v != '{}';
+  }
+
+  /// 对象/[actor] 字段 → 顶层同义字段 → 深层同名键。
+  ///
+  /// [actor] 已经优先命中的字段不会再去深层找，所以深层这条路只在「连顶层和
+  /// 已知身份对象都没有」时才走——此时身份子树（`author` / `quote_user`）里
+  /// 的名字和头像都属于**别人**，必须跳过，否则会把被赞帖子的作者当成点赞人。
+  static String _pickString(
+    Map<String, dynamic> j,
+    Map<String, dynamic>? actor,
+    List<String> keys, {
+    bool deep = false,
+  }) {
+    if (actor != null) {
+      for (final key in keys) {
+        final value = actor.str(key);
+        if (_ok(value)) return value.trim();
+      }
+    }
+    for (final key in keys) {
+      final value = j.str(key);
+      if (_ok(value)) return value.trim();
+    }
+    if (!deep) return '';
+    final found = _deepFind(
+      j,
+      keys.toSet(),
+      wantString: true,
+      skipActorSubtrees: true,
+    );
+    return found is String ? found.trim() : '';
+  }
+
+  /// 对象/[actor] 字段 → 顶层同义字段 → 深层同名键。
+  ///
+  /// [allowActorBareId] 只在取「用户 id」时为 true：身份对象里的裸 `id` 是
+  /// 用户 id，拿去当帖子 id 会把 `replyer.id` 误认成 `post_id`。
+  static int _pickInt(
+    Map<String, dynamic> j,
+    Map<String, dynamic>? actor,
+    List<String> keys, {
+    bool deep = false,
+    bool allowActorBareId = false,
+  }) {
+    if (actor != null) {
+      for (final key in keys) {
+        final value = actor.intOrNull(key);
+        if (value != null && value > 0) return value;
+      }
+      if (allowActorBareId) {
+        final actorId = actor.intOrNull('id');
+        if (actorId != null && actorId > 0) return actorId;
+      }
+    }
+    for (final key in keys) {
+      final value = j.intOrNull(key);
+      if (value != null && value > 0) return value;
+    }
+    if (!deep) return 0;
+    final found = _deepFind(
+      j,
+      keys.toSet(),
+      wantString: false,
+      skipActorSubtrees: true,
+    );
+    return found is int ? found : 0;
+  }
+
+  /// 广度优先在嵌套对象里找第一个命中 [keys] 的值；最多 4 层。
+  ///
+  /// 搜字符串时跳过别人的身份子树（`author` / `quote_user`）：那里的名字和
+  /// 头像属于帖子作者，不是通知的操作人。
+  ///
+  /// 搜 id 时要额外注意：身份容器里的裸 `id` 是**用户 id**，不能当成
+  /// `post_id`（两者都是小整数）。所以进到身份容器内部之后只认 `user_id`
+  /// 这类明确写着「用户」的键，裸 `id` 一律不认。
+  static Object? _deepFind(
+    Map<String, dynamic> root,
+    Set<String> keys, {
+    required bool wantString,
+    bool skipActorSubtrees = false,
+    int maxDepth = 4,
+  }) {
+    // (节点, 深度, 是否已经在某个身份容器里面)
+    final queue = <(Map<String, dynamic>, int, bool)>[(root, 0, false)];
+    final seen = <Map<String, dynamic>>{root};
+    while (queue.isNotEmpty) {
+      final (node, depth, insideActor) = queue.removeAt(0);
+      for (final key in keys) {
+        if (!node.containsKey(key)) continue;
+        final raw = node[key];
+        if (wantString) {
+          final text = jStr(raw);
+          if (_ok(text)) return text;
+        } else {
+          if (insideActor && key == 'id') continue;
+          final num = jIntOrNull(raw);
+          if (num != null && num > 0) return num;
+        }
+      }
+      if (depth >= maxDepth) continue;
+      for (final entry in node.entries) {
+        if (_contentKeys.contains(entry.key)) continue;
+        if (skipActorSubtrees && _isBlockedSubtree(entry.key, wantString)) {
+          continue;
+        }
+        final child = entry.value;
+        final map = child is Map ? jObj(child) : null;
+        if (map == null || map.isEmpty || seen.contains(map)) continue;
+        seen.add(map);
+        queue.add((map, depth + 1, insideActor || _actorContainers.contains(entry.key)));
+      }
+    }
+    return null;
+  }
+
+  /// 该子树要不要在深层搜索里跳过。
+  ///
+  /// 只有「明确属于别人」的子树（被赞帖子作者、被引用用户）一律跳过；
+  /// `replyer` / `user_basic` / `agree_info` 这些是**候选操作人**容器，
+  /// 名字、头像、uid 都可能在里面，必须允许穿过——否则真机上那两条点赞
+  /// 永远补不出来。
+  static bool _isBlockedSubtree(String key, bool wantString) =>
+      _foreignActorKeys.contains(key);
+
+  /// 条目里那份「操作人」对象。
+  static Map<String, dynamic>? firstActorObject(Map<String, dynamic> j) {
+    for (final key in const [
+      'replyer',
+      'agree_user',
+      'agree_info',
+      'replyer_info',
+      'user_info',
+      'user',
+      'last_replyer',
+      'quote_user',
+    ]) {
+      final obj = j.obj(key);
+      if (obj == null || obj.isEmpty) continue;
+      final hasIdentity =
+          obj.intOf('id') > 0 ||
+          obj.intOf('user_id') > 0 ||
+          obj.str('name').isNotEmpty ||
+          obj.str('user_name').isNotEmpty ||
+          obj.str('name_show').isNotEmpty ||
+          obj.str('portrait').isNotEmpty;
+      if (hasIdentity) return obj;
+    }
+    return null;
+  }
+
+  NotificationItem copyWith({
+    String? title,
+    String? content,
+    String? quoteContent,
+    String? forumName,
+    String? userName,
+    String? userPortrait,
+    int? userId,
+  }) => NotificationItem(
+    threadId: threadId,
+    postId: postId,
+    title: title ?? this.title,
+    content: content ?? this.content,
+    quoteContent: quoteContent ?? this.quoteContent,
+    forumName: forumName ?? this.forumName,
+    userName: userName ?? this.userName,
+    userPortrait: userPortrait ?? this.userPortrait,
+    userId: userId ?? this.userId,
+    time: time,
+    isFloor: isFloor,
+  );
+
+  static String firstNonEmpty(List<String> candidates) {
+    for (final value in candidates) {
+      final trimmed = value.trim();
+      if (_ok(trimmed)) return trimmed;
+    }
+    return '';
   }
 }
 

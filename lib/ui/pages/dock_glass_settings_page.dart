@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
@@ -84,7 +83,7 @@ class _DockGlassSettingsPageState extends State<DockGlassSettingsPage> {
 
   void _selectStyle(DockGlassPreset next) {
     if (next == _style) return;
-    HapticFeedback.selectionClick();
+    Haptics.selectionClick();
     setState(() => _style = next);
     context.read<FrostedSettings>().applyDockGlassStyle(next);
   }
@@ -104,7 +103,7 @@ class _DockGlassSettingsPageState extends State<DockGlassSettingsPage> {
   void _stepFrost(double delta) {
     final next = normalizeDockGlassAmount(_frost + delta);
     if ((next - _frost).abs() < 0.001) return;
-    HapticFeedback.selectionClick();
+    Haptics.selectionClick();
     _commitFrost(next);
   }
 
@@ -123,12 +122,12 @@ class _DockGlassSettingsPageState extends State<DockGlassSettingsPage> {
   void _stepRefraction(double delta) {
     final next = normalizeDockGlassAmount(_refraction + delta);
     if ((next - _refraction).abs() < 0.001) return;
-    HapticFeedback.selectionClick();
+    Haptics.selectionClick();
     _commitRefraction(next);
   }
 
   void _applyCrystalPreset(double frost, double refraction) {
-    HapticFeedback.selectionClick();
+    Haptics.selectionClick();
     final f = normalizeDockGlassAmount(frost);
     final r = normalizeDockGlassAmount(refraction);
     setState(() {
@@ -143,7 +142,7 @@ class _DockGlassSettingsPageState extends State<DockGlassSettingsPage> {
   }
 
   void _reset() {
-    HapticFeedback.selectionClick();
+    Haptics.selectionClick();
     setState(() {
       _style = DockGlassPreset.prism;
       _frost = defaultDockFrostAmount;

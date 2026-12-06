@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
@@ -270,7 +269,7 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
   /// 横滑切页：和点分段走同一条路，只是多给一次轻震。
   void _swipeToTab(int next) {
     if (next == _tab) return;
-    HapticFeedback.selectionClick();
+    Haptics.selectionClick();
     _switchTab(next);
   }
 

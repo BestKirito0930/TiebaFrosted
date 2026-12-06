@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
 
@@ -270,7 +269,7 @@ class _CapsuleTabStripState<T> extends State<CapsuleTabStrip<T>>
     final hovered = _dragPosition.round().clamp(0, count - 1);
     if (hovered != _dragIndex) {
       _dragIndex = hovered;
-      HapticFeedback.selectionClick();
+      Haptics.selectionClick();
     }
   }
 
@@ -280,12 +279,12 @@ class _CapsuleTabStripState<T> extends State<CapsuleTabStrip<T>>
     if (tab.value == widget.value) {
       final menu = tab.onMenuTap;
       if (menu != null) {
-        HapticFeedback.selectionClick();
+        Haptics.selectionClick();
         menu();
       }
       return;
     }
-    HapticFeedback.selectionClick();
+    Haptics.selectionClick();
     _pillIndex = index;
     _placePillAt(index, animate: true);
     widget.onChanged(tab.value);

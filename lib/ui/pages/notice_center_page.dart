@@ -15,7 +15,7 @@ import '../widgets/notice_card.dart';
 import '../widgets/refresh.dart';
 import '../widgets/segmented_capsule.dart';
 
-/// 通知中心：回复与 @提到合成一条时间线，未读按账号记在本地。
+/// 通知中心：回复 / 点赞 / @提到 合成一条时间线，未读按账号记在本地。
 ///
 /// 消息页按类型分栏浏览，这里给的是「最近发生了什么」的一屏：胶囊筛类型，
 /// 点一条进对应帖子并记为已读，右上角「全部已读」一次清掉角标。
@@ -26,7 +26,7 @@ class NoticeCenterPage extends StatefulWidget {
   State<NoticeCenterPage> createState() => _NoticeCenterPageState();
 }
 
-enum _Filter { all, reply, at }
+enum _Filter { all, reply, like, at }
 
 class _NoticeCenterPageState extends State<NoticeCenterPage> {
   _Filter _filter = _Filter.all;
@@ -50,6 +50,10 @@ class _NoticeCenterPageState extends State<NoticeCenterPage> {
       _Filter.reply => [
         for (final item in center.items)
           if (item.kind == NoticeKind.reply) item,
+      ],
+      _Filter.like => [
+        for (final item in center.items)
+          if (item.kind == NoticeKind.like) item,
       ],
       _Filter.at => [
         for (final item in center.items)
@@ -78,6 +82,7 @@ class _NoticeCenterPageState extends State<NoticeCenterPage> {
               segments: const [
                 (_Filter.all, '全部'),
                 (_Filter.reply, '回复'),
+                (_Filter.like, '点赞'),
                 (_Filter.at, '@提到'),
               ],
             ),
@@ -121,7 +126,7 @@ class _NoticeCenterPageState extends State<NoticeCenterPage> {
                     : (loggedIn ? _emptyTitle : '登录后才有通知'),
                 message: error != null
                     ? cleanError(error)
-                    : '有人回复你的帖子或 @你时，会集中出现在这里',
+                    : '有人回复、点赞你的帖子或 @你时，会集中出现在这里',
                 icon: FrostedGlyphs.bell,
                 action: loggedIn
                     ? null
@@ -169,6 +174,7 @@ class _NoticeCenterPageState extends State<NoticeCenterPage> {
 
   String get _emptyTitle => switch (_filter) {
     _Filter.reply => '还没有收到回复',
+    _Filter.like => '还没有人赞过你',
     _Filter.at => '还没有人 @你',
     _Filter.all => '还没有通知',
   };
@@ -183,6 +189,7 @@ class _NoticeCenterPageState extends State<NoticeCenterPage> {
     return NoticeCard(
       item: item.item,
       action: item.action,
+      kind: item.kind,
       unread: center.isUnread(item.id),
       onTap: () {
         center.markSeen(item.id);

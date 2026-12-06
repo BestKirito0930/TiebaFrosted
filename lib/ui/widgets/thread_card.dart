@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
@@ -63,7 +62,7 @@ class ThreadCard extends StatelessWidget {
           onLongPress: onLongPress == null
               ? null
               : () {
-                  HapticFeedback.mediumImpact();
+                  Haptics.mediumImpact();
                   onLongPress!();
                 },
           child: Row(
@@ -138,7 +137,7 @@ class ThreadCard extends StatelessWidget {
         onLongPress: onLongPress == null
             ? null
             : () {
-                HapticFeedback.mediumImpact();
+                Haptics.mediumImpact();
                 onLongPress!();
               },
         child: Column(
@@ -389,7 +388,7 @@ class _ActionPill extends StatelessWidget {
           onPressed: onTap == null
               ? null
               : () {
-                  HapticFeedback.lightImpact();
+                  Haptics.lightImpact();
                   onTap!();
                 },
           pill: true,

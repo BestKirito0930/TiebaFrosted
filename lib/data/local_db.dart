@@ -1,5 +1,9 @@
+import 'dart:io' show Platform;
+
 import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart' as ffi;
 
 import 'im_models.dart';
 
@@ -299,9 +303,35 @@ class LocalDb {
     ''');
   }
 
-  static Future<LocalDb> open() async {
+  /// 桌面平台没有 sqflite 的原生插件实现，必须换成 `sqflite_common_ffi`。
+  static bool get isDesktop =>
+      Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+
+  static bool _ffiFactoryReady = false;
+
+  /// 桌面数据库的落盘位置。
+  ///
+  /// 不能直接用 `getDatabasesPath()`：FFI 工厂那个实现返回的是**当前工作目录**
+  /// 下的 `.dart_tool/sqflite_common_ffi/databases`（只适合跑测试），装好之后
+  /// 用户换个工作目录启动就会得到另一个空库。桌面改用 path_provider 的应用
+  /// 数据目录（Windows 上是 `%APPDATA%\<Company>\<Product>`）。
+  static Future<String> databasePath() async {
+    if (isDesktop) {
+      if (!_ffiFactoryReady) {
+        ffi.sqfliteFfiInit();
+        databaseFactory = ffi.databaseFactoryFfi;
+        _ffiFactoryReady = true;
+      }
+      final dir = await getApplicationSupportDirectory();
+      await dir.create(recursive: true);
+      return p.join(dir.path, 'tieba_frosted.db');
+    }
     final dir = await getDatabasesPath();
-    final path = p.join(dir, 'tieba_frosted.db');
+    return p.join(dir, 'tieba_frosted.db');
+  }
+
+  static Future<LocalDb> open() async {
+    final path = await databasePath();
     final db = await openDatabase(
       path,
       version: 2,

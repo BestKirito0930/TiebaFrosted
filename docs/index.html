@@ -51,7 +51,7 @@
       <div>
         <p class="badge">
           <span class="dot" aria-hidden="true"></span>
-          最新版本 <strong>v1.4.0</strong> · build 23
+          最新版本 <strong>v1.4.1</strong> · build 24
         </p>
         <h1>贴吧客户端，<br><span>液态玻璃与跟手手感</span>。</h1>
         <p class="hero-lead">
@@ -63,7 +63,7 @@
         <div class="hero-actions">
           <a class="btn btn--primary" href="https://github.com/ashshay/TiebaFrosted/releases/latest">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>
-            下载 v1.4.0
+            下载 v1.4.1
           </a>
           <a class="btn btn--ghost" href="https://github.com/ashshay/TiebaFrosted">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M12 .5C5.73.5.99 5.24.99 11.5c0 4.86 3.15 8.98 7.52 10.44.55.1.75-.24.75-.53v-1.86c-3.06.67-3.7-1.47-3.7-1.47-.5-1.27-1.23-1.61-1.23-1.61-1-.68.08-.67.08-.67 1.11.08 1.7 1.14 1.7 1.14.99 1.69 2.6 1.2 3.23.92.1-.72.39-1.2.7-1.48-2.44-.28-5.01-1.22-5.01-5.45 0-1.2.43-2.19 1.14-2.96-.12-.28-.5-1.4.1-2.92 0 0 .93-.3 3.05 1.13a10.5 10.5 0 0 1 2.77-.37c.94 0 1.89.13 2.78.37 2.11-1.43 3.04-1.13 3.04-1.13.6 1.52.22 2.64.11 2.92.71.77 1.14 1.76 1.14 2.96 0 4.24-2.58 5.17-5.03 5.44.4.34.75 1.01.75 2.04v3.02c0 .3.2.64.76.53a11.01 11.01 0 0 0 7.51-10.44C23.01 5.24 18.27.5 12 .5Z"/></svg>
@@ -199,8 +199,8 @@
           <figcaption>关注贴吧 · 头像与等级头衔</figcaption>
         </figure>
         <figure class="shot">
-          <img src="screenshots/msg.jpg" width="720" height="1280" alt="消息中心页：顶部分段胶囊切换回复我、@提到与私信" loading="lazy">
-          <figcaption>消息中心 · 回复 / @提到 / 私信</figcaption>
+          <img src="screenshots/msg.jpg" width="720" height="1280" alt="消息中心页：顶部分段胶囊切换回复我、赞我、@提到与私信" loading="lazy">
+          <figcaption>消息中心 · 回复 / 点赞 / @提到 / 私信</figcaption>
         </figure>
         <figure class="shot">
           <img src="screenshots/chat.jpg" width="720" height="1280" alt="本地私信聊天页：文字消息、已读回执、图片私信气泡与底部选图/表情输入栏" loading="lazy">
@@ -232,7 +232,7 @@
         <div class="card">
           <h3>直接安装</h3>
           <ol>
-            <li>从 <a href="https://github.com/ashshay/TiebaFrosted/releases/latest">Releases</a> 下载 <code>TiebaFrosted-1.4.0-all.apk</code></li>
+            <li>从 <a href="https://github.com/ashshay/TiebaFrosted/releases/latest">Releases</a> 下载 <code>TiebaFrosted-1.4.1-all.apk</code></li>
             <li>在手机或平板上点击安装，允许「安装未知来源应用」</li>
             <li>首次启动会请求通知权限（用于一键签到与回复/私信提醒）</li>
           </ol>
@@ -242,7 +242,7 @@
         </div>
         <div class="card">
           <h3>通过 adb</h3>
-          <pre><code>adb install -r TiebaFrosted-1.4.0-all.apk</code></pre>
+          <pre><code>adb install -r TiebaFrosted-1.4.1-all.apk</code></pre>
           <h3 style="margin-top: var(--space-5)">系统要求</h3>
           <ul>
             <li>Android 7.0（API 24）及以上</li>
@@ -263,10 +263,20 @@
       </div>
       <ul class="log">
         <li>
+          <h3>v1.4.1 <span>2026-12-06</span></h3>
+          <ul>
+            <li><strong>Windows 桌面版</strong>：同一套 Flutter 工程新增 Windows 目标——侧栏 + 双栏在 1280×720 下自动生效，窗口拉窄到手机宽度自动变成手机布局（底栏 + 手机版弹窗）；网页登录走 WebView2，可直接读 HttpOnly 的 <code>BDUSS</code> / <code>STOKEN</code>；<strong>鼠标右键 = 长按</strong>（点一下即出菜单）、<code>Esc</code> / <code>Alt+←</code> 返回、<code>Ctrl+R</code> / <code>Ctrl+1…4</code>；签到通知用原生进度条原地刷新；<code>tieba://</code> 深链与单实例；视频走 Media Foundation。免安装 zip 与 MSIX 两种分发包</li>
+            <li><strong>消息页新增「赞我」分栏</strong>：接上贴吧官方 <code>/c/u/feed/agreeme</code>，分栏由「回复我 / @提到 / 私信」扩为「回复我 / 赞我 / @提到 / 私信」四段；每栏独立保活、独立快照（<code>msg_like</code>），同一条帖子被多人点赞各算一条，同一个人重复赞只留一条</li>
+            <li><strong>点赞接入通知中心</strong>：<code>NoticeKind.like</code> 与回复、@提到 合成同一条时间线，胶囊新增「点赞」筛选，卡片带点赞图标与「赞了你的帖子」，未读按账号落盘</li>
+            <li><strong>点赞也走系统通知与横幅</strong>：设置 → 通知新增「点赞通知」开关（落盘 <code>notify_likes</code>，默认开），点赞与回复、@提到 共用自动检查频率、系统通知栏、前台横幅与后台定时任务；只开点赞时后台周期同样排得上</li>
+            <li>通知解析容错：三类消息接口共用一套解包（<code>agree_list</code> / <code>reply_list</code> / <code>at_list</code> 依次取非空），操作人兼容 <code>replyer</code> / <code>agree_user</code> / <code>user</code> / <code>quote_user</code> 四种键名</li>
+          </ul>
+        </li>
+        <li>
           <h3>v1.4.0 <span>2026-12-06</span></h3>
           <ul>
             <li><strong>平板模式与双栏适配</strong>：大屏与展开的折叠屏自动切换为左侧可展开导航栏（48dp / 220dp）+ 主从双栏联动（<code>TwoPaneScaffold</code> + <code>DetailPane</code>），左栏常驻列表、右栏独立导航栈承接吧主页、帖子详情、楼中楼、用户主页与本地私信，中间分割条可拖动；推入页居中限宽、宽屏单图与九宫格按显示尺寸自适应解码，手机横竖屏保持单栏不变</li>
-            <li><strong>实验性本地私信模式</strong>：告别网页版 <code>im/pcmsg</code>，纯 Dart 零新增依赖直连贴吧 IM 通道（<code>im.tieba.baidu.com:8000</code>），消息页扩展为「回复我 / @提到 / 私信」三段胶囊；支持实时推送与前台横幅、本地 SQLite 多账号持久化离线回看、贴吧表情面板、双向已读回执、图片私信原生收发（含内置看图器放大与保存）、陌生人/互关系统提示居中展示、禁对方私信与后台定时补拉，同时保留网页版查看历史记录兜底</li>
+            <li><strong>实验性本地私信模式</strong>：告别网页版 <code>im/pcmsg</code>，纯 Dart 零新增依赖直连贴吧 IM 通道（<code>im.tieba.baidu.com:8000</code>），消息页扩展为多段胶囊（现为「回复我 / 赞我 / @提到 / 私信」四段）；支持实时推送与前台横幅、本地 SQLite 多账号持久化离线回看、贴吧表情面板、双向已读回执、图片私信原生收发（含内置看图器放大与保存）、陌生人/互关系统提示居中展示、禁对方私信与后台定时补拉，同时保留网页版查看历史记录兜底</li>
             <li><strong>发私信风险提示与开关</strong>：发文字和选图前默认弹出与发贴回贴同款的风险提示弹窗，可在「设置 → 使用习惯 → 发私信风险提示」中自由开关</li>
             <li><strong>卡片与阅读体验打磨</strong>：关注贴吧卡片统一为「头像 + 吧名独占一行 + 等级头衔与签到徽章」，长吧名不再截断；支持超长帖子折叠与富文本 span 复用</li>
           </ul>

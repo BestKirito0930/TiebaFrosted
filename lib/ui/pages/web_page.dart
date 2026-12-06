@@ -5,11 +5,11 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
-import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../core/links.dart';
 import '../../data/native_channels.dart';
 import '../../data/settings.dart';
+import '../webview/frosted_webview.dart';
 import '../widgets/common.dart';
 import '../widgets/glyphs.dart';
 
@@ -33,7 +33,7 @@ class WebPage extends StatefulWidget {
 }
 
 class _WebPageState extends State<WebPage> {
-  late final WebViewController _controller;
+  late final FrostedWebView _controller;
   late String _currentUrl = widget.url;
   late String _title = widget.initialTitle ?? '网页';
   int _progress = 0;
@@ -41,35 +41,33 @@ class _WebPageState extends State<WebPage> {
   @override
   void initState() {
     super.initState();
-    _controller = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setNavigationDelegate(
-        NavigationDelegate(
-          onProgress: (p) {
-            if (mounted) setState(() => _progress = p);
-          },
-          onUrlChange: (change) {
-            final u = change.url;
-            if (u != null && u.isNotEmpty) _currentUrl = u;
-          },
-          onPageFinished: (url) async {
-            _currentUrl = url;
-            final t = await _controller.getTitle();
-            if (mounted && t != null && t.trim().isNotEmpty) {
-              setState(() => _title = t.trim());
-            }
-          },
-          onNavigationRequest: (request) {
-            final url = request.url;
-            if (request.isMainFrame && _shouldLeaveWebView(url)) {
-              unawaited(_handOff(url));
-              return NavigationDecision.prevent;
-            }
-            return NavigationDecision.navigate;
-          },
-        ),
-      )
-      ..loadRequest(Uri.parse(widget.url));
+    _controller = FrostedWebView.create(
+      callbacks: FrostedWebCallbacks(
+        onProgress: (percent) {
+          if (mounted) setState(() => _progress = percent);
+        },
+        onUrlChanged: (url) {
+          if (url.isNotEmpty) _currentUrl = url;
+        },
+        onTitleChanged: (title) {
+          if (mounted) setState(() => _title = title);
+        },
+        onPageFinished: (url) async {
+          _currentUrl = url;
+          final title = await _controller.currentTitle();
+          if (mounted && title != null && title.trim().isNotEmpty) {
+            setState(() => _title = title.trim());
+          }
+        },
+        interceptNavigation: (url) {
+          if (!_shouldLeaveWebView(url)) return false;
+          // 拦下来之后必须顺手交给系统浏览器，否则这次点击就石沉大海。
+          unawaited(_handOff(url));
+          return true;
+        },
+      ),
+    );
+    unawaited(_controller.load(widget.url));
   }
 
   /// 站外链接且设置要求交给系统浏览器时，本页不该继续加载它。
@@ -116,7 +114,7 @@ class _WebPageState extends State<WebPage> {
           children: [
             if (_progress > 0 && _progress < 100)
               LinearProgressIndicator(value: _progress / 100.0),
-            Expanded(child: WebViewWidget(controller: _controller)),
+            Expanded(child: _controller.build(context)),
           ],
         ),
       ),

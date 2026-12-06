@@ -77,9 +77,18 @@ class NoticeNotificationPayload {
   }
 }
 
-/// 统一管理全应用的 Android 本地系统通知插件实例，避免多处 initialize 互相覆盖点击回调。
+/// 统一管理全应用的本地系统通知插件实例，避免多处 initialize 互相覆盖点击回调。
 class _SystemNotificationBridge {
   static const icon = 'ic_stat_oksign';
+
+  /// Windows 通知身份：未打包 MSIX 时由插件自己写注册表注册这个 AUMID。
+  static const windowsAppName = 'TiebaFrosted';
+  static const windowsAppUserModelId = 'com.tiebafrosted.app';
+
+  /// 通知点击回调的 GUID。必须是合法 GUID 字面量——格式不合法时插件 C++ 侧会崩，
+  /// 所以下面 [_isValidGuid] 还兜了一层。
+  static const windowsActivationGuid =
+      '0F7C1B31-8D6E-4A2F-9C1E-3B5D7A9C4E21';
 
   final FlutterLocalNotificationsPlugin plugin =
       FlutterLocalNotificationsPlugin();
@@ -92,8 +101,36 @@ class _SystemNotificationBridge {
   bool _granted = true;
   bool _launchConsumed = false;
 
+  static bool get isWindows =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+
   static bool get supported =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android || isWindows);
+
+  static bool _isValidGuid(String value) => RegExp(
+    r'^\{?[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-'
+    r'[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\}?$',
+  ).hasMatch(value);
+
+  static WindowsInitializationSettings? _windowsSettings() {
+    if (!isWindows) return null;
+    // 兜底：常量被改坏时退回一个确定合法的 GUID，别让它在 C++ 侧炸。
+    final guid = _isValidGuid(windowsActivationGuid)
+        ? windowsActivationGuid
+        : '0F7C1B31-8D6E-4A2F-9C1E-3B5D7A9C4E21';
+    return WindowsInitializationSettings(
+      appName: windowsAppName,
+      appUserModelId: windowsAppUserModelId,
+      guid: guid,
+    );
+  }
+
+  /// Windows 平台实现（用来更新进度条等 Windows 专属能力）。
+  FlutterLocalNotificationsWindows? get windowsImplementation =>
+      plugin.resolvePlatformSpecificImplementation<
+        FlutterLocalNotificationsWindows
+      >();
 
   Stream<String> get taps {
     if (_queuedPayloads.isNotEmpty) {
@@ -114,8 +151,9 @@ class _SystemNotificationBridge {
       _initialised = true;
       try {
         await plugin.initialize(
-          settings: const InitializationSettings(
-            android: AndroidInitializationSettings(icon),
+          settings: InitializationSettings(
+            android: const AndroidInitializationSettings(icon),
+            windows: _windowsSettings(),
           ),
           onDidReceiveNotificationResponse: (response) {
             final payload = response.payload;
@@ -135,7 +173,7 @@ class _SystemNotificationBridge {
     if (requestPermission && !_permissionRequested) {
       _permissionRequested = true;
       await this.requestPermission();
-    } else if (!requestPermission) {
+    } else if (!requestPermission && !isWindows) {
       try {
         final android = plugin
             .resolvePlatformSpecificImplementation<
@@ -153,6 +191,12 @@ class _SystemNotificationBridge {
     if (!supported) return false;
     if (!_initialised) {
       await ensureReady(requestPermission: false);
+    }
+    // Windows 没有运行时通知权限申请：系统设置里关掉「通知」就收不到，
+    // 这里没有可调用的 API，直接当作允许。
+    if (isWindows) {
+      _granted = true;
+      return true;
     }
     try {
       final android = plugin
@@ -188,14 +232,23 @@ final _bridge = _SystemNotificationBridge();
 
 /// 「一键签到 / 定时签到」的系统通知栏播报：低优先级渠道、固定 id 原地刷新。
 ///
-/// 只在 Android 上真正发通知；其他平台与测试环境静默降级，调用方不必判断。
+/// Android 用同一 id 反复 show 覆盖；Windows 没有包身份（MSIX）时 `cancel` 不生效、
+/// 反复 show 会让通知堆叠，所以桌面改成「第一次 show 带进度条，之后用
+/// updateProgressBar 原地刷」。
+///
+/// 只在 Android / Windows 上真正发通知；其他平台与测试环境静默降级，调用方不必判断。
 class OkSignNotifier {
   static const channelId = 'tieba_frosted_oksign';
   static const _channelName = '一键签到';
   static const _channelDescription = '一键全签与定时签到的进度与结果';
   static const _notificationId = 1089;
+  static const _windowsProgressBarId = 'oksign';
+
+  /// Windows 上是否已经发过那条签到通知（之后只更新进度条）。
+  bool _windowsShown = false;
 
   /// 发一条或原地更新当前进度。[ongoing] 为真时通知不可滑走。
+  /// [progress] 是 0–1 的完成度，桌面用它画进度条；Android 忽略。
   /// [requestPermission] 在后台无界面任务中应传 false。
   Future<void> show({
     required String title,
@@ -203,9 +256,14 @@ class OkSignNotifier {
     Color? accent,
     bool ongoing = false,
     bool requestPermission = true,
+    double? progress,
   }) async {
     final ok = await _bridge.ensureReady(requestPermission: requestPermission);
     if (!ok) return;
+    if (_SystemNotificationBridge.isWindows) {
+      await _showOnWindows(title: title, text: text, progress: progress);
+      return;
+    }
     try {
       await _bridge.plugin.show(
         id: _notificationId,
@@ -226,6 +284,9 @@ class OkSignNotifier {
             playSound: false,
             enableVibration: false,
             channelShowBadge: false,
+            showProgress: progress != null,
+            maxProgress: 100,
+            progress: ((progress ?? 0) * 100).round().clamp(0, 100),
             styleInformation: BigTextStyleInformation(
               text,
               contentTitle: title,
@@ -238,21 +299,63 @@ class OkSignNotifier {
     }
   }
 
+  /// Windows：一条通知 + 一条进度条，之后只更新进度条。
+  ///
+  /// 未打包 MSIX 时 `cancel` 不生效，所以这里不靠「删旧发新」，而是让同一条通知
+  /// 自己刷新——否则一次全签会堆出十几条同名通知。
+  Future<void> _showOnWindows({
+    required String title,
+    required String text,
+    double? progress,
+  }) async {
+    final bar = WindowsProgressBar(
+      id: _windowsProgressBarId,
+      status: '$title · $text',
+      value: progress,
+      title: title,
+    );
+    try {
+      if (_windowsShown) {
+        final result = await _bridge.windowsImplementation?.updateProgressBar(
+          notificationId: _notificationId,
+          progressBar: bar,
+        );
+        if (result == NotificationUpdateResult.success) return;
+      }
+      await _bridge.plugin.show(
+        id: _notificationId,
+        title: title,
+        body: text,
+        notificationDetails: NotificationDetails(
+          windows: WindowsNotificationDetails(
+            progressBars: [bar],
+            // 签到是后台动作，别打断用户。
+            audio: WindowsNotificationAudio.silent(),
+          ),
+        ),
+      );
+      _windowsShown = true;
+    } on Object {
+      // 通知失败不该打断签到。
+    }
+  }
+
   Future<void> cancel() async {
     if (!_SystemNotificationBridge.supported) return;
     try {
       await _bridge.plugin.cancel(id: _notificationId);
+      _windowsShown = false;
     } on Object {
       // 同上。
     }
   }
 }
 
-/// 通知中心（回复与 @提到）的系统通知栏播报，支持点击通知直达对应帖子或通知中心。
+/// 通知中心（回复 / 点赞 / @提到）的系统通知栏播报，支持点击通知直达对应帖子或通知中心。
 class NoticeSystemNotifier {
   static const channelId = 'tieba_frosted_notices';
-  static const _channelName = '回复与 @提到';
-  static const _channelDescription = '收到新回复或在帖子里被 @ 时的系统通知';
+  static const _channelName = '回复、点赞与 @提到';
+  static const _channelDescription = '收到新回复、点赞或在帖子里被 @ 时的系统通知';
   static const _notificationId = 2089;
 
   Stream<NoticeNotificationPayload> get taps => _bridge.taps
@@ -276,7 +379,7 @@ class NoticeSystemNotifier {
     return notice.action;
   }
 
-  /// 将新到达的回复 / @提到发到系统通知栏；单条直达原帖，多条聚合成收件箱摘要直达通知中心。
+  /// 将新到达的回复 / 点赞 / @提到 发到系统通知栏；单条直达原帖，多条聚合成收件箱摘要直达通知中心。
   Future<void> showNotices(
     List<NoticeItem> fresh, {
     Color? accent,
@@ -338,6 +441,11 @@ class NoticeSystemNotifier {
             channelShowBadge: true,
             number: fresh.length,
             styleInformation: style,
+          ),
+          windows: WindowsNotificationDetails(
+            subtitle: fresh.length == 1 && first.item.forumName.isNotEmpty
+                ? '${first.item.forumName}吧'
+                : null,
           ),
         ),
       );
@@ -404,6 +512,7 @@ class NoticeSystemNotifier {
             number: fresh.length,
             styleInformation: style,
           ),
+          windows: const WindowsNotificationDetails(),
         ),
       );
     } on Object {

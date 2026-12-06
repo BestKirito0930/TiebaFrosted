@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
@@ -154,7 +153,7 @@ class SubPostTile extends StatelessWidget {
                         scale: 0.94,
                         child: FrostedTapSurface(
                           onPressed: () {
-                            HapticFeedback.lightImpact();
+                            Haptics.lightImpact();
                             onAgreeTap!();
                           },
                           pill: true,
@@ -264,7 +263,7 @@ class SubPostTile extends StatelessWidget {
                             scale: 0.94,
                             child: FrostedTapSurface(
                               onPressed: () {
-                                HapticFeedback.lightImpact();
+                                Haptics.lightImpact();
                                 onAgreeTap!();
                               },
                               pill: true,

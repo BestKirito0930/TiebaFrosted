@@ -17,6 +17,7 @@ import '../data/store.dart';
 import 'chrome.dart';
 import 'nav.dart';
 import 'official_client.dart';
+import 'share.dart';
 import 'pages/about_page.dart';
 import 'pages/chat_page.dart';
 import 'pages/dock_glass_settings_page.dart';
@@ -553,7 +554,8 @@ Future<bool> showThreadContextMenu(
       await Clipboard.setData(ClipboardData(text: url));
       if (context.mounted) showFrostedToast(context, '已复制链接');
     case 'share':
-      await NativeChannels.shareText(
+      await shareOrCopyText(
+        context,
         '${thread.displayTitle}\n$url',
         subject: thread.displayTitle,
       );
@@ -740,6 +742,7 @@ Future<void> runOneClickOkSign(BuildContext context) async {
             text: '$forum · $status',
             accent: accent,
             ongoing: true,
+            progress: total > 0 ? current / total : null,
           ),
         );
       },

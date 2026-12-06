@@ -3,7 +3,6 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/physics.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
 
@@ -332,7 +331,7 @@ class _FrostedSegmentedControlState<T> extends State<FrostedSegmentedControl<T>>
       _animateToIndex(index);
       return;
     }
-    HapticFeedback.selectionClick();
+    Haptics.selectionClick();
     _animateToIndex(index);
     widget.onChanged(option);
   }
@@ -385,7 +384,7 @@ class _FrostedSegmentedControlState<T> extends State<FrostedSegmentedControl<T>>
     final hovered = raw.round().clamp(0, count - 1);
     if (hovered != _dragHighlightIndex) {
       _dragHighlightIndex = hovered;
-      HapticFeedback.selectionClick();
+      Haptics.selectionClick();
     }
   }
 

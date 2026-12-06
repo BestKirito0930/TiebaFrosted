@@ -30,7 +30,7 @@ class UpdateInfo {
   /// Release 页面。
   final String pageUrl;
 
-  /// 直接下载地址：有 APK 附件时用附件，否则退回 Release 页面。
+  /// 直接下载地址：有对应平台安装包的附件时用附件，否则退回 Release 页面。
   final String downloadUrl;
   final int size;
   final String publishedAt;
@@ -79,8 +79,26 @@ String normalizeVersionTag(String tag) {
   return value;
 }
 
+/// 当前平台能从 Release 附件里装的包后缀，按优先级排列。
+///
+/// 同一份 Release 会同时挂着 Android 的 APK、iOS 的 IPA 和 Windows 的 MSIX /
+/// 免安装 zip；只认 `.apk` 的话 Windows 端会永远提示「下载 APK」。
+List<String> updateAssetExtensions([TargetPlatform? platform]) {
+  return switch (platform ?? defaultTargetPlatform) {
+    TargetPlatform.android => const ['.apk'],
+    TargetPlatform.iOS => const ['.ipa'],
+    TargetPlatform.windows => const ['.msixbundle', '.msix', '.zip', '.exe'],
+    TargetPlatform.macOS => const ['.zip', '.dmg'],
+    TargetPlatform.linux => const ['.tar.gz', '.zip', '.appimage'],
+    TargetPlatform.fuchsia => const ['.zip'],
+  };
+}
+
 /// 解析 GitHub Releases 里的一条记录；拿不到版本号时返回 null。
-UpdateInfo? updateInfoFromRelease(Map<String, dynamic> release) {
+UpdateInfo? updateInfoFromRelease(
+  Map<String, dynamic> release, {
+  TargetPlatform? platform,
+}) {
   final tag = release['tag_name']?.toString() ?? '';
   final version = normalizeVersionTag(tag);
   if (version.isEmpty) return null;
@@ -88,16 +106,21 @@ UpdateInfo? updateInfoFromRelease(Map<String, dynamic> release) {
   var downloadUrl = '';
   var size = 0;
   final assets = release['assets'];
+  final extensions = updateAssetExtensions(platform);
   if (assets is List) {
-    for (final asset in assets) {
-      if (asset is! Map) continue;
-      final name = asset['name']?.toString().toLowerCase() ?? '';
-      if (!name.endsWith('.apk')) continue;
-      final url = asset['browser_download_url']?.toString() ?? '';
-      if (url.isEmpty) continue;
-      downloadUrl = url;
-      size = int.tryParse(asset['size']?.toString() ?? '') ?? 0;
-      break;
+    // 先按后缀优先级找：同一个 Release 里 .msixbundle 比 .zip 更适合直接装。
+    outer:
+    for (final extension in extensions) {
+      for (final asset in assets) {
+        if (asset is! Map) continue;
+        final name = asset['name']?.toString().toLowerCase() ?? '';
+        if (!name.endsWith(extension)) continue;
+        final url = asset['browser_download_url']?.toString() ?? '';
+        if (url.isEmpty) continue;
+        downloadUrl = url;
+        size = int.tryParse(asset['size']?.toString() ?? '') ?? 0;
+        break outer;
+      }
     }
   }
 
@@ -195,12 +218,32 @@ class FrostedUpdater extends ChangeNotifier {
         _checkedAtKey,
         DateTime.now().millisecondsSinceEpoch,
       );
-    } on Object {
-      error = '检查更新失败，请稍后再试';
+    } on Object catch (e) {
+      error = _readableError(e);
     } finally {
       checking = false;
       notifyListeners();
     }
+  }
+
+  /// 把失败原因翻译成用户能看懂的一句话。
+  ///
+  /// Windows 上最常见的坑不是断网，而是新机器的根证书还懒加载着
+  /// （dart-lang/sdk#52266）或企业代理的根证书不在系统证书库里，于是 BoringSSL
+  /// 直接报 `CERTIFICATE_VERIFY_FAILED`——只写「请稍后再试」会让人一直重试。
+  static String _readableError(Object error) {
+    final text = error.toString();
+    if (error is HandshakeException ||
+        text.contains('CERTIFICATE_VERIFY_FAILED')) {
+      return '检查更新失败：HTTPS 证书校验没通过（系统证书库缺根证书，或被代理拦截）';
+    }
+    if (error is TimeoutException) {
+      return '检查更新超时，请稍后再试';
+    }
+    if (error is SocketException) {
+      return '检查更新失败：连不上 GitHub，请检查网络或代理';
+    }
+    return '检查更新失败，请稍后再试';
   }
 
   Future<void> markNotified() async {

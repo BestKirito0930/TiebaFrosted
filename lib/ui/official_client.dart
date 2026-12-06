@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../core/platform.dart';
 import '../data/native_channels.dart';
 import '../data/settings.dart';
 import 'widgets/common.dart';
@@ -37,9 +38,16 @@ String officialReplyUri({required int threadId, int? postId}) {
       '&fr=bpush&tid=$threadId';
 }
 
+/// 当前平台是否有「官方客户端」可转交。
+///
+/// Windows / Linux / macOS 没有贴吧官方 PC 客户端，`frosted/official` 通道也不存在，
+/// 所以提示框里那个「用官方客户端」按钮必须直接不出现——点了只会弹「未安装」。
+bool get hasOfficialClient => !frostedIsDesktop;
+
 /// 打开官方客户端：有回帖链接就跳到该帖的回帖框，没有就只把 App 拉起来。
 /// 返回 false 表示没装官方版。
 Future<bool> openOfficialReply({required int threadId, int? postId}) async {
+  if (!hasOfficialClient) return false;
   final uri = officialReplyUri(threadId: threadId, postId: postId);
   return NativeChannels.openOfficialTieba(uri);
 }
@@ -71,11 +79,12 @@ Future<WriteWarningChoice> showWriteWarning(
           onPressed: () => Navigator.of(context).pop(WriteWarningChoice.stay),
           child: Text('继续$action'),
         ),
-        TextButton(
-          onPressed: () =>
-              Navigator.of(context).pop(WriteWarningChoice.official),
-          child: const Text('用官方客户端'),
-        ),
+        if (hasOfficialClient)
+          TextButton(
+            onPressed: () =>
+                Navigator.of(context).pop(WriteWarningChoice.official),
+            child: const Text('用官方客户端'),
+          ),
       ],
       child: Text(
         '使用本 App $action可能会遇到$action失败、需验证码等问题，'
@@ -118,11 +127,12 @@ Future<WriteWarningChoice> showPrivateMessageWarning(
           onPressed: () => Navigator.of(context).pop(WriteWarningChoice.stay),
           child: const Text('继续发私信'),
         ),
-        TextButton(
-          onPressed: () =>
-              Navigator.of(context).pop(WriteWarningChoice.official),
-          child: const Text('用官方客户端'),
-        ),
+        if (hasOfficialClient)
+          TextButton(
+            onPressed: () =>
+                Navigator.of(context).pop(WriteWarningChoice.official),
+            child: const Text('用官方客户端'),
+          ),
       ],
       child: Text(
         '使用本 App 发私信可能会遇到发送失败、消息丢失、触发限制等问题，'

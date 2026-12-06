@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../core/html_text.dart';
+import 'json.dart';
 import 'models.dart';
 
 /// 主壳四个一级页面（首页 / 动态 / 消息 / 我的）的本地数据快照缓存。
@@ -298,13 +299,27 @@ class TabSnapshotCache {
     'tabId': tabId,
   });
 
-  // ---- 消息：回复我 / @提到 ----
+  // ---- 消息：回复我 / 赞我 / @提到 ----
+
+  /// 消息页分栏 → 快照槽位。
+  ///
+  /// 分栏顺序是「回复我 / 赞我 / @提到 / 私信」，槽位名沿用旧版
+  /// `msg_reply` / `msg_at`，这样升级后老账号的回复与 @提到 快照照样读得到，
+  /// 只有新加的点赞需要从头攒一份 `msg_like`。私信走本地 SQLite，不落这里。
+  static String? _msgSlot(int tab) => switch (tab) {
+    0 => 'msg_reply',
+    1 => 'msg_like',
+    2 => 'msg_at',
+    _ => null,
+  };
 
   Future<({List<NotificationItem> items, bool hasMore})?> readNotifications(
     String accountKey, {
     required int tab,
   }) async {
-    final json = await _readJson(accountKey, tab == 0 ? 'msg_reply' : 'msg_at');
+    final slot = _msgSlot(tab);
+    if (slot == null) return null;
+    final json = await _readJson(accountKey, slot);
     if (json == null) return null;
     final raw = json['items'];
     if (raw is! List) return null;
@@ -322,9 +337,77 @@ class TabSnapshotCache {
     required int tab,
     required List<NotificationItem> items,
     required bool hasMore,
-  }) => _writeJson(accountKey, tab == 0 ? 'msg_reply' : 'msg_at', {
-    'items': [for (final n in items.take(50)) _encodeNotification(n)],
-    'hasMore': hasMore,
+  }) {
+    final slot = _msgSlot(tab);
+    if (slot == null) return Future<void>.value();
+    return _writeJson(accountKey, slot, {
+      'items': [for (final n in items.take(50)) _encodeNotification(n)],
+      'hasMore': hasMore,
+    });
+  }
+
+  // ---- 通知：按 uid / 帖子补全结果的长期缓存 ----
+  //
+  // 和上面几个「一屏快照」不同，这里存的是**跨刷新可复用**的补全结果：
+  // 用户资料不会被同一条点赞改掉，帖子标题也一样。存下来后，下次进「赞我」
+  // 就是满的，不用再等一轮网络回填——这正是「内容会慢一下」的根因。
+
+  /// 读一批用户资料缓存（uid → {name, portrait}）。
+  Future<Map<int, ({String name, String portrait})>> readUserBriefCache(
+    String accountKey,
+  ) async {
+    final json = await _readJson(accountKey, 'user_brief');
+    if (json == null) return const {};
+    final result = <int, ({String name, String portrait})>{};
+    for (final entry in json.entries) {
+      final uid = int.tryParse(entry.key);
+      final m = entry.value is Map ? jObj(entry.value) : null;
+      if (uid == null || uid <= 0 || m == null) continue;
+      final name = _strOf(m, 'name');
+      final portrait = _strOf(m, 'portrait');
+      if (name.isEmpty && portrait.isEmpty) continue;
+      result[uid] = (name: name, portrait: portrait);
+    }
+    return result;
+  }
+
+  Future<void> saveUserBriefCache(
+    String accountKey,
+    Map<int, ({String name, String portrait})> cache,
+  ) => _writeJson(accountKey, 'user_brief', {
+    for (final e in cache.entries)
+      '${e.key}': {'name': e.value.name, 'portrait': e.value.portrait},
+  });
+
+  /// 读帖子标题缓存（threadId → {title, forum, abstract}）。
+  Future<Map<int, ({String title, String forum, String abstract})>>
+  readThreadBriefCache(String accountKey) async {
+    final json = await _readJson(accountKey, 'thread_brief');
+    if (json == null) return const {};
+    final result = <int, ({String title, String forum, String abstract})>{};
+    for (final entry in json.entries) {
+      final tid = int.tryParse(entry.key);
+      final m = entry.value is Map ? jObj(entry.value) : null;
+      if (tid == null || tid <= 0 || m == null) continue;
+      final title = _strOf(m, 'title');
+      final forum = _strOf(m, 'forum');
+      final abstract = _strOf(m, 'abstract');
+      if (title.isEmpty && forum.isEmpty) continue;
+      result[tid] = (title: title, forum: forum, abstract: abstract);
+    }
+    return result;
+  }
+
+  Future<void> saveThreadBriefCache(
+    String accountKey,
+    Map<int, ({String title, String forum, String abstract})> cache,
+  ) => _writeJson(accountKey, 'thread_brief', {
+    for (final e in cache.entries)
+      '${e.key}': {
+        'title': e.value.title,
+        'forum': e.value.forum,
+        'abstract': e.value.abstract,
+      },
   });
 
   // ---- 我的：个人资料 ----

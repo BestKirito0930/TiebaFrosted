@@ -1,8 +1,16 @@
 import 'dart:async';
+import 'dart:io' show Platform, Process;
 
+import 'package:app_links/app_links.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart' as iaw;
+
+import '../core/platform.dart';
 
 /// Android 原生 MethodChannel 桥接（Cookie、相册、系统浏览器、分享）。
+///
+/// Windows 没有这些通道，能纯 Dart 做的就地做（外链、Cookie 走 WebView2），
+/// 做不了的明确退化。
 abstract final class NativeChannels {
   static const _cookies = MethodChannel('frosted/cookies');
   static const _media = MethodChannel('frosted/media');
@@ -12,7 +20,35 @@ abstract final class NativeChannels {
   static const _scheduler = MethodChannel('frosted/scheduler');
   static const _deepLink = EventChannel('frosted/deeplink');
 
+  /// 桌面读 Cookie 用的域名顺序，与 `MainActivity.cookieUrls` 一致。
+  ///
+  /// 合并时按**反序**遍历：贴吧域名的 Cookie 最后写入，同名以贴吧为准。
+  /// passport / wappass 也会种 STOKEN，但那是网页登录凭证，贴吧写接口不认它。
+  static const _desktopCookieUrls = <String>[
+    'https://tieba.baidu.com',
+    'https://c.tieba.baidu.com',
+    'https://wappass.baidu.com',
+    'https://passport.baidu.com',
+  ];
+
+
+  /// `frosted/deeplink` 只有 Android 侧实现（`MainActivity` 的 `onNewIntent` 往
+  /// sink 里投）。iOS 与 Windows / Linux / macOS 都没有这个通道，而
+  /// `EventChannel.receiveBroadcastStream()` 在 listen 阶段抛的
+  /// `MissingPluginException` 会被框架直接报成未处理异常（`handleError` 接不到），
+  /// 所以这里按能力短路，别去听一个不存在的通道。
+  static bool get hasNativeDeepLinkChannel => Platform.isAndroid;
+
+  /// Windows / Linux / macOS：下面这些通道一个都不存在（Android 的 Kotlin 实现
+  /// 专属），能纯 Dart 做的就地做掉，做不了的明确退化。
+  ///
+  /// 用 `frostedIsDesktop`（`defaultTargetPlatform` 口径）而不是 `Platform.isWindows`：
+  /// widget 测试跑在 Windows 机器上时，前者是 android、后者是 true，用后者会让
+  /// Cookie 读取在测试里走 WebView2 分支，把 mock 掉的通道绕过去。
+  static bool get isDesktop => frostedIsDesktop;
+
   static Future<Map<String, String>> readCookies() async {
+    if (isDesktop) return _desktopReadCookies();
     try {
       final raw = await _cookies.invokeMapMethod<String, dynamic>('read');
       if (raw == null) return const {};
@@ -31,6 +67,7 @@ abstract final class NativeChannels {
   static Future<String> readRawCookie({
     String url = 'https://tieba.baidu.com',
   }) async {
+    if (isDesktop) return _desktopRawCookie(url);
     try {
       return await _cookies.invokeMethod<String>('readRaw', {'url': url}) ?? '';
     } on MissingPluginException {
@@ -62,6 +99,10 @@ abstract final class NativeChannels {
   }
 
   static Future<void> injectCookies(Map<String, String> cookies) async {
+    if (isDesktop) {
+      await _desktopInjectCookies(cookies);
+      return;
+    }
     try {
       await _cookies.invokeMethod<void>('inject', {'cookies': cookies});
     } on MissingPluginException {
@@ -72,12 +113,98 @@ abstract final class NativeChannels {
   }
 
   static Future<void> clearCookies() async {
+    if (isDesktop) {
+      try {
+        await iaw.CookieManager.instance().deleteAllCookies();
+      } on Object {
+        // 拿不到 WebView2 的环境时清不掉，登录页还有粘贴 Cookie 那条路
+      }
+      return;
+    }
     try {
       await _cookies.invokeMethod<void>('clear');
     } on MissingPluginException {
       // 忽略
     } on PlatformException {
       // 忽略
+    }
+  }
+
+  // ---- 桌面（WebView2 / flutter_inappwebview）的 Cookie 实现 ----
+  //
+  // BDUSS / STOKEN 都是 HttpOnly，`document.cookie` 读不到，必须走原生
+  // CookieManager；这也正是 `webview_windows` 用不了的原因（它只有 clearCookies）。
+  //
+  // 用默认的 WebView2 环境（用户数据目录由 runner 里的 WEBVIEW2_USER_DATA_FOLDER
+  // 指定，见 main.cpp）：WebView 和 CookieManager 都走默认环境，天然是同一套 cookie。
+
+  static Future<List<iaw.Cookie>> _desktopCookieList(String url) async {
+    try {
+      return await iaw.CookieManager.instance().getCookies(
+        url: iaw.WebUri(url),
+      );
+    } on Object {
+      // 单个域读失败不影响其它域；真全读不到时上层会提示「请先在网页完成登录」
+      return const [];
+    }
+  }
+
+  static Future<Map<String, String>> _desktopReadCookies() async {
+    final merged = <String, String>{};
+    for (final url in _desktopCookieUrls.reversed) {
+      for (final cookie in await _desktopCookieList(url)) {
+        if (cookie.name.isEmpty || cookie.value.isEmpty) continue;
+        merged[cookie.name] = cookie.value;
+      }
+    }
+    return merged;
+  }
+
+  /// 拼成 `k=v; k2=v2`，顺序必须**宽域在前、host-only 在后**。
+  ///
+  /// 反过来的话 host-only 的同名 Cookie 会被宽域的覆盖，v1.1.4 那个「能看帖、
+  /// 回帖收藏说未登录」的 bug 会在桌面上原样复发。
+  static Future<String> _desktopRawCookie(String url) async {
+    final host = Uri.tryParse(url)?.host ?? 'tieba.baidu.com';
+    final wide = <iaw.Cookie>[];
+    final hostOnly = <iaw.Cookie>[];
+    for (final cookie in await _desktopCookieList(url)) {
+      if (cookie.name.isEmpty || cookie.value.isEmpty) continue;
+      final domain = (cookie.domain ?? '').replaceFirst(RegExp(r'^\.'), '');
+      if (domain == host) {
+        hostOnly.add(cookie);
+      } else {
+        wide.add(cookie);
+      }
+    }
+    return [...wide, ...hostOnly]
+        .map((cookie) => '${cookie.name}=${cookie.value}')
+        .join('; ');
+  }
+
+  static Future<void> _desktopInjectCookies(Map<String, String> cookies) async {
+    final manager = iaw.CookieManager.instance();
+    final expires = DateTime.now()
+        .add(const Duration(days: 30))
+        .millisecondsSinceEpoch;
+    for (final entry in cookies.entries) {
+      if (entry.key.isEmpty || entry.value.isEmpty) continue;
+      // 与 `MainActivity.plantCookies` 一样种两份：宽域一份、贴吧域一份。
+      for (final domain in const ['.baidu.com', '.tieba.baidu.com']) {
+        try {
+          await manager.setCookie(
+            url: iaw.WebUri('https://tieba.baidu.com'),
+            name: entry.key,
+            value: entry.value,
+            path: '/',
+            domain: domain,
+            expiresDate: expires,
+            isSecure: true,
+          );
+        } on Object {
+          // 忽略单条失败：整份 Cookie 里通常还有别的能用
+        }
+      }
     }
   }
 
@@ -109,6 +236,21 @@ abstract final class NativeChannels {
   }
 
   static Future<bool> openInBrowser(String url) async {
+    if (isDesktop) {
+      // 桌面没有 ACTION_VIEW：Windows 交给 explorer 的默认处理程序（http/https
+      // 会走默认浏览器），macOS / Linux 用系统自带的 open / xdg-open。
+      try {
+        if (Platform.isWindows) {
+          await Process.run('explorer.exe', [url]);
+          return true;
+        }
+        final opener = Platform.isMacOS ? 'open' : 'xdg-open';
+        final result = await Process.run(opener, [url]);
+        return result.exitCode == 0;
+      } on Object {
+        return false;
+      }
+    }
     try {
       return await _browser.invokeMethod<bool>('open', {'url': url}) ?? false;
     } on MissingPluginException {
@@ -119,6 +261,17 @@ abstract final class NativeChannels {
   }
 
   static Future<String?> consumeInitialDeepLink() async {
+    if (isDesktop) {
+      // Windows 上 app_links 从命令行拿初始链接（要求「exe + 一条链接」），
+      // MSIX 打包时则由清单里的协议激活投递。
+      try {
+        final uri = await AppLinks().getInitialLink();
+        return uri?.toString();
+      } on Object {
+        return null;
+      }
+    }
+    if (!hasNativeDeepLinkChannel) return null;
     try {
       return await _browser.invokeMethod<String>('initialLink');
     } on MissingPluginException {
@@ -129,11 +282,23 @@ abstract final class NativeChannels {
   }
 
   /// 热启动时 onNewIntent 送来的链接流（app 已在前台又收到 VIEW intent）。
-  static Stream<String> deepLinks() => _deepLink
-      .receiveBroadcastStream()
-      .map((event) => event?.toString() ?? '')
-      .where((link) => link.isNotEmpty)
-      .handleError((Object _) {});
+  ///
+  /// 桌面换成 app_links 的 `uriLinkStream`（新实例由 runner 的
+  /// `SendAppLinkToInstance()` 转发进来）；Android 仍走 EventChannel。
+  static Stream<String> deepLinks() {
+    if (isDesktop) {
+      return AppLinks().uriLinkStream
+          .map((uri) => uri.toString())
+          .where((link) => link.isNotEmpty)
+          .handleError((Object _) {});
+    }
+    if (!hasNativeDeepLinkChannel) return const Stream<String>.empty();
+    return _deepLink
+        .receiveBroadcastStream()
+        .map((event) => event?.toString() ?? '')
+        .where((link) => link.isNotEmpty)
+        .handleError((Object _) {});
+  }
 
   static Future<bool> shareText(String text, {String? subject}) async {
     try {

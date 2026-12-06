@@ -43,6 +43,7 @@ NotificationItem _notice({
   required int postId,
   required int time,
   String? name,
+  int userId = 0,
 }) => NotificationItem(
   threadId: 9000 + postId,
   postId: postId,
@@ -50,6 +51,7 @@ NotificationItem _notice({
   content: '通知内容 $postId',
   forumName: 'frosted',
   userName: name ?? '吧友$postId',
+  userId: userId,
   time: time,
 );
 
@@ -202,6 +204,311 @@ void main() {
       expect(atCalls, 1);
     });
 
+    test('点赞接入通知时间线，同一条帖子被多人赞时各算一条', () async {
+      center = NoticeCenter(
+        repo: repo,
+        settings: settings,
+        store: store,
+        replyLoader: () async => _page([_notice(postId: 11, time: 100)]),
+        likeLoader: () async => _page([
+          // 同一条帖子先后被两个人赞：两条都要留，不能按 postId 互相覆盖。
+          _notice(postId: 11, time: 300, name: '点赞人A', userId: 7),
+          _notice(postId: 11, time: 200, name: '点赞人B', userId: 8),
+        ]),
+        atLoader: () async => _page(const []),
+      );
+      await center!.refresh(announce: false);
+
+      expect(center!.unreadOf(NoticeKind.like), 2);
+      expect(center!.items.map((item) => item.id), [
+        'like:11:7',
+        'like:11:8',
+        'reply:11',
+      ]);
+      expect(
+        center!.items
+            .where((i) => i.kind == NoticeKind.like)
+            .map((i) => i.userName),
+        ['点赞人A', '点赞人B'],
+      );
+      expect(center!.items.first.action, NoticeKind.like.action);
+    });
+
+    test('同一个人在同一条帖子上反复赞只算一条，已读按账号落盘', () async {
+      center = NoticeCenter(
+        repo: repo,
+        settings: settings,
+        store: store,
+        replyLoader: () async => _page(const []),
+        likeLoader: () async => _page([
+          _notice(postId: 11, time: 900, name: '点赞人A', userId: 7),
+          _notice(postId: 11, time: 950, name: '点赞人A', userId: 7),
+          _notice(postId: 12, time: 960, name: '点赞人A', userId: 7),
+        ]),
+        atLoader: () async => _page(const []),
+      );
+      await center!.refresh(announce: false);
+      expect(center!.items.map((item) => item.id), [
+        'like:12:7',
+        'like:11:7',
+      ]);
+
+      // 已读标记照样落盘：新开一个中心不会再数一遍。
+      expect(center!.markSeen('like:11:7'), isTrue);
+      final restored = NoticeCenter(
+        repo: repo,
+        settings: settings,
+        store: store,
+        replyLoader: () async => _page(const []),
+        likeLoader: () async => _page(const []),
+        atLoader: () async => _page(const []),
+      );
+      addTearDown(restored.dispose);
+      expect(restored.isUnread('like:11:7'), isFalse);
+      expect(restored.items.map((item) => item.id), [
+        'like:12:7',
+        'like:11:7',
+      ]);
+    });
+
+    test('关掉点赞通知后不再拉取点赞，其余两类照常', () async {
+      await settings.setNotifyLikes(false);
+      var likeCalls = 0;
+      center = NoticeCenter(
+        repo: repo,
+        settings: settings,
+        store: store,
+        replyLoader: () async => _page([_notice(postId: 11, time: 100)]),
+        likeLoader: () async {
+          likeCalls++;
+          return _page([]);
+        },
+        atLoader: () async => _page([_notice(postId: 22, time: 200)]),
+      );
+      await center!.refresh(announce: false);
+
+      expect(likeCalls, 0);
+      expect(center!.items.map((item) => item.kind), [
+        NoticeKind.at,
+        NoticeKind.reply,
+      ]);
+      expect(center!.unreadOf(NoticeKind.like), 0);
+    });
+
+    test('点赞通知也会触发系统通知与横幅', () async {
+      final headsUp = <List<NoticeItem>>[];
+      final sysFresh = <List<NoticeItem>>[];
+      center = NoticeCenter(
+        repo: repo,
+        settings: settings,
+        store: store,
+        replyLoader: () async => _page(const []),
+        likeLoader: () async =>
+            _page([_notice(postId: 51, time: 600, name: '赞我的人', userId: 9)]),
+        atLoader: () async => _page(const []),
+      )
+        ..onHeadsUp = headsUp.add
+        ..onSystemNotify = sysFresh.add;
+
+      await center!.refresh();
+      expect(headsUp.single.single.action, '赞了你的帖子');
+      expect(sysFresh.single.single.id, 'like:51:9');
+
+      final payload = NoticeNotificationPayload.tryParse(
+        NoticeNotificationPayload.encodeThread(sysFresh.single.single),
+      );
+      expect(payload?.noticeId, 'like:51:9');
+      expect(payload?.postId, 51);
+      expect(payload?.threadId, 9051);
+    });
+
+    test('仅开点赞通知时后台周期仍然排得上', () async {
+      await settings.setNotifyReplies(false);
+      await settings.setNotifyAt(false);
+      final scheduled = <int>[];
+      center = NoticeCenter(
+        repo: repo,
+        settings: settings,
+        store: store,
+        replyLoader: () async => _page(const []),
+        likeLoader: () async => _page(const []),
+        atLoader: () async => _page(const []),
+      )..syncBackgroundSchedule = (minutes) async {
+          scheduled.add(minutes);
+          return true;
+        };
+      center!.bootstrap();
+      expect(scheduled.last, 15);
+
+      await settings.setNotifyLikes(false);
+      expect(scheduled.last, 0);
+    });
+
+    test('点赞人藏在深层嵌套里也能挖出来', () {
+      // 真机上两轮都没取到：说明字段既不在顶层也不在 replyer 下。
+      // 这里模拟「操作人信息埋在更深一层」的形态。
+      final page = TiebaApi.decodeNoticeList({
+        'agree_list': [
+          {
+            'post_id': 81,
+            'thread_id': 9081,
+            'time': 1100,
+            'agree_info': {
+              'user_basic': {
+                'name_show': '深层昵称',
+                'portrait': 'tb.1.deep',
+                'user_id': 31,
+              },
+            },
+            'thread_info': {
+              'thread_name': '深层标题',
+              'forum_name': 'deepforum',
+            },
+          },
+        ],
+      }, const ['agree_list']);
+
+      final item = page.items.single;
+      expect(item.userName, '深层昵称');
+      expect(item.userPortrait, 'tb.1.deep');
+      expect(item.userId, 31);
+    });
+
+    test('深层搜索不会把被赞帖子的作者当成点赞人', () {
+      final page = TiebaApi.decodeNoticeList({
+        'agree_list': [
+          {
+            'post_id': 82,
+            'thread_id': 9082,
+            'user_id': 32,
+            'user_name': '真正的点赞人',
+            'thread_info': {
+              'author': {'name_show': '帖子作者', 'portrait': 'tb.author'},
+              'thread_name': '标题',
+            },
+          },
+        ],
+      }, const ['agree_list']);
+
+      final item = page.items.single;
+      expect(item.userName, '真正的点赞人');
+      expect(item.userPortrait, isEmpty, reason: '不该拿帖子作者的头像顶上');
+    });
+
+    test('agreeme 的扁平字段也能解出点赞人和被赞帖子', () {
+      // 实测 agreeme 条目里没有任何 replyer / agree_user 对象：点赞人、帖子
+      // 标题、吧名全是扁平字段，旧解包会全落到空串，卡片只剩「贴吧用户」。
+      final page = TiebaApi.decodeNoticeList({
+        'agree_list': [
+          {
+            'post_id': 71,
+            'thread_id': 9071,
+            'thread_name': '被赞的帖子标题',
+            'forum_name': 'frosted',
+            'user_id': 23,
+            'user_name': '点赞的人',
+            'user_portrait': 'tb.1.abc',
+            'time': 800,
+          },
+        ],
+        'page': {'has_more': '0'},
+      }, const ['agree_list', 'reply_list']);
+
+      final item = page.items.single;
+      expect(item.userName, '点赞的人');
+      expect(item.userPortrait, 'tb.1.abc');
+      expect(item.userId, 23);
+      expect(item.title, '被赞的帖子标题');
+      expect(item.forumName, 'frosted');
+      expect(item.postId, 71);
+      expect(item.threadId, 9071);
+      expect(item.time, 800);
+    });
+
+    test('点赞人字段也认 name / portrait 这种短名', () {
+      final page = TiebaApi.decodeNoticeList({
+        'agree_list': [
+          {
+            'pid': 72,
+            'tid': 9072,
+            'thread_title': '另一个标题',
+            'uid': 24,
+            'name_show': '短名昵称',
+            'portrait': 'tb.1.def',
+            'create_time': 900,
+          },
+        ],
+      }, const ['agree_list']);
+
+      final item = page.items.single;
+      expect(item.userName, '短名昵称');
+      expect(item.userPortrait, 'tb.1.def');
+      expect(item.userId, 24);
+      expect(item.title, '另一个标题');
+      expect(item.postId, 72);
+      expect(item.threadId, 9072);
+      expect(item.time, 900);
+    });
+
+    test('扁平字段与嵌套对象同时存在时优先用嵌套对象', () {
+      final page = TiebaApi.decodeNoticeList({
+        'reply_list': [
+          {
+            'post_id': 73,
+            'thread_id': 9073,
+            'title': '主标题',
+            'fname': '主吧名',
+            'user_name': '扁平名不该用',
+            'replyer': {'id': 25, 'name': '嵌套用户名', 'portrait': 'tb.1.ghi'},
+            'time': 1000,
+          },
+        ],
+      }, const ['reply_list']);
+
+      final item = page.items.single;
+      expect(item.userName, '嵌套用户名');
+      expect(item.userId, 25);
+      expect(item.userPortrait, 'tb.1.ghi');
+      expect(item.title, '主标题');
+      expect(item.forumName, '主吧名');
+    });
+
+    test('接口三种列表名都能解出点赞条目', () {
+      const rows = [
+        {'post_id': 61, 'thread_id': 9061, 'time': 700},
+      ];
+      final agree = TiebaApi.decodeNoticeList(
+        {
+          'agree_list': [
+            {
+              ...rows.first,
+              'agree_user': {'id': 12, 'name': 'agree', 'name_show': '点头像'},
+            },
+          ],
+          'page': {'has_more': '1'},
+        },
+        const ['agree_list', 'reply_list', 'at_list'],
+      );
+      expect(agree.items.single.userName, '点头像');
+      expect(agree.items.single.userId, 12);
+      expect(agree.hasMore, isTrue);
+
+      final fallback = TiebaApi.decodeNoticeList(
+        {
+          'reply_list': [
+            {
+              ...rows.first,
+              'replyer': {'id': 13, 'name_show': '老客户端'},
+            },
+          ],
+        },
+        const ['agree_list', 'reply_list', 'at_list'],
+      );
+      expect(fallback.items.single.postId, 61);
+      expect(fallback.items.single.userName, '老客户端');
+      expect(fallback.hasMore, isFalse);
+    });
+
     test('新到的通知只提醒一次，关掉横幅就不提醒', () async {
       final fresh = <List<NoticeItem>>[];
       center = NoticeCenter(
@@ -320,7 +627,11 @@ void main() {
     late FrostedStore store;
     late NoticeCenter center;
 
-    Future<void> boot(WidgetTester tester, {List<NotificationItem>? items}) async {
+    Future<void> boot(
+      WidgetTester tester, {
+      List<NotificationItem>? items,
+      List<NotificationItem> likes = const [],
+    }) async {
       final env = await _env();
       settings = env.settings;
       store = env.store;
@@ -336,6 +647,7 @@ void main() {
           for (final item in list)
             if (item.postId == 11) item,
         ]),
+        likeLoader: () async => _page(likes),
         atLoader: () async => _page([
           for (final item in list)
             if (item.postId != 11) item,
@@ -423,6 +735,30 @@ void main() {
         tester.widget<NoticeCard>(find.byType(NoticeCard)).action,
         NoticeKind.at.action,
       );
+    });
+
+    testWidgets('点「点赞」筛出点赞通知，并带上点赞图标与文案', (tester) async {
+      await boot(
+        tester,
+        likes: [_notice(postId: 33, time: 300, name: '点赞人', userId: 5)],
+      );
+
+      // 点赞已经进了「全部」时间线：最新的排最前。
+      expect(find.byType(NoticeCard), findsNWidgets(3));
+      final first = tester
+          .widgetList<NoticeCard>(find.byType(NoticeCard))
+          .first;
+      expect(first.kind, NoticeKind.like);
+      expect(first.action, NoticeKind.like.action);
+      expect(first.item.userName, '点赞人');
+
+      await tester.tap(find.text('点赞'));
+      await tester.pumpAndSettle();
+      expect(find.byType(NoticeCard), findsOneWidget);
+      final only = tester.widget<NoticeCard>(find.byType(NoticeCard));
+      expect(only.kind, NoticeKind.like);
+      expect(only.action, '赞了你的帖子');
+      expect(only.unread, isTrue);
     });
 
     testWidgets('一条都没有时给空态', (tester) async {

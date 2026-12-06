@@ -209,6 +209,7 @@ class AutoSignScheduler {
                           accent: accent,
                           ongoing: true,
                           requestPermission: false,
+                          progress: total > 0 ? current / total : null,
                         ),
                       );
                     }

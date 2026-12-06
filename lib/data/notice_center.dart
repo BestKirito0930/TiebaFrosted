@@ -1,5 +1,5 @@
-/// 消息通知：把「回复我的」「@我的」两类通知聚成一条时间线，负责未读、
-/// 定时拉取与前台横幅。
+/// 消息通知：把「回复我的」「@我的」「赞我的」三类通知聚成一条时间线，
+/// 负责未读、定时拉取与前台横幅。
 ///
 /// 消息页（`ui/pages/notifications_page.dart`）按类型分栏浏览，这里给的是跨类型
 /// 的一屏：设置 → 通知 → 通知中心。未读按账号存在 [FrostedStore] 里（通知 id
@@ -19,6 +19,7 @@ import 'store.dart';
 /// 通知属于哪一类。
 enum NoticeKind {
   reply('reply', '回复', '回复了你的帖子'),
+  like('like', '点赞', '赞了你的帖子'),
   at('at', '@提到', '在帖子里 @了你');
 
   const NoticeKind(this.key, this.label, this.action);
@@ -43,7 +44,11 @@ enum NoticeKind {
 class NoticeItem {
   const NoticeItem({required this.id, required this.kind, required this.item});
 
-  /// `reply:postId` / `at:postId`：两类来源的 id 空间各自独立，带上类型前缀。
+  /// `reply:postId` / `at:postId` / `like:postId:userId`：三类来源的 id 空间
+  /// 各自独立，带上类型前缀。
+  ///
+  /// 点赞按「同一条帖子 + 同一个人」去重：一条帖子可以被很多人赞，只用 postId
+  /// 会把后来的点赞人全吞掉，只剩最近的那一个。
   final String id;
   final NoticeKind kind;
   final NotificationItem item;
@@ -59,6 +64,12 @@ class NoticeItem {
     // 一条回复对应一个 postId；老接口偶尔只给帖子 id，退回它也能去重。
     final key = item.postId > 0 ? item.postId : item.threadId;
     if (key <= 0) return null;
+    if (kind == NoticeKind.like) {
+      // 点赞没有独立的通知 id，用「帖子 + 点赞人」拼一个稳定键：同一个人反复
+      // 取消再赞不会刷出多条，不同人赞同一条帖子各自成条。
+      final actor = item.userId > 0 ? item.userId : item.time;
+      return NoticeItem(id: 'like:$key:$actor', kind: kind, item: item);
+    }
     return NoticeItem(id: '${kind.key}:$key', kind: kind, item: item);
   }
 
@@ -118,6 +129,7 @@ class NoticeCenter extends ChangeNotifier {
     required this.settings,
     required this.store,
     this.replyLoader,
+    this.likeLoader,
     this.atLoader,
   }) {
     _uid = store.uid;
@@ -125,6 +137,7 @@ class NoticeCenter extends ChangeNotifier {
     _restore();
     _tuning = (
       settings.notifyReplies,
+      settings.notifyLikes,
       settings.notifyAt,
       settings.notifySystem,
       settings.notifyInterval,
@@ -139,6 +152,7 @@ class NoticeCenter extends ChangeNotifier {
 
   /// 一页通知的取数方式；不传就走 [TiebaRepo]。测试里换掉它，不用真的发请求。
   final NoticeLoader? replyLoader;
+  final NoticeLoader? likeLoader;
   final NoticeLoader? atLoader;
 
   /// 一屏最多留多少条、记住多少个已读 id。
@@ -158,7 +172,7 @@ class NoticeCenter extends ChangeNotifier {
   bool _foreground = true;
   String? _error;
   Timer? _timer;
-  (bool, bool, bool, NotifyInterval)? _tuning;
+  (bool, bool, bool, bool, NotifyInterval)? _tuning;
 
   /// 拿到这一次的新通知（不含已经见过的）：前台界面据此弹应用内横幅。
   void Function(List<NoticeItem> fresh)? onHeadsUp;
@@ -181,6 +195,10 @@ class NoticeCenter extends ChangeNotifier {
   int get unreadCount => _items.where((item) => isUnread(item.id)).length;
   int unreadOf(NoticeKind kind) =>
       _items.where((item) => item.kind == kind && isUnread(item.id)).length;
+
+  /// 是否开着任意一类通知（关到只剩频率也在后台空转一次请求，没必要）。
+  bool get _anyKindEnabled =>
+      settings.notifyReplies || settings.notifyLikes || settings.notifyAt;
 
   @override
   void dispose() {
@@ -253,14 +271,18 @@ class NoticeCenter extends ChangeNotifier {
       notifyListeners();
     }
     try {
-      // 两路请求同时发出，先发后等。
+      // 三路请求同时发出，先发后等。
       final replies = settings.notifyReplies
           ? _fetch(replyLoader ?? () => repo.getReplyMe())
+          : null;
+      final likes = settings.notifyLikes
+          ? _fetch(likeLoader ?? () => repo.getAgreeMe())
           : null;
       final ats = settings.notifyAt
           ? _fetch(atLoader ?? () => repo.getAtMe())
           : null;
       final replyPage = replies == null ? null : await replies;
+      final likePage = likes == null ? null : await likes;
       final atPage = ats == null ? null : await ats;
       if (_disposed) return;
 
@@ -272,6 +294,10 @@ class NoticeCenter extends ChangeNotifier {
       if (replyPage != null) {
         error ??= replyPage.$2;
         _merge(merged, replyPage.$1, NoticeKind.reply);
+      }
+      if (likePage != null) {
+        error ??= likePage.$2;
+        _merge(merged, likePage.$1, NoticeKind.like);
       }
       if (atPage != null) {
         error ??= atPage.$2;
@@ -401,6 +427,7 @@ class NoticeCenter extends ChangeNotifier {
   void _onSettings() {
     final tuning = (
       settings.notifyReplies,
+      settings.notifyLikes,
       settings.notifyAt,
       settings.notifySystem,
       settings.notifyInterval,
@@ -432,7 +459,7 @@ class NoticeCenter extends ChangeNotifier {
   int get effectiveBackgroundIntervalMinutes {
     if (!store.isLoggedIn) return 0;
     if (!settings.notifySystem) return 0;
-    if (!settings.notifyReplies && !settings.notifyAt) return 0;
+    if (!_anyKindEnabled) return 0;
     return settings.notifyInterval.minutes;
   }
 
@@ -468,7 +495,7 @@ class NoticeCenter extends ChangeNotifier {
     final minutes = settings.notifyInterval.minutes;
     if (minutes <= 0) return;
     if (!store.isLoggedIn) return;
-    if (!settings.notifyReplies && !settings.notifyAt) return;
+    if (!_anyKindEnabled) return;
     _timer = Timer(Duration(minutes: minutes), () {
       _timer = null;
       if (_disposed) return;

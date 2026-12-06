@@ -284,7 +284,7 @@ void main() {
     final hints = [
       '关注的贴吧与首页推荐',
       '推荐、关注与热榜信息流',
-      '回复我的、@我 与系统消息',
+      '回复我、赞我、@我 与私信',
       '个人主页、收藏与设置入口',
     ];
     final tops = [for (final hint in hints) tester.getCenter(find.text(hint)).dy];

@@ -35,7 +35,7 @@ class _PrefsDeviceKv implements DeviceKvStore {
       _prefs.setString(key, value);
 }
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   // 适度扩大 Flutter 解码图内存缓存上限，减少多图信息流快速上下滚动时的反复解码。
   PaintingBinding.instance.imageCache

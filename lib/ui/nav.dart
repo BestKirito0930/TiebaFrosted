@@ -1,12 +1,19 @@
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
 
+import '../core/platform.dart';
 import 'predictive_back.dart';
+
+/// 侧滑返回在这台设备上默认是否开启。
+///
+/// 桌面默认关：鼠标左键横拖（比如拖选文字、拖着看长图）会被当成返回手势，
+/// 一不小心就把页面划走了，返回交给左上角箭头 / 工具栏后退。
+bool get _dragBackByDefault => !frostedIsDesktop;
 
 Future<T?> pushPage<T>(
   BuildContext context,
   Widget page, {
-  bool dragBack = true,
+  bool? dragBack,
   bool capped = true,
 }) {
   return Navigator.of(context).push<T>(
@@ -21,7 +28,7 @@ Future<T?> pushPage<T>(
           child: host,
         );
       },
-      dragBackEnabled: dragBack,
+      dragBackEnabled: dragBack ?? _dragBackByDefault,
     ),
   );
 }
@@ -36,22 +43,23 @@ Future<T?> openDetail<T>(
   BuildContext context,
   Widget page, {
   Object? selection,
-  bool dragBack = true,
+  bool? dragBack,
 }) {
+  final resolved = dragBack ?? _dragBackByDefault;
   final pane = DetailPaneScope.maybeOf(context);
   if (pane == null) {
-    return pushPage<T>(context, page, dragBack: dragBack);
+    return pushPage<T>(context, page, dragBack: resolved);
   }
   if (pane.owns(context)) {
     return Navigator.of(context).push<T>(
-      CardPageRoute<T>(builder: (_) => page, dragBackEnabled: dragBack),
+      CardPageRoute<T>(builder: (_) => page, dragBackEnabled: resolved),
     );
   }
   if (context.canShowTwoPane) {
     pane.show((_) => page, selection: selection);
     return Future<T?>.value();
   }
-  return pushPage<T>(context, page, dragBack: dragBack);
+  return pushPage<T>(context, page, dragBack: resolved);
 }
 
 /// 轻量半透明看图路由：淡入 + 轻缩放，配合看图器下拉跟手关闭实时透出底层页面。

@@ -316,7 +316,7 @@ class _HomePageState extends State<HomePage> {
     ];
 
     Future<void> showForumActions(FollowedForum f, bool pinned) async {
-      HapticFeedback.mediumImpact();
+      Haptics.mediumImpact();
       final picked = await showFrostedChoices<String>(
         context,
         title: '${f.forumName}吧',

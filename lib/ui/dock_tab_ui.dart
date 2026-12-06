@@ -15,7 +15,7 @@ extension DockTabPresentation on DockTab {
   String get hint => switch (this) {
     DockTab.home => '关注的贴吧与首页推荐',
     DockTab.feed => '推荐、关注与热榜信息流',
-    DockTab.notifications => '回复我的、@我 与系统消息',
+    DockTab.notifications => '回复我、赞我、@我 与私信',
     DockTab.me => '个人主页、收藏与设置入口',
   };
 }

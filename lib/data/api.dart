@@ -1561,22 +1561,91 @@ class TiebaApi {
   /// 通知中心（回复我的 / @我的）。
   Future<({List<NotificationItem> items, bool hasMore})> replyMe({
     int page = 1,
-  }) async {
-    final j = await _postNewJson('/c/u/feed/replyme', {'pn': '$page'});
-    final list = j.objList('reply_list');
-    final pageObj = j.obj('page');
-    return (
-      items: [for (final item in list) NotificationItem.fromJson(item)],
-      hasMore: pageObj?.boolean('has_more') ?? false,
-    );
-  }
+  }) => _feedNotice('/c/u/feed/replyme', const [
+    'reply_list',
+    'list',
+  ], page: page);
 
   Future<({List<NotificationItem> items, bool hasMore})> atMe({
     int page = 1,
+  }) => _feedNotice('/c/u/feed/atme', const [
+    'at_list',
+    'list',
+  ], page: page);
+
+  /// 谁赞了我（`/c/u/feed/agreeme`，与 TiebaLite `NewTiebaApi.agreeMe` 同一接口）。
+  ///
+  /// 服务端对三条 `/c/u/feed/*` 消息接口用了同一个外壳，只有列表框名不同：
+  /// `reply_list` / `at_list` / `agree_list`。个别版本会把点赞也塞进
+  /// `reply_list`（老客户端就是按这个分支渲染的），所以这里按
+  /// `agree_list` → `reply_list` → `at_list` → `list` 依次取第一个非空列表，
+  /// 全部为空才算真的没有点赞。
+  Future<({List<NotificationItem> items, bool hasMore})> agreeMe({
+    int page = 1,
+  }) => _feedNotice('/c/u/feed/agreeme', const [
+    'agree_list',
+    'reply_list',
+    'at_list',
+    'list',
+  ], page: page);
+
+  /// `/c/u/feed/*` 三类消息接口的公共取数。
+  Future<({List<NotificationItem> items, bool hasMore})> _feedNotice(
+    String path,
+    List<String> listKeys, {
+    int page = 1,
   }) async {
-    final j = await _postNewJson('/c/u/feed/atme', {'pn': '$page'});
-    final list = j.objList('at_list');
-    final pageObj = j.obj('page');
+    final raw = await _postNewJson(path, {'pn': '$page'});
+    final name = path.split('/').last;
+    // 只在第一页留一份原始响应，反馈字段对不上时能直接看服务端到底给了什么。
+    if (page == 1) _noticeRawSnapshots[name] = raw;
+    return decodeNoticeList(raw, listKeys);
+  }
+
+  /// 最近一次 `/c/u/feed/{replyme|atme|agreeme}` 的原始响应（第一页）。
+  final Map<String, Map<String, dynamic>> _noticeRawSnapshots = {};
+
+  /// 「赞我」原始响应的单行摘要：列出了哪些数组名字、首条有哪些键、解析出来的
+  /// 用户名/头像是什么。账号管理页把它显示出来，方便对照服务端实际字段。
+  String get agreeProbe {
+    final raw = _noticeRawSnapshots['agreeme'];
+    if (raw == null) return '';
+    final lists = <String>[
+      for (final e in raw.entries)
+        if (e.value is List && (e.value as List).isNotEmpty) e.key,
+    ];
+    final firstList = raw.objList('agree_list');
+    final rows = firstList.isNotEmpty
+        ? firstList
+        : (lists.isEmpty ? const <Map<String, dynamic>>[] : raw.objList(lists.first));
+    if (rows.isEmpty) return 'agreeme: 列表为空（${lists.join('/')}）';
+    final row = rows.first;
+    final parsed = NotificationItem.fromJson(row);
+    return [
+      'agreeme: 列表 ${lists.join('/')}，共 ${rows.length} 条',
+      '键: ${row.keys.join(', ')}',
+      '解析 → 用户=${parsed.userName.isEmpty ? "(空)" : parsed.userName}'
+          ' 头像=${parsed.userPortrait.isEmpty ? "(空)" : parsed.userPortrait}'
+          ' 帖子=${parsed.threadId}/${parsed.postId}',
+    ].join('\n');
+  }
+
+  /// 解包 `/c/u/feed/*` 的响应：按 [listKeys] 顺序取第一个非空列表。
+  ///
+  /// 抽成静态方法便于单测直接喂原始 JSON，不必真发请求。
+  static ({List<NotificationItem> items, bool hasMore}) decodeNoticeList(
+    Map<String, dynamic> raw,
+    List<String> listKeys,
+  ) {
+    var list = const <Map<String, dynamic>>[];
+    for (final key in listKeys) {
+      final candidate = raw.objList(key);
+      if (candidate.isNotEmpty) {
+        list = candidate;
+        break;
+      }
+    }
+    final pageObj = raw.obj('page');
     return (
       items: [for (final item in list) NotificationItem.fromJson(item)],
       hasMore: pageObj?.boolean('has_more') ?? false,

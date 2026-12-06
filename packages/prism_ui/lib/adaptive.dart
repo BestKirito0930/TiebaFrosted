@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/text_selection_controls.dart' show isDesktopPlatform;
 
 /// The window's size class in Material 3's terms, cut where a page's own
 /// column fits: [SideSheet] holds 360..560 and the navigation sidebar 48 or
@@ -12,6 +13,10 @@ const double expandedMaxWidth = 1200;
 /// A real tablet, or an unfolded foldable: wide and tall at once, whichever
 /// way it is turned. A phone on its side is wide but its shortest side stays
 /// in the 360s, so it is not one of these.
+///
+/// On a desktop window the shortest side says nothing useful (a 1280×720
+/// window would be "a phone on its side"), so there the width decides: a
+/// window narrower than this reads as a phone, wider as a tablet.
 const double tabletMinShortestSide = 600;
 
 /// Two columns take the master's 320..460 and still leave the detail a
@@ -39,13 +44,25 @@ WindowSize windowSizeOf(double width) {
   return WindowSize.large;
 }
 
+/// Whether navigation takes a sidebar.
+///
+/// A tablet keeps one whichever way it is turned, so its shortest side
+/// decides it. A desktop window is resized instead of rotated: dragging it
+/// narrow should turn it into a phone-shaped layout, so its **width** decides
+/// (a 915×412 phone on its side stays a phone because that check is only
+/// used on touch platforms). `isDesktopPlatform` lives in
+/// `text_selection_controls.dart` and is already `defaultTargetPlatform`-based,
+/// so widget tests (which default to android) keep the touch rule.
 extension AdaptiveView on BuildContext {
   WindowSize get windowSize => windowSizeOf(MediaQuery.sizeOf(this).width);
 
-  /// Whether navigation takes a sidebar: a tablet keeps one whichever way it
-  /// is turned, so the shortest side decides it, not the width.
-  bool get usesNavigationRail =>
-      MediaQuery.sizeOf(this).shortestSide >= tabletMinShortestSide;
+  bool get usesNavigationRail {
+    final size = MediaQuery.sizeOf(this);
+    if (isDesktopPlatform) {
+      return size.width >= tabletMinShortestSide;
+    }
+    return size.shortestSide >= tabletMinShortestSide;
+  }
 
   /// Whether a page can stand beside its own list.
   bool get canShowTwoPane =>

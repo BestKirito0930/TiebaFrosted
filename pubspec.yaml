@@ -2,7 +2,7 @@ name: tieba_frosted
 description: "TiebaFrosted — 贴吧客户端，prism_ui 设计语言，Flutter 实现。"
 publish_to: 'none'
 
-version: 1.4.0+23
+version: 1.4.1+24
 
 environment:
   sdk: ^3.10.0
@@ -18,6 +18,9 @@ dependencies:
   provider: ^6.1.2
   shared_preferences: ^2.3.0
   sqflite: ^2.4.1
+  # 桌面（Windows / Linux / macOS）没有 sqflite 的原生实现，走 FFI 版本；
+  # Android / iOS 仍走上面的 sqflite。
+  sqflite_common_ffi: ^2.4.7
   path_provider: ^2.1.5
   path: ^1.9.0
   crypto: ^3.0.6
@@ -26,14 +29,51 @@ dependencies:
   video_player: ^2.9.2
   package_info_plus: ^8.1.0
   flutter_local_notifications: ^23.0.3
+  # 只在 Windows 上用（WebView2）：登录页要读 HttpOnly 的 BDUSS / STOKEN，
+  # 还得拦导航；webview_flutter 没有 Windows 实现，webview_windows 读不到 Cookie。
+  flutter_inappwebview: ^6.1.5
+  app_links: ^7.2.2
+  video_player_win: ^3.3.2
+
+dependency_overrides:
+  # Android 侧用 webview_flutter，用不到 inappwebview；而
+  # flutter_inappwebview_android 1.1.3 的 build.gradle 与 AGP 9.1 不兼容
+  # （proguard-android.txt 已被移除），会让 `flutter build apk` 配置阶段就失败。
+  # 用本地空壳顶掉它的 Android 实现，详见包内 README。
+  flutter_inappwebview_android:
+    path: packages/flutter_inappwebview_android_stub
+  # 注：`flutter_inappwebview_windows` 只有 0.6.0 能配 ^6.1.5 的伞包；
+  # 0.7.0-beta.3 要求更新的 platform_interface，编译不过（见实施记录 §3.9）。
+  #
+  # 把这个平台接口钉死在 1.3.0+1：一旦被解析到 1.4.x（beta 线），
+  # flutter_inappwebview_windows 0.6.0 会整片编译错误（onComplete 之类的签名变了）。
+  flutter_inappwebview_platform_interface: 1.3.0+1
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  msix: ^3.18.0
 
 flutter:
   uses-material-design: false
   assets:
     # 设置 → 捐赠 里的赞赏码。
     - assets/donate/donate_qr.png
+
+# MSIX 打包（`dart run msix:create`）。签名证书不进仓库：
+# 用 `--certificate-path` / `--certificate-password` 现场传，或配 CI secrets。
+msix_config:
+  display_name: TiebaFrosted
+  publisher_display_name: ashshay
+  identity_name: com.tiebafrosted.app
+  msix_version: 1.4.1.0
+  logo_path: build/icon/app_icon_1024.png
+  capabilities: internetClient
+  languages: zh-cn
+  # 打包后这些协议由 MSIX 清单声明（卸载时自动清理），runner 里写注册表的那套
+  # 只在免安装 zip 版起作用。
+  protocol_activation: tieba, com.baidu.tieba
+  # 自签证书装进 LocalMachine\TrustedPeople 需要管理员，构建阶段不代劳。
+  install_certificate: false
+  publisher: CN=TiebaFrosted Dev

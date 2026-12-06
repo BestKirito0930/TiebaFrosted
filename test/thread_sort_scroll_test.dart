@@ -183,6 +183,73 @@ void main() {
     expect(scrollable.position.pixels, greaterThan(300));
   });
 
+  testWidgets('进帖子时采纳「评论区默认排序」，且临时切换不写回设置', (tester) async {
+    SharedPreferences.setMockInitialValues({'comment_default_sort': 2});
+    final prefs = await SharedPreferences.getInstance();
+    final settings = FrostedSettings(prefs);
+    expect(settings.commentDefaultSort, 2);
+    final db = LocalDb.inMemory();
+    final store = FrostedStore(db: db, prefs: prefs, cookies: CookieVault());
+    await store.init();
+    final api = TiebaApi(
+      device: TiebaDevice.ephemeral(),
+      credentialProvider: () =>
+          (bduss: '', stoken: '', tbs: '', uid: '', zid: '', webCookie: ''),
+    );
+    final repo = _FakeThreadRepo(
+      api: api,
+      store: store,
+      settings: settings,
+      db: db,
+      mediaSaver: MediaSaver(Dio()),
+    );
+
+    await tester.binding.setSurfaceSize(const Size(400, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<FrostedSettings>.value(value: settings),
+          ChangeNotifierProvider<FrostedStore>.value(value: store),
+          Provider<TiebaRepo>.value(value: repo),
+        ],
+        child: PrismApp(
+          theme: frostedTheme(
+            brightness: Brightness.light,
+            accentArgb: defaultAccent.toARGB32(),
+          ),
+          localizationsDelegates: FrostedUiLocalizations.delegates,
+          supportedLocales: const [Locale('zh', 'CN')],
+          locale: const Locale('zh', 'CN'),
+          builder: (context, child) => ViewScope(
+            size: const Size(400, 800),
+            isMobile: true,
+            child: child ?? const SizedBox.shrink(),
+          ),
+          home: const ThreadPage(threadId: 888, forumName: '测试'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 首屏就该按「最热」(2) 请求，而不是从正序起步再切。
+    expect(repo.requestedSortTypes.first, 2);
+    expect(find.text('热门'), findsOneWidget);
+
+    // 帖内临时切到正序：只影响本次浏览，不写回设置。
+    await tester.tap(find.text('热门'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('正序'));
+    await tester.pumpAndSettle();
+    expect(repo.requestedSortTypes.last, 0);
+    expect(settings.commentDefaultSort, 2, reason: '临时切换不该改设置');
+    expect(
+      (await SharedPreferences.getInstance()).getInt('comment_default_sort'),
+      2,
+    );
+  });
+
   testWidgets('底栏在滚动时不会藏起来', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();

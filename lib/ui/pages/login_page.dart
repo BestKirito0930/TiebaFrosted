@@ -3,10 +3,10 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
-import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../data/native_channels.dart';
 import '../../data/repo.dart';
+import '../webview/frosted_webview.dart';
 import '../widgets/common.dart';
 import '../widgets/segmented_capsule.dart';
 
@@ -32,7 +32,7 @@ class _LoginPageState extends State<LoginPage> {
   static const _sessionUrl = 'https://tieba.baidu.com/index/tbwise/mine';
 
   int _mode = 0; // 0=网页登录, 1=Cookie登录
-  late final WebViewController _web;
+  late final FrostedWebView _web;
   final TextEditingController _cookieInput = TextEditingController();
   bool _verifying = false;
 
@@ -43,32 +43,30 @@ class _LoginPageState extends State<LoginPage> {
   @override
   void initState() {
     super.initState();
-    _web = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setNavigationDelegate(
-        NavigationDelegate(
-          onProgress: (p) {
-            if (mounted) setState(() => _progress = p);
-          },
-          onPageFinished: (url) {
-            final page = Uri.tryParse(url);
-            if (page == null || page.scheme != 'https') return;
-            if ((page.host == 'tieba.baidu.com' ||
-                    page.host == 'tiebac.baidu.com') &&
-                (page.path == '/index/tbwise' ||
-                    page.path.startsWith('/index/tbwise/'))) {
-              unawaited(_tryCaptureFromWebView());
-            }
-          },
-        ),
-      );
+    _web = FrostedWebView.create(
+      callbacks: FrostedWebCallbacks(
+        onProgress: (percent) {
+          if (mounted) setState(() => _progress = percent);
+        },
+        onPageFinished: (url) {
+          final page = Uri.tryParse(url);
+          if (page == null || page.scheme != 'https') return;
+          if ((page.host == 'tieba.baidu.com' ||
+                  page.host == 'tiebac.baidu.com') &&
+              (page.path == '/index/tbwise' ||
+                  page.path.startsWith('/index/tbwise/'))) {
+            unawaited(_tryCaptureFromWebView());
+          }
+        },
+      ),
+    );
     unawaited(_load());
   }
 
   Future<void> _load() async {
     if (widget.fresh) await NativeChannels.clearCookies();
     if (!mounted) return;
-    await _web.loadRequest(Uri.parse(_loginUrl));
+    await _web.load(_loginUrl);
   }
 
   @override
@@ -94,7 +92,7 @@ class _LoginPageState extends State<LoginPage> {
         if ((candidate['BDUSS'] ?? '').isNotEmpty) jar = candidate;
         if ((jar['STOKEN'] ?? '').isNotEmpty) break;
         if (attempt == 2 && jar.isNotEmpty) {
-          unawaited(_web.loadRequest(Uri.parse(_sessionUrl)));
+          unawaited(_web.load(_sessionUrl));
         }
         await Future<void>.delayed(const Duration(milliseconds: 600));
         if (!mounted) return;
@@ -176,7 +174,7 @@ class _LoginPageState extends State<LoginPage> {
                       children: [
                         if (_progress > 0 && _progress < 100)
                           LinearProgressIndicator(value: _progress / 100.0),
-                        Expanded(child: WebViewWidget(controller: _web)),
+                        Expanded(child: _web.build(context)),
                       ],
                     )
                   : ListView(

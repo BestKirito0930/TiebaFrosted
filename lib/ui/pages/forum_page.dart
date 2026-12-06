@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
@@ -310,7 +309,7 @@ class _ForumPageState extends State<ForumPage> {
     final index = tabs.indexWhere((tab) => tab.value == _section);
     final next = (index < 0 ? 0 : index) + step;
     if (next < 0 || next >= tabs.length) return;
-    HapticFeedback.selectionClick();
+    Haptics.selectionClick();
     _switchSection(tabs[next].value);
   }
 
@@ -377,7 +376,7 @@ class _ForumPageState extends State<ForumPage> {
         tbsOverride: _tbs,
       );
       if (!mounted) return;
-      HapticFeedback.lightImpact();
+      Haptics.lightImpact();
       setState(() {
         _forum = _forum.copyWith(
           isSign: true,
@@ -407,7 +406,7 @@ class _ForumPageState extends State<ForumPage> {
     if (!mounted || _forum.id <= 0) return;
     final nextLike = !_forum.isLike;
     final prev = _forum;
-    HapticFeedback.selectionClick();
+    Haptics.selectionClick();
     setState(() {
       _forum = _forum.copyWith(
         isLike: nextLike,
@@ -757,7 +756,7 @@ class _ForumPageState extends State<ForumPage> {
                     onPressed: () {
                       final good = _stateOf(_goodKey);
                       if ((good.classifyId ?? 0) == classify.id) return;
-                      HapticFeedback.selectionClick();
+                      Haptics.selectionClick();
                       setState(() {
                         good.classifyId = classify.id;
                         good.reset();
@@ -927,7 +926,7 @@ class _ForumRefreshButton extends StatelessWidget {
           onTap: refreshing
               ? null
               : () {
-                  HapticFeedback.lightImpact();
+                  Haptics.lightImpact();
                   onPressed();
                 },
           child: Container(

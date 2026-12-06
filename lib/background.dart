@@ -39,7 +39,7 @@ class _BgPrefsDeviceKv implements DeviceKvStore {
 ///
 /// 负责两类后台任务：
 /// - `auto_sign`：每日定时自动签到（进度与结果发往系统通知栏并记录当日已签日期）
-/// - `check_notices`：后台定时检查新回复 / @提到并推送至系统通知栏
+/// - `check_notices`：后台定时检查新回复 / 点赞 / @提到 并推送至系统通知栏
 @pragma('vm:entry-point')
 Future<void> frostedBackgroundMain() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -122,6 +122,7 @@ Future<void> _runBackgroundAutoSign({
             text: '$forum · $status',
             ongoing: true,
             requestPermission: false,
+            progress: total > 0 ? current / total : null,
           ),
         );
       },
@@ -153,7 +154,7 @@ Future<void> _runBackgroundNoticeCheck({
   required TiebaDevice device,
 }) async {
   if (!settings.notifySystem) return;
-  if (settings.notifyReplies || settings.notifyAt) {
+  if (settings.notifyReplies || settings.notifyLikes || settings.notifyAt) {
     Future<void>? notifyFuture;
     final center = NoticeCenter(
       repo: repo,

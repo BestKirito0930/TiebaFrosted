@@ -142,7 +142,8 @@ class SettingsAccountPage extends StatelessWidget {
                   child: const Text('添加其他账号'),
                 ),
                 if (repo.lastWriteDiagnostic.isNotEmpty ||
-                    repo.api.replyProbe.isNotEmpty) ...[
+                    repo.api.replyProbe.isNotEmpty ||
+                    repo.api.agreeProbe.isNotEmpty) ...[
                   const SizedBox(height: 18),
                   FrostedCard(
                     padding: const EdgeInsets.all(12),
@@ -162,6 +163,8 @@ class SettingsAccountPage extends StatelessWidget {
                               repo.lastWriteDiagnostic,
                             if (repo.api.replyProbe.isNotEmpty)
                               '回复列表探测：${repo.api.replyProbe}',
+                            if (repo.api.agreeProbe.isNotEmpty)
+                              repo.api.agreeProbe,
                           ].join('\n'),
                           style: AppTextStyle.caption1.of(context).copyWith(
                             color: scheme.onSurface,

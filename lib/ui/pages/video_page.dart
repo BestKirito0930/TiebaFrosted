@@ -6,7 +6,9 @@ import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../core/platform.dart';
 import '../../data/media_saver.dart';
+import '../../data/native_channels.dart';
 import '../widgets/common.dart';
 import '../widgets/glyphs.dart';
 
@@ -37,13 +39,24 @@ class _VideoPageState extends State<VideoPage> {
     unawaited(_init());
   }
 
+  /// 原始地址统一成 https 绝对地址（贴吧给的是 `//host/path`）。
+  String get _resolvedUrl => widget.videoUrl.startsWith('//')
+      ? 'https:${widget.videoUrl}'
+      : widget.videoUrl;
+
+  /// 桌面兜底：本机 Media Foundation 缺解码器时（HLS / HEVC / AV1），
+  /// 直接把链接交给系统默认播放器 / 浏览器，总比一个「播放失败」强。
+  Future<void> _openExternally() async {
+    final ok = await NativeChannels.openInBrowser(_resolvedUrl);
+    if (!ok && mounted) {
+      showFrostedToast(context, '没有找到可用的播放器或浏览器', level: BannerLevel.error);
+    }
+  }
+
   Future<void> _init() async {
     try {
-      final url = widget.videoUrl.startsWith('//')
-          ? 'https:${widget.videoUrl}'
-          : widget.videoUrl;
       final ctrl = VideoPlayerController.networkUrl(
-        Uri.parse(url),
+        Uri.parse(_resolvedUrl),
         httpHeaders: const {
           'User-Agent': 'bdtb for Android 12.64.1.1',
           'Referer': 'https://tieba.baidu.com/',
@@ -79,8 +92,12 @@ class _VideoPageState extends State<VideoPage> {
     if (_saving) return;
     setState(() => _saving = true);
     try {
-      await context.read<MediaSaver>().saveVideoFromUrl(widget.videoUrl);
-      if (mounted) showFrostedToast(context, '视频已保存到相册');
+      final saved = await context
+          .read<MediaSaver>()
+          .saveVideoFromUrl(widget.videoUrl);
+      if (mounted) {
+        showFrostedToast(context, MediaSaver.savedMessage(saved, '视频已保存到相册'));
+      }
     } on Object catch (e) {
       if (mounted) {
         showFrostedToast(context, cleanError(e), level: BannerLevel.error);
@@ -98,6 +115,12 @@ class _VideoPageState extends State<VideoPage> {
     return FrostedPage(
       title: widget.title,
       actions: [
+        if (frostedIsDesktop)
+          IconButton(
+            onPressed: () => unawaited(_openExternally()),
+            tooltip: '用系统播放器打开',
+            icon: const GlyphIcon(FrostedGlyphs.openExternal, size: 19),
+          ),
         IconButton(
           onPressed: _saving ? null : _saveVideo,
           tooltip: '保存视频',
@@ -111,10 +134,23 @@ class _VideoPageState extends State<VideoPage> {
         child: _loading
             ? const FrostedLoading(label: '加载视频中...')
             : _error != null
-                ? FrostedEmpty(
-                    title: '视频播放失败',
-                    message: _error,
-                    icon: FrostedGlyphs.play,
+                ? Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      FrostedEmpty(
+                        title: '视频播放失败',
+                        message: _error,
+                        icon: FrostedGlyphs.play,
+                      ),
+                      if (frostedIsDesktop)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 16),
+                          child: FilledButton(
+                            onPressed: () => unawaited(_openExternally()),
+                            child: const Text('用系统播放器打开'),
+                          ),
+                        ),
+                    ],
                   )
                 : Stack(
                     children: [
