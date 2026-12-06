@@ -27,8 +27,10 @@ adb install -r TiebaFrosted-1.4.1-all.apk
 | `TiebaFrosted-1.4.1-win-x64.msix` | MSIX 安装包（自签证书，见下） |
 
 - 需要 Windows 10 1809+ / Windows 11，以及 **WebView2 运行时**（Win11 自带；Win10 需装 Evergreen Runtime，否则登录页白屏）
-- MSIX 用自签测试证书签名：装之前要么把 `dev-cert.cer` 放进「受信任人」，要么开开发模式后
-  `Add-AppxPackage -Register AppxManifest.xml`
+- MSIX 用自签测试证书签名：装之前要么把证书放进「受信任人」，要么开开发模式后
+  `Add-AppxPackage -Register AppxManifest.xml`；证书就在本 Release 的 `TiebaFrosted-1.4.1-dev-cert.cer`
+  （`Import-Certificate -FilePath .\TiebaFrosted-1.4.1-dev-cert.cer -CertStoreLocation Cert:\CurrentUser\TrustedPeople`，
+  或右键「安装证书」→ 本地计算机 → 受信任人，后者需要管理员）
 - 版本号 `1.4.1`（build 24），MSIX 版本 `1.4.1.0`
 
 ## 重点更新
