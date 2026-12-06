@@ -73,6 +73,7 @@ jobs:
           APP_PATH="build/ios/iphoneos/Runner.app"
           test -d "$APP_PATH"
           VERSION="$(awk '/^version:/ {print $2}' pubspec.yaml)"
+          VERSION="${VERSION//+/-}"
           IPA_NAME="TiebaFrosted-${VERSION}-unsigned.ipa"
           rm -rf Payload "$IPA_NAME" "$IPA_NAME.sha256"
           mkdir -p Payload
