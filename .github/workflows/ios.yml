@@ -1,0 +1,112 @@
+name: iOS IPA
+
+on:
+  push:
+    branches: [ios]
+    tags: ["v*"]
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
+      - "android/**"
+      - "tool/**"
+      - "dist/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: "3.47.6"
+
+jobs:
+  build:
+    name: Build unsigned IPA
+    runs-on: macos-15
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Show Flutter version
+        run: flutter --version
+
+      - name: Disable Flutter analytics
+        run: flutter config --no-analytics || true
+
+      - name: Resolve Dart dependencies
+        run: flutter pub get
+
+      - name: Cache CocoaPods
+        uses: actions/cache@v4
+        with:
+          path: |
+            ios/Pods
+            ~/Library/Caches/CocoaPods
+          key: pods-${{ runner.os }}-${{ hashFiles('ios/Podfile', 'ios/Podfile.lock', 'pubspec.lock') }}
+          restore-keys: |
+            pods-${{ runner.os }}-
+
+      - name: Install CocoaPods dependencies
+        working-directory: ios
+        run: pod install --repo-update
+
+      - name: Build iOS release without codesign
+        run: flutter build ios --release --no-codesign
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP_PATH="build/ios/iphoneos/Runner.app"
+          test -d "$APP_PATH"
+          VERSION="$(awk '/^version:/ {print $2}' pubspec.yaml)"
+          IPA_NAME="TiebaFrosted-${VERSION}-unsigned.ipa"
+          rm -rf Payload "$IPA_NAME" "$IPA_NAME.sha256"
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/Runner.app
+          /usr/bin/zip -qry "$IPA_NAME" Payload
+          rm -rf Payload
+          ls -lh "$IPA_NAME"
+          shasum -a 256 "$IPA_NAME" | tee "$IPA_NAME.sha256"
+          echo "IPA_NAME=$IPA_NAME" >> "$GITHUB_ENV"
+          echo "APP_VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TiebaFrosted-iOS-unsigned
+          path: |
+            *.ipa
+            *.ipa.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Attach IPA to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: TiebaFrosted ${{ env.APP_VERSION }} (iOS)
+          files: |
+            ${{ env.IPA_NAME }}
+            ${{ env.IPA_NAME }}.sha256
+          fail_on_unmatched_files: true
+          body: |
+            iOS 未签名包（用 AltStore / Sideloadly / TrollStore 自签安装）。
+
+            - 版本：${{ env.APP_VERSION }}
+            - 构建方式：GitHub Actions，`flutter build ios --release --no-codesign`
+            - 校验：见 `.sha256` 附件

@@ -5,6 +5,7 @@ analyzer:
     # 内联的第三方包（prism_ui / dynamic_color）单独在各自目录里分析，
     # 它们的 dev_dependency（如 flutter_localizations）不在本工程解析范围内。
     - packages/**
+    - ios/**
 include: package:flutter_lints/flutter.yaml
 
 linter:
