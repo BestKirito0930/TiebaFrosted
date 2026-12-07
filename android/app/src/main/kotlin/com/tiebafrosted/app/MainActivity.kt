@@ -302,18 +302,47 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /// 交由系统打开外部链接：支持 `http(s)`、`intent://` 与安全的第三方 App 自定义协议
+    /// （如百度网盘 `bdnetdisk://`、`mailto:`、`tel:` 等），屏蔽本地敏感协议。
     private fun openInBrowser(url: String): Boolean {
-        if (url.isBlank()) return false
-        val parsed = Uri.parse(url)
-        val scheme = parsed.scheme?.lowercase()
-        if (scheme != "http" && scheme != "https") return false
+        val trimmed = url.trim()
+        if (trimmed.isBlank()) return false
+        val parsed = Uri.parse(trimmed)
+        val scheme = parsed.scheme?.lowercase() ?: return false
+        if (scheme in setOf("file", "content", "javascript", "data", "blob", "about", "chrome")) {
+            return false
+        }
         return try {
+            if (scheme == "intent") {
+                val intent = Intent.parseUri(trimmed, Intent.URI_INTENT_SCHEME).apply {
+                    addCategory(Intent.CATEGORY_BROWSABLE)
+                    component = null
+                    selector = null
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (intent.`package` == packageName) return false
+                startActivity(intent)
+                return true
+            }
             val intent = Intent(Intent.ACTION_VIEW, parsed).apply {
                 addCategory(Intent.CATEGORY_BROWSABLE)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            startActivity(intent)
-            true
+            try {
+                startActivity(intent)
+                true
+            } catch (e: ActivityNotFoundException) {
+                // 部分国内 App 的自定义协议只声明了 DEFAULT 未声明 BROWSABLE，降级再试一次。
+                if (scheme == "http" || scheme == "https") {
+                    false
+                } else {
+                    val fallbackIntent = Intent(Intent.ACTION_VIEW, parsed).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(fallbackIntent)
+                    true
+                }
+            }
         } catch (_: ActivityNotFoundException) {
             false
         } catch (_: Throwable) {

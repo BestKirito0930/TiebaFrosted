@@ -40,6 +40,7 @@ import 'pages/search_thread_page.dart';
 import 'pages/search_user_page.dart';
 import 'pages/settings_account_page.dart';
 import 'pages/settings_block_page.dart';
+import 'pages/settings_comment_page.dart';
 import 'pages/settings_custom_page.dart';
 import 'pages/settings_dock_page.dart';
 import 'pages/settings_font_page.dart';
@@ -58,6 +59,8 @@ import 'pages/video_page.dart';
 import 'pages/web_page.dart';
 import 'widgets/common.dart';
 import 'widgets/copy_dialog.dart';
+import 'widgets/frosted_half_sheet.dart';
+import 'widgets/reply_sheet.dart';
 
 Future<void> openForum(
   BuildContext context,
@@ -155,6 +158,8 @@ Future<bool?> openReply(
   required String forumName,
   required int threadId,
   int? quotePostId,
+  int? quoteFloor,
+  String? quotePreview,
   int? subPostId,
   int? replyUid,
   String? replyUserName,
@@ -172,14 +177,15 @@ Future<bool?> openReply(
     forumName: forumName,
   );
   if (warning != WriteWarningChoice.stay || !context.mounted) return null;
-  return pushPage<bool>(
-    context,
-    ReplyPage(
-      mode: ReplyMode.reply,
+  return showFrostedHalfSheet<bool>(
+    context: context,
+    builder: (_) => ReplySheet(
       forumId: forumId,
       forumName: forumName,
       threadId: threadId,
       quotePostId: quotePostId,
+      quoteFloor: quoteFloor,
+      quotePreview: quotePreview,
       subPostId: subPostId,
       replyUid: replyUid,
       replyUserName: replyUserName,
@@ -446,6 +452,9 @@ Future<void> openSettingsMore(BuildContext context) =>
 Future<void> openSettingsCustom(BuildContext context) =>
     pushPage(context, const SettingsCustomPage());
 
+Future<void> openSettingsComment(BuildContext context) =>
+    pushPage(context, const SettingsCommentPage());
+
 Future<void> openSettingsDock(BuildContext context) =>
     pushPage(context, const SettingsDockPage());
 
@@ -482,10 +491,20 @@ Future<void> openTiebaUrl(BuildContext context, String rawUrl) {
 Future<void> openExternalUrl(BuildContext context, String url) async {
   final trimmed = url.trim();
   if (trimmed.isEmpty) return;
-  final scheme = Uri.tryParse(trimmed)?.scheme.toLowerCase() ?? '';
-  // 非 http(s) 的（mailto:、tg: 之类）只有系统能处理。
+  final scheme = urlSchemeOf(trimmed);
+  // 非 http(s) 的外部协议（bdnetdisk://、intent://、mailto:、tg: 等）优先交给系统拉起 App；
+  // 若本机未装对应 App 且可还原手机网页（如网盘分享或 intent fallback），自动降级打开网页。
   if (scheme != 'http' && scheme != 'https') {
-    await NativeChannels.openInBrowser(trimmed);
+    if (isBlockedLocalScheme(trimmed)) return;
+    final opened = await NativeChannels.openInBrowser(trimmed);
+    if (opened || !context.mounted) return;
+    final fallback =
+        extractIntentFallbackUrl(trimmed) ?? netdiskWebFallbackUrl(trimmed);
+    if (fallback != null) {
+      await openExternalUrl(context, fallback);
+      return;
+    }
+    showFrostedToast(context, '未安装可打开此链接的应用');
     return;
   }
   if (context.read<FrostedSettings>().useWebView) {

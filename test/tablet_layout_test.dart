@@ -41,13 +41,14 @@ class _EmptyAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
-Future<void> _pumpApp(
+Future<FrostedSettings> _pumpApp(
   WidgetTester tester,
   Size size, {
   List<FollowedForum>? forums,
+  Map<String, Object> initialPrefs = const {},
 }) async {
   TabSnapshotCache.instance.configureForTesting(() async => null);
-  SharedPreferences.setMockInitialValues({});
+  SharedPreferences.setMockInitialValues(initialPrefs);
   final prefs = await SharedPreferences.getInstance();
   final settings = FrostedSettings(prefs);
   final db = LocalDb.inMemory();
@@ -104,6 +105,7 @@ Future<void> _pumpApp(
     ),
   );
   await tester.pumpAndSettle();
+  return settings;
 }
 
 /// 点一下就用 `pushPage` 推一个探针页面的宿主。
@@ -195,6 +197,25 @@ void main() {
       expect(gridColumnsFor(560), 3);
       expect(gridColumnsFor(810), 5);
       expect(gridColumnsFor(double.infinity), 1);
+    });
+
+    test('平板模式钉死形态，跟随屏幕时才看尺寸', () {
+      // 触屏口径（widget 测试默认 android）：短边决定。
+      const phone = Size(915, 412);
+      expect(usesTabletLayoutFor(phone), isFalse);
+      expect(usesTabletLayoutFor(phone, layout: AdaptiveLayout.tablet), isTrue);
+      const tablet = Size(800, 1280);
+      expect(usesTabletLayoutFor(tablet), isTrue);
+      expect(usesTabletLayoutFor(tablet, layout: AdaptiveLayout.phone), isFalse);
+      // 钉住的形态与尺寸无关，转屏也不会自己变回去。
+      expect(
+        usesTabletLayoutFor(const Size(320, 480), layout: AdaptiveLayout.tablet),
+        isTrue,
+      );
+      expect(
+        usesTabletLayoutFor(const Size(1600, 1000), layout: AdaptiveLayout.phone),
+        isFalse,
+      );
     });
   });
 
@@ -876,6 +897,86 @@ void main() {
       final rect = tester.getRect(find.byKey(const ValueKey('pushed-page')));
       expect(rect.width, closeTo(412, 0.5));
       expect(rect.left, closeTo(0, 0.5));
+    });
+  });
+
+  group('平板模式开关', () {
+    // 设置 → 界面与外观 → 平板模式。默认跟随屏幕，开关把形态钉死：
+    // 只换骨架（侧栏 / 双栏 / 内容列），弹窗口径仍按平台走。
+    testWidgets('默认跟随屏幕：手机还是底栏', (tester) async {
+      final settings = await _pumpApp(tester, const Size(412, 915));
+      expect(settings.tabletLayout, TabletLayout.auto);
+      expect(find.byType(NavigationDock), findsOneWidget);
+      expect(find.byType(NavigationSidebar), findsNothing);
+      expect(find.byType(TwoPaneScaffold), findsNothing);
+    });
+
+    testWidgets('强制平板：手机宽度换成侧栏，宽度不足时不开双栏', (tester) async {
+      await _pumpApp(
+        tester,
+        const Size(412, 915),
+        initialPrefs: {'tablet_layout': TabletLayout.tablet.index},
+      );
+      expect(find.byType(NavigationSidebar), findsOneWidget);
+      expect(find.byType(NavigationDock), findsNothing);
+      // 412 - 48 < 720：形态换了，双栏仍然不给。
+      expect(find.byType(TwoPaneScaffold), findsNothing);
+      expect(find.text('从左边挑一个帖子'), findsNothing);
+      // 内容铺在侧栏右边，宽度没有被内容列再收一次（compact 尺寸没有上限）。
+      final page = tester.getRect(find.byType(HomePage, skipOffstage: false));
+      expect(page.left, closeTo(railCompactWidth, 0.5));
+      expect(page.width, closeTo(412 - railCompactWidth, 0.5));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('强制平板后，横过来的手机也开双栏', (tester) async {
+      // 宽 915 短边 412，跟随屏幕时是横过来的手机；钉成平板就按平板走。
+      await _pumpApp(
+        tester,
+        const Size(915, 412),
+        initialPrefs: {'tablet_layout': TabletLayout.tablet.index},
+      );
+      expect(find.byType(NavigationSidebar), findsOneWidget);
+      expect(find.byType(NavigationDock), findsNothing);
+      expect(find.byType(TwoPaneScaffold), findsOneWidget);
+      expect(find.text('从左边挑一个帖子'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('强制手机：平板也换回底栏 + 单栏', (tester) async {
+      await _pumpApp(
+        tester,
+        const Size(1097, 617),
+        initialPrefs: {'tablet_layout': TabletLayout.phone.index},
+      );
+      expect(find.byType(NavigationDock), findsOneWidget);
+      expect(find.byType(NavigationSidebar), findsNothing);
+      expect(find.byType(TwoPaneScaffold), findsNothing);
+      // 手机形态铺满：没有被侧栏或内容列挤窄。
+      final page = tester.getRect(find.byType(HomePage, skipOffstage: false));
+      expect(page.left, closeTo(0, 0.5));
+      expect(page.width, closeTo(1097, 0.5));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('开关当场生效，切回跟随屏幕也立刻回来', (tester) async {
+      final settings = await _pumpApp(tester, const Size(412, 915));
+      expect(find.byType(NavigationDock), findsOneWidget);
+
+      await settings.setTabletLayout(TabletLayout.tablet);
+      await tester.pumpAndSettle();
+      expect(find.byType(NavigationSidebar), findsOneWidget);
+      expect(find.byType(NavigationDock), findsNothing);
+
+      await settings.setTabletLayout(TabletLayout.phone);
+      await tester.pumpAndSettle();
+      expect(find.byType(NavigationDock), findsOneWidget);
+      expect(find.byType(NavigationSidebar), findsNothing);
+
+      await settings.setTabletLayout(TabletLayout.auto);
+      await tester.pumpAndSettle();
+      expect(find.byType(NavigationDock), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 }

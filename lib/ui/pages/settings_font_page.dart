@@ -6,6 +6,7 @@ import '../../data/font_scale.dart';
 import '../../data/settings.dart';
 import '../font_tuning.dart';
 import '../widgets/common.dart';
+import '../widgets/preview_sample.dart';
 import '../widgets/remote_image.dart';
 import '../widgets/segmented_capsule.dart';
 
@@ -281,14 +282,17 @@ class _StepButton extends StatelessWidget {
 }
 
 /// 排版预览：用示例对话把五类文字同时摆出来，改哪一类立刻能看到。
+///
+/// 示例文案来自 [PreviewSample]：「自定义显示 → 评论区样式」的楼层预览读的是
+/// 同一组常量，两处不会各说各话。
 class _FontPreview extends StatelessWidget {
   const _FontPreview();
 
-  static const _title = '深思，快告诉我们答案！';
-  static const _lzName = 'Longquawl';
-  static const _body = '快告诉我们，生命、宇宙以及一切的伟大问题答案！';
-  static const _replyAuthor = '深思';
-  static const _reply = '你们不会喜欢这个答案的。';
+  static const _title = PreviewSample.title;
+  static const _lzName = PreviewSample.lzName;
+  static const _body = PreviewSample.body;
+  static const _replyAuthor = PreviewSample.replyAuthor;
+  static const _reply = PreviewSample.reply;
 
   @override
   Widget build(BuildContext context) {
@@ -367,13 +371,13 @@ class _FontPreview extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       _PreviewSubLine(
-                        name: 'Longquawl',
-                        text: '我们必须知道！现在！',
+                        name: PreviewSample.subName,
+                        text: PreviewSample.subText,
                       ),
                       SizedBox(height: 6),
                       _PreviewSubLine(
-                        name: '深思',
-                        text: '好吧，那个伟大问题的答案...42。',
+                        name: PreviewSample.subName2,
+                        text: PreviewSample.subText2,
                       ),
                     ],
                   ),

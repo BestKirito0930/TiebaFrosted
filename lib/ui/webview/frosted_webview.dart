@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart' as iaw;
 import 'package:webview_flutter/webview_flutter.dart';
 
+import '../../core/links.dart';
 import '../../core/platform.dart';
 
 /// WebView 回调集合（两个实现共用一套语义）。
@@ -27,8 +28,8 @@ class FrostedWebCallbacks {
 
   final ValueChanged<String>? onTitleChanged;
 
-  /// 返回 true 表示拦下这次主框架导航，调用方自己决定把链接交给系统浏览器。
-  final bool Function(String url)? interceptNavigation;
+  /// 返回 true 表示拦下这次导航（含主框架跳转以及子框架里的自定义 App 协议拉起）。
+  final bool Function(String url, bool isMainFrame)? interceptNavigation;
 }
 
 /// 平台无关的 WebView。
@@ -69,8 +70,16 @@ class _MobileWebView implements FrostedWebView {
           },
           onPageFinished: (url) => callbacks.onPageFinished?.call(url),
           onNavigationRequest: (request) {
-            if (request.isMainFrame &&
-                (callbacks.interceptNavigation?.call(request.url) ?? false)) {
+            // 非 http(s) 自定义 App 协议（如网盘通过隐藏 iframe 拉起 bdnetdisk://）
+            // 即使发生在子框架也要交给拦截器，否则 WebView 会静默失败或覆盖整页。
+            final shouldCheck =
+                request.isMainFrame || !isWebViewNativeScheme(request.url);
+            if (shouldCheck &&
+                (callbacks.interceptNavigation?.call(
+                      request.url,
+                      request.isMainFrame,
+                    ) ??
+                    false)) {
               return NavigationDecision.prevent;
             }
             return NavigationDecision.navigate;
@@ -139,7 +148,10 @@ class _DesktopWebView implements FrostedWebView {
       shouldOverrideUrlLoading: (_, action) async {
         final url = action.request.url?.toString() ?? '';
         if (url.isEmpty) return iaw.NavigationActionPolicy.ALLOW;
-        if (callbacks.interceptNavigation?.call(url) ?? false) {
+        final isMain = action.isForMainFrame;
+        final shouldCheck = isMain || !isWebViewNativeScheme(url);
+        if (shouldCheck &&
+            (callbacks.interceptNavigation?.call(url, isMain) ?? false)) {
           return iaw.NavigationActionPolicy.CANCEL;
         }
         return iaw.NavigationActionPolicy.ALLOW;

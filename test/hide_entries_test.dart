@@ -24,6 +24,7 @@ import 'package:tieba_frosted/ui/pages/reply_page.dart';
 import 'package:tieba_frosted/ui/pages/settings_custom_page.dart';
 import 'package:tieba_frosted/ui/routes.dart';
 import 'package:tieba_frosted/ui/theme.dart';
+import 'package:tieba_frosted/ui/widgets/reply_sheet.dart';
 
 const _size = Size(412, 915);
 
@@ -276,6 +277,7 @@ void main() {
 
     expect(result, isNull);
     expect(find.byType(ReplyPage), findsNothing);
+    expect(find.byType(ReplySheet), findsNothing);
     expect(find.text('回帖入口已隐藏，可在「设置 → 自定义显示」重新开启'), findsOneWidget);
   });
 }

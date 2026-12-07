@@ -192,6 +192,7 @@ class _TiebaFrostedAppState extends State<TiebaFrostedApp> {
               ColorStyle colorStyle,
               double fontScale,
               LiquidGlassLevel liquidGlass,
+              TabletLayout tabletLayout,
             })
           >(
             selector: (_, s) => (
@@ -200,6 +201,8 @@ class _TiebaFrostedAppState extends State<TiebaFrostedApp> {
               colorStyle: s.colorStyle,
               fontScale: s.fontScale,
               liquidGlass: s.liquidGlass,
+              // 屏幕形态变了要整棵树换骨架，所以它得在订阅里。
+              tabletLayout: s.tabletLayout,
             ),
             child: const FrostedShell(),
             builder: (context, slice, shell) {
@@ -229,16 +232,25 @@ class _TiebaFrostedAppState extends State<TiebaFrostedApp> {
                 locale: const Locale('zh', 'CN'),
                 builder: (context, child) {
                   final size = MediaQuery.sizeOf(context);
-                  // 桌面窗口拉窄到手机宽度（< 600dp）时按手机口径走：弹窗变全屏
-                  // sheet、顶栏走紧凑版、底栏替代侧栏；拉宽回去自动切回平板口径
-                  // （≥ 720 再打开双栏）。
-                  // 手机 / 平板仍始终是手机口径的弹窗（平板是触屏大屏，不是桌面）。
-                  final mobile = !frostedIsDesktop ||
-                      size.width < tabletMinShortestSide;
-                  final content = ViewScope(
-                    size: size,
-                    isMobile: mobile,
-                    child: child ?? const SizedBox.shrink(),
+                  // 平板模式（设置 → 平板模式）决定这一棵树的**形态**：
+                  // auto 交给尺寸（桌面看宽度、触屏看短边），tablet / phone 直接钉死。
+                  // 弹窗口径（ViewScope.isMobile）只跟桌面有关：触屏设备无论手机还是
+                  // 平板都用手机口径的弹窗，钉成平板的手机也一样，否则同一份布局会在
+                  // 两种设备上长得不一样。
+                  final layout = switch (slice.tabletLayout) {
+                    TabletLayout.auto => AdaptiveLayout.auto,
+                    TabletLayout.tablet => AdaptiveLayout.tablet,
+                    TabletLayout.phone => AdaptiveLayout.phone,
+                  };
+                  final tablet = usesTabletLayoutFor(size, layout: layout);
+                  final mobile = frostedIsDesktop ? !tablet : true;
+                  final content = AdaptiveLayoutScope(
+                    layout: layout,
+                    child: ViewScope(
+                      size: size,
+                      isMobile: mobile,
+                      child: child ?? const SizedBox.shrink(),
+                    ),
                   );
                   if (frostedIsDesktop) {
                     // 桌面沿用 PrismApp 外层那套 BaseScrollBehavior：dragDevices

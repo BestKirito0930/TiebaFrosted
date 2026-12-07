@@ -11,8 +11,31 @@ const int accentHueCycle = -1;
 /// 液态玻璃档位（关 / 标准 / 超高）。
 enum LiquidGlassLevel { off, standard, ultra }
 
+/// 评论区「行距与留白」的松紧范围：1.0 是默认那套间距。
+const double minCommentSpacing = 0.7;
+const double maxCommentSpacing = 1.6;
+
 /// 帖子详情页评论区的楼层排版：卡片（每层一张卡）或融合（铺在页面上）。
 enum CommentStyle { card, merged }
+
+/// 平板模式：跟随屏幕 / 总是平板 / 总是手机。
+///
+/// 「平板」形态是左侧栏 +（宽度 ≥ 720dp 时）双栏 + 有上限的内容列；「手机」形态
+/// 是底部悬浮栏 + 单栏铺满。只有 [auto] 会随窗口尺寸/旋转自动切换——把用户按在
+/// 一个固定形态上以后，转头、折起、拉窗口都不再改形态，直到改回跟随屏幕。
+///
+/// 钉住的只是形态：弹窗/顶栏仍按平台口径走（触屏设备一律是手机口径的弹窗），
+/// 所以「手机上强制平板」不会把弹窗变成桌面那一套。
+enum TabletLayout {
+  auto('跟随屏幕'),
+  tablet('总是平板'),
+  phone('总是手机');
+
+  const TabletLayout(this.label);
+
+  /// 设置页里给用户看的名字。
+  final String label;
+}
 
 /// 通知中心的自动检查频率（[minutes] 为 0 表示只在打开时拉取）。
 enum NotifyInterval {
@@ -116,6 +139,9 @@ class FrostedSettings extends ChangeNotifier {
   bool blurEffects = true;
   double fontScale = 1.0;
 
+  /// 屏幕形态：跟随屏幕（默认）/ 总是平板 / 总是手机。
+  TabletLayout tabletLayout = TabletLayout.auto;
+
   /// 分类排版微调（标题 / 楼主名 / 正文 / 回复 / 楼中楼），与 [fontScale] 相乘生效。
   Map<FontCategory, FontTuning> fontTuning = defaultFontTuning;
 
@@ -148,6 +174,9 @@ class FrostedSettings extends ChangeNotifier {
 
   /// 评论区（帖子楼层）排版，默认沿用卡片。
   CommentStyle commentStyle = CommentStyle.card;
+
+  /// 评论区的松紧：等比缩放楼间距、楼内留白与卡片内边距（1.0 = 默认）。
+  double commentSpacing = 1.0;
 
   /// 动态页左右滑动切换「推荐 / 关注 / 热榜」。
   bool swipeSwitchFeed = true;
@@ -250,6 +279,9 @@ class FrostedSettings extends ChangeNotifier {
     blurEffects = _prefs.getBool('blur_effects') ?? true;
     fontScale = (_prefs.getDouble('font_scale') ?? 1.0).clamp(0.85, 1.3);
     fontTuning = decodeFontTuning(_prefs.getString('font_tuning'));
+    final layoutIdx = _prefs.getInt('tablet_layout') ?? TabletLayout.auto.index;
+    tabletLayout =
+        TabletLayout.values[layoutIdx.clamp(0, TabletLayout.values.length - 1)];
 
     loadOriginImage = _prefs.getBool('load_origin_image') ?? false;
     showBothUsernameAndNickname =
@@ -271,6 +303,10 @@ class FrostedSettings extends ChangeNotifier {
         _prefs.getInt('comment_style') ?? CommentStyle.card.index;
     commentStyle = CommentStyle
         .values[commentIdx.clamp(0, CommentStyle.values.length - 1)];
+    commentSpacing = (_prefs.getDouble('comment_spacing') ?? 1.0).clamp(
+      minCommentSpacing,
+      maxCommentSpacing,
+    );
     swipeSwitchFeed = _prefs.getBool('swipe_switch_feed') ?? true;
     autoHideBars = _prefs.getBool('auto_hide_bars') ?? true;
     keepTopBar = _prefs.getBool('keep_top_bar') ?? false;
@@ -387,6 +423,14 @@ class FrostedSettings extends ChangeNotifier {
     blurEffects = value;
     notifyListeners();
     await _prefs.setBool('blur_effects', value);
+  }
+
+  /// 改屏幕形态：立即通知重建，落盘供下次冷启动。
+  Future<void> setTabletLayout(TabletLayout value) async {
+    if (tabletLayout == value) return;
+    tabletLayout = value;
+    notifyListeners();
+    await _prefs.setInt('tablet_layout', value.index);
   }
 
   Future<void> setFontScale(double value) async {
@@ -532,6 +576,16 @@ class FrostedSettings extends ChangeNotifier {
     commentStyle = value;
     notifyListeners();
     await _prefs.setInt('comment_style', value.index);
+  }
+
+  /// 改评论区松紧：按 5% 取整，落在 [minCommentSpacing]～[maxCommentSpacing]。
+  Future<void> setCommentSpacing(double value) async {
+    final next =
+        (value.clamp(minCommentSpacing, maxCommentSpacing) * 100).round() / 100;
+    if ((commentSpacing - next).abs() < 0.001) return;
+    commentSpacing = next;
+    notifyListeners();
+    await _prefs.setDouble('comment_spacing', next);
   }
 
   Future<void> setSwipeSwitchFeed(bool value) async {

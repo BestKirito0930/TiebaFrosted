@@ -18,6 +18,8 @@ import 'package:tieba_frosted/data/updater.dart';
 import 'package:tieba_frosted/ui/routes.dart';
 import 'package:tieba_frosted/ui/pages/settings_font_page.dart';
 import 'package:tieba_frosted/ui/theme.dart';
+import 'package:tieba_frosted/ui/widgets/comment_style_preview.dart';
+import 'package:tieba_frosted/ui/widgets/preview_sample.dart';
 
 void main() {
   Future<FrostedSettings> bootApp(
@@ -311,6 +313,108 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(Slider), findsOneWidget);
     expect(find.byType(SettingsFontPage), findsOneWidget);
+  });
+
+  testWidgets('一级设置里的「平板模式」开关钉住形态并落盘', (tester) async {
+    final settings = await bootApp(tester);
+    expect(settings.tabletLayout, TabletLayout.auto);
+    // 手机形态：底栏在、侧栏不在。
+    expect(find.byType(NavigationDock), findsOneWidget);
+    expect(find.byType(NavigationSidebar), findsNothing);
+
+    openSettings(tester.element(find.text('首页')));
+    await tester.pumpAndSettle();
+
+    final row = find.text('平板模式');
+    // 只断言可见、不 ensureVisible：它会把行顶到视口最上沿，正好被浮空顶栏盖住。
+    expect(row, findsOneWidget);
+    expect(find.textContaining('跟随屏幕'), findsOneWidget);
+
+    // 拨开关：当场钉成平板并落盘。
+    await tester.tap(
+      find.descendant(
+        of: find.ancestor(of: row, matching: find.byType(ListRow)),
+        matching: find.byType(Switch),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(settings.tabletLayout, TabletLayout.tablet);
+    expect(
+      (await SharedPreferences.getInstance()).getInt('tablet_layout'),
+      TabletLayout.tablet.index,
+    );
+    expect(find.textContaining('已强制平板'), findsOneWidget);
+
+    // 回到主壳：手机宽度上也换成了侧栏，底栏没了。
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationSidebar), findsOneWidget);
+    expect(find.byType(NavigationDock), findsNothing);
+
+    // 点整行可以在三态里选回「跟随屏幕」。
+    openSettings(tester.element(find.byType(NavigationSidebar)));
+    await tester.pumpAndSettle();
+    final rowAgain = find.text('平板模式');
+    expect(rowAgain, findsOneWidget);
+    await tester.tap(rowAgain);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('跟随屏幕'));
+    await tester.pumpAndSettle();
+    expect(settings.tabletLayout, TabletLayout.auto);
+    expect(
+      (await SharedPreferences.getInstance()).getInt('tablet_layout'),
+      TabletLayout.auto.index,
+    );
+  });
+
+  testWidgets('一级设置里的评论区样式：预览 + 样式 + 松紧都可调', (tester) async {
+    final settings = await bootApp(tester);
+    expect(settings.commentStyle, CommentStyle.card);
+    expect(settings.commentSpacing, 1.0, reason: '默认就是当前这套间距');
+
+    openSettings(tester.element(find.text('首页')));
+    await tester.pumpAndSettle();
+
+    // 一级设置里就有这一行，副标题带当前样式与松紧。
+    final row = find.text('评论区样式');
+    expect(row, findsOneWidget);
+    expect(find.textContaining('行距留白 100%'), findsOneWidget);
+
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+
+    // 预览在最上面，文案来自 PreviewSample（与「字体与字号」页同一份）。
+    final preview = find.byType(CommentStylePreview);
+    expect(preview, findsOneWidget);
+    expect(
+      tester.widget<CommentStylePreview>(preview).style,
+      CommentStyle.card,
+    );
+    expect(find.text(PreviewSample.reply), findsOneWidget);
+    expect(
+      find.textContaining(PreviewSample.subText, findRichText: true),
+      findsOneWidget,
+    );
+
+    // 点「融合」当场换版式，预览跟着变。
+    await tester.tap(find.text('融合'));
+    await tester.pumpAndSettle();
+    expect(settings.commentStyle, CommentStyle.merged);
+    expect(
+      tester.widget<CommentStylePreview>(find.byType(CommentStylePreview)).style,
+      CommentStyle.merged,
+    );
+
+    // 松紧在页面下半截，滚下去拖一下。
+    await tester.drag(find.byType(ListView), const Offset(0, -420));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(Slider), const Offset(140, 0));
+    await tester.pumpAndSettle();
+    expect(settings.commentSpacing, greaterThan(1.0));
+    expect(
+      (await SharedPreferences.getInstance()).getDouble('comment_spacing'),
+      settings.commentSpacing,
+    );
   });
 }
 

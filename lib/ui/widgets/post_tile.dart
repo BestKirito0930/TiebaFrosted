@@ -16,6 +16,36 @@ import 'press_scale.dart';
 import 'remote_image.dart';
 import 'rich_text.dart';
 
+/// 评论区纵向节奏的基准值，设置里的「行距与留白」（[FrostedSettings.commentSpacing]）
+/// 按比例缩放这一整套：1.0 就是默认的这套数值。
+///
+/// 卡片 12dp 内边距 / 楼间距 8dp，融合楼间距 14dp，楼内上下留白 8dp。
+const double floorCardInset = 12;
+const double floorHeaderGap = 8;
+const double floorBodyGap = 8;
+
+/// 楼与楼之间的间隙：卡片一张张卡面，缝隙窄；融合靠留白分层，松一点。
+double floorGapFor(CommentStyle style, [double spacing = 1.0]) =>
+    (style == CommentStyle.merged ? 14 : 8) * spacing;
+
+/// 卡片内边距：水平固定，竖直跟着松紧走。
+EdgeInsets floorCardPaddingFor(double spacing) =>
+    EdgeInsets.symmetric(horizontal: floorCardInset, vertical: floorCardInset * spacing);
+
+/// 融合样式的楼层自身上下留白。
+EdgeInsets floorMergedPaddingFor(double spacing) =>
+    EdgeInsets.symmetric(vertical: 1 * spacing);
+
+/// 计数位的固定宽度：没有计数时留空、一两位数字正好放下，更长的数字等比缩一点。
+///
+/// 楼层之间「回复」「赞」对不齐，根源就是这一位：没有计数时按钮窄一截，有计数时
+/// 宽一截，右对齐的融合样式于是整体左移 10dp 上下。把这一位钉死以后，两颗按钮的
+/// 宽度在每一楼都一样，图标与文字都停在同一列。
+const double floorCountSlotWidth = 12;
+
+/// 卡片样式的「赞 / 数字」共用同一个字位，按两字宽留。
+const double floorCardCountSlotWidth = 16;
+
 /// 帖子详情页单个楼层组件（支持楼主/吧务标签、富文本、楼中楼预览块、点赞 L2 动效与操作栏）。
 ///
 /// 评论区有「卡片」与「融合」两种排版：卡片给每层一张 FrostedCard，融合把楼层
@@ -31,6 +61,7 @@ class PostTile extends StatelessWidget {
     this.commentStyle,
     this.showUsername,
     this.hideMedia,
+    this.spacing,
     this.onAuthorTap,
     this.onAgreeTap,
     this.onReplyTap,
@@ -57,6 +88,9 @@ class PostTile extends StatelessWidget {
   final CommentStyle? commentStyle;
   final bool? showUsername;
   final bool? hideMedia;
+
+  /// 评论区松紧（1.0 = 默认）。为空时从设置里取。
+  final double? spacing;
   final VoidCallback? onAuthorTap;
   final VoidCallback? onAgreeTap;
   final VoidCallback? onReplyTap;
@@ -83,25 +117,34 @@ class PostTile extends StatelessWidget {
     final CommentStyle style;
     final bool showUser;
     final bool hideMediaFlag;
+    final double spacingFactor;
     if (commentStyle != null && showUsername != null && hideMedia != null) {
       style = commentStyle!;
       showUser = showUsername!;
       hideMediaFlag = hideMedia!;
+      spacingFactor = spacing ?? 1.0;
     } else {
       final slice = context
           .select<
             FrostedSettings,
-            ({CommentStyle commentStyle, bool showUsername, bool hideMedia})
+            ({
+              CommentStyle commentStyle,
+              bool showUsername,
+              bool hideMedia,
+              double spacing,
+            })
           >(
             (s) => (
               commentStyle: s.commentStyle,
               showUsername: s.showBothUsernameAndNickname,
               hideMedia: s.hideMedia,
+              spacing: s.commentSpacing,
             ),
           );
       style = commentStyle ?? slice.commentStyle;
       showUser = showUsername ?? slice.showUsername;
       hideMediaFlag = hideMedia ?? slice.hideMedia;
+      spacingFactor = spacing ?? slice.spacing;
     }
     // 首楼（主楼）始终是一张卡片：融合样式只改回复区。楼中楼页顶部那块
     // 虽然也带 isFirstFloor，但它是被点开的普通楼层，仍跟随融合排版。
@@ -110,12 +153,14 @@ class PostTile extends StatelessWidget {
         context,
         showUsername: showUser,
         hideMedia: hideMediaFlag,
+        spacing: spacingFactor,
       );
     }
     return _buildCard(
       context,
       showUsername: showUser,
       hideMedia: hideMediaFlag,
+      spacing: spacingFactor,
     );
   }
 
@@ -123,17 +168,19 @@ class PostTile extends StatelessWidget {
     BuildContext context, {
     required bool showUsername,
     required bool hideMedia,
+    required double spacing,
   }) {
     final scheme = context.colorScheme;
-    final meta = joinMeta([
-      // 昵称占标题行，用户名以 @ 形式排在第二行最前。
-      if (showUsername) post.author.atUserName,
-      if (post.floor > 0) '${post.floor}楼',
-      if (post.time > 0) formatTiebaTime(post.time),
-      if (post.author.ipAddress.isNotEmpty) post.author.ipAddress,
-    ]);
-
+    // 昵称占标题行，用户名以 @ 形式排在第二行最前；融合样式共用这一份。
+    final meta = floorMetaLine(
+      userName: showUsername ? post.author.atUserName : '',
+      floor: post.floor,
+      time: post.time,
+      ipAddress: post.author.ipAddress,
+    );
     return FrostedCard(
+      // 单楼留白比默认的 14 再收 2dp，并跟随设置里的松紧缩放。
+      padding: floorCardPaddingFor(spacing),
       onLongPress: onMoreTap == null
           ? null
           : () {
@@ -196,9 +243,7 @@ class PostTile extends StatelessWidget {
                           meta,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: AppTextStyle.footnote
-                              .of(context)
-                              .copyWith(color: scheme.onSurfaceVariant),
+                          style: floorMetaStyle(context),
                         ),
                     ],
                   ),
@@ -216,7 +261,7 @@ class PostTile extends StatelessWidget {
                 ),
             ],
           ),
-          const SizedBox(height: 10),
+          SizedBox(height: floorHeaderGap * spacing),
           if (leadingTitle.isNotEmpty) ...[
             Text(
               leadingTitle,
@@ -224,11 +269,11 @@ class PostTile extends StatelessWidget {
                   .tuneText(AppTextStyle.body, FontCategory.title)
                   .copyWith(color: scheme.onSurface),
             ),
-            const SizedBox(height: 6),
+            SizedBox(height: 6 * spacing),
           ],
           _buildContent(context, hideMedia: hideMedia, scheme: scheme),
           if (!isFirstFloor && _subPostTotal > 0) ...[
-            const SizedBox(height: 10),
+            SizedBox(height: floorHeaderGap * spacing),
             // 卡片内层的底色要取卡片这一层的下一级，所以取内层 context。
             Builder(
               builder: (innerContext) => _buildSubPostsBlock(
@@ -238,7 +283,7 @@ class PostTile extends StatelessWidget {
               ),
             ),
           ],
-          const SizedBox(height: 10),
+          SizedBox(height: floorBodyGap * spacing),
           Row(
             children: [
               _buildCardAgree(context, scheme),
@@ -286,17 +331,22 @@ class PostTile extends StatelessWidget {
   /// 融合样式：没有卡片底、没有独立操作栏，楼层像官方客户端一样贴在页面底色上。
   /// 字号与卡片样式回复区对齐（作者与回复正文 15pt，时间/赞 12pt，楼中楼预览 15pt / 查看全部 13pt），
   /// 保持在主楼正文（17pt）之下。
+  ///
+  /// 元信息（@ID · 楼层 · 时间 · IP属地）与卡片样式同位置同字号：贴在昵称下方，
+  /// 用 [floorMetaLine] + [floorMetaStyle]。两种排版并排看时这一行不该跳位置。
   Widget _buildMerged(
     BuildContext context, {
     required bool showUsername,
     required bool hideMedia,
+    required double spacing,
   }) {
     final scheme = context.colorScheme;
-    final meta = joinMeta([
-      if (showUsername) post.author.atUserName,
-      if (post.time > 0) formatTiebaDay(post.time),
-      if (post.author.ipAddress.isNotEmpty) post.author.ipAddress,
-    ]);
+    final meta = floorMetaLine(
+      userName: showUsername ? post.author.atUserName : '',
+      floor: post.floor,
+      time: post.time,
+      ipAddress: post.author.ipAddress,
+    );
     final showSubPosts = !isFirstFloor && _subPostTotal > 0;
 
     return GestureDetector(
@@ -308,7 +358,7 @@ class PostTile extends StatelessWidget {
               onMoreTap!();
             },
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
+        padding: floorMergedPaddingFor(spacing),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -351,17 +401,32 @@ class PostTile extends StatelessWidget {
                               const SizedBox(width: 6),
                               FrostedTag(label: '吧务', color: context.warning),
                             ],
+                            // 等级徽标与卡片样式一致：融合样式只是没卡面，不该少信息。
+                            if (post.author.levelId > 0) ...[
+                              const SizedBox(width: 6),
+                              FrostedTag(
+                                label: 'Lv.${post.author.levelId}',
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ],
                           ],
                         ),
                       ),
                       if (onMoreTap != null) ...[
-                        const SizedBox(width: 4),
+                        const SizedBox(width: 2),
                         _MergedMoreButton(onPressed: onMoreTap!),
                       ],
                     ],
                   ),
+                  if (meta.isNotEmpty)
+                    Text(
+                      meta,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: floorMetaStyle(context),
+                    ),
                   if (leadingTitle.isNotEmpty) ...[
-                    const SizedBox(height: 6),
+                    SizedBox(height: 6 * spacing),
                     Text(
                       leadingTitle,
                       style: context
@@ -369,30 +434,26 @@ class PostTile extends StatelessWidget {
                           .copyWith(color: scheme.onSurface),
                     ),
                   ],
-                  const SizedBox(height: 5),
+                  SizedBox(height: 4 * spacing),
                   _buildContent(context, hideMedia: hideMedia, scheme: scheme),
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      if (meta.isNotEmpty)
-                        Expanded(
-                          child: Text(
-                            meta,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTextStyle.caption1
-                                .of(context)
-                                .copyWith(color: scheme.onSurfaceVariant),
-                          ),
-                        )
-                      else
-                        const Spacer(),
-                      const SizedBox(width: 8),
-                      _buildMergedAgree(context, scheme),
-                    ],
+                  SizedBox(height: 4 * spacing),
+                  // 操作行贴右下角：回复在前、点赞在后。两颗按钮的宽度由固定计数位
+                  // 保证恒定，所以整行在每一楼都停在同一列。
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (onReplyTap != null) ...[
+                          _buildMergedReply(context, scheme),
+                          const SizedBox(width: 4),
+                        ],
+                        _buildMergedAgree(context, scheme),
+                      ],
+                    ),
                   ),
                   if (showSubPosts) ...[
-                    const SizedBox(height: 8),
+                    SizedBox(height: 6 * spacing),
                     _buildSubPostsBlock(
                       context,
                       scheme,
@@ -528,17 +589,22 @@ class PostTile extends StatelessWidget {
                   ),
                 ),
               const SizedBox(width: 5),
-              CountRoll(
-                text: post.agree.displayCount > 0
-                    ? formatCount(post.agree.displayCount)
-                    : '赞',
-                style: AppTextStyle.footnote
-                    .of(context)
-                    .copyWith(
-                      color: post.agree.isAgreed
-                          ? scheme.error
-                          : scheme.onSurfaceVariant,
-                    ),
+              // 卡片样式的「赞 / 数字」共用固定字位：有没有计数都不会让旁边那颗
+              // 回复按钮左右挪。
+              _countSlot(
+                width: floorCardCountSlotWidth,
+                child: CountRoll(
+                  text: post.agree.displayCount > 0
+                      ? formatCount(post.agree.displayCount)
+                      : '赞',
+                  style: AppTextStyle.footnote
+                      .of(context)
+                      .copyWith(
+                        color: post.agree.isAgreed
+                            ? scheme.error
+                            : scheme.onSurfaceVariant,
+                      ),
+                ),
               ),
             ],
           ),
@@ -546,6 +612,62 @@ class PostTile extends StatelessWidget {
       ),
     );
   }
+
+  /// 融合样式的回复：与点赞同款文字在前的胶囊，「回复」+ 计数位 + 气泡图标。
+  ///
+  /// 以前融合样式没有回复入口 —— 只能长按楼层进菜单，而卡片样式一直有这颗按钮。
+  Widget _buildMergedReply(BuildContext context, ColorScheme scheme) {
+    final color = scheme.onSurfaceVariant;
+    final count = replyCount ?? post.subPostNumber;
+    final style = AppTextStyle.caption1.of(context).copyWith(color: color);
+    return PressScale(
+      scale: 0.94,
+      child: FrostedTapSurface(
+        onPressed: () {
+          Haptics.lightImpact();
+          onReplyTap!();
+        },
+        pill: true,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('回复', style: style),
+              _countSlot(
+                width: floorCountSlotWidth,
+                child: count > 0
+                    ? Text(
+                        formatCount(count),
+                        maxLines: 1,
+                        style: style,
+                      )
+                    : null,
+              ),
+              const SizedBox(width: 4),
+              GlyphIcon(
+                FrostedGlyphs.comment,
+                size: 16,
+                color: color,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 固定宽度的计数位：没有计数就留空，位置不变；数字太长时等比缩一点，不撑宽按钮。
+  Widget _countSlot({required Widget? child, required double width}) => SizedBox(
+    width: width,
+    child: child == null
+        ? null
+        : FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.center,
+            child: child,
+          ),
+  );
 
   /// 融合样式的点赞：文字在前、拇指在后，贴在同一行的右端。
   Widget _buildMergedAgree(BuildContext context, ColorScheme scheme) {
@@ -570,15 +692,17 @@ class PostTile extends StatelessWidget {
                 '赞',
                 style: AppTextStyle.caption1.of(context).copyWith(color: color),
               ),
-              if (post.agree.displayCount > 0) ...[
-                const SizedBox(width: 4),
-                CountRoll(
-                  text: formatCount(post.agree.displayCount),
-                  style: AppTextStyle.caption1
-                      .of(context)
-                      .copyWith(color: color),
-                ),
-              ],
+              _countSlot(
+                width: floorCountSlotWidth,
+                child: post.agree.displayCount > 0
+                    ? CountRoll(
+                        text: formatCount(post.agree.displayCount),
+                        style: AppTextStyle.caption1
+                            .of(context)
+                            .copyWith(color: color),
+                      )
+                    : null,
+              ),
               const SizedBox(width: 4),
               if (context.disableAnimations)
                 GlyphIcon(
@@ -603,7 +727,10 @@ class PostTile extends StatelessWidget {
   }
 }
 
-/// 融合样式里紧凑的「…」按钮：图标外框只占 28dp，不把昵称行撑高。
+/// 融合样式里紧凑的「…」按钮：图标只占 16dp、外框被夹到 30×22，不把昵称行撑高。
+///
+/// 它和昵称同一行，默认 40/48 的点击区会把这一行顶高，昵称与下面那行元信息之间就
+/// 空出一大截——融合样式没有卡面，这点留白看起来格外明显。
 class _MergedMoreButton extends StatelessWidget {
   const _MergedMoreButton({required this.onPressed});
 
@@ -611,15 +738,19 @@ class _MergedMoreButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return IconButton(
-      onPressed: onPressed,
-      tooltip: '更多操作',
-      iconSize: 16,
-      padding: EdgeInsets.zero,
-      icon: GlyphIcon(
-        FrostedGlyphs.more,
-        size: 16,
-        color: context.colorScheme.onSurfaceVariant,
+    return SizedBox(
+      width: 30,
+      height: 22,
+      child: IconButton(
+        onPressed: onPressed,
+        tooltip: '更多操作',
+        iconSize: 16,
+        padding: EdgeInsets.zero,
+        icon: GlyphIcon(
+          FrostedGlyphs.more,
+          size: 16,
+          color: context.colorScheme.onSurfaceVariant,
+        ),
       ),
     );
   }

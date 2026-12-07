@@ -23,6 +23,69 @@ const double tabletMinShortestSide = 600;
 /// comfortable reading width.
 const double twoPaneMinWidth = 720;
 
+/// Which shape a window is drawn in, when a host pins it instead of letting the
+/// size decide.
+///
+/// A pin changes the *shape* only — sidebar, content column, two panes. It does
+/// not touch the dialog metric a touch platform uses (`ViewScope.isMobile`
+/// stays the host's own call), so a phone pinned to the tablet shape keeps the
+/// same full-height sheets a real tablet gets.
+enum AdaptiveLayout {
+  /// Whatever the window is: a phone keeps the dock, a tablet the sidebar.
+  auto,
+
+  /// The tablet shape on any window: a sidebar down the start edge and, once
+  /// the window is at least [twoPaneMinWidth] wide, two panes.
+  tablet,
+
+  /// The phone shape on any window: the dock across the foot, one full column.
+  phone,
+}
+
+/// Pins [AdaptiveLayout] for every widget below it.
+///
+/// Optional by design: a host that installs none keeps the size-driven
+/// behaviour, and so do `prism_ui`'s own widget tests.
+class AdaptiveLayoutScope extends InheritedWidget {
+  const AdaptiveLayoutScope({
+    super.key,
+    required this.layout,
+    required super.child,
+  });
+
+  final AdaptiveLayout layout;
+
+  /// The pin in force, or [AdaptiveLayout.auto] when no scope is above
+  /// [context].
+  static AdaptiveLayout of(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<AdaptiveLayoutScope>()
+          ?.layout ??
+      AdaptiveLayout.auto;
+
+  @override
+  bool updateShouldNotify(AdaptiveLayoutScope oldWidget) =>
+      layout != oldWidget.layout;
+}
+
+/// Whether [size] alone asks for the tablet shape.
+///
+/// A touch device rotates, so its shortest side decides; a desktop window is
+/// resized instead of rotated, so its width does.
+bool isTabletSized(Size size) => isDesktopPlatform
+    ? size.width >= tabletMinShortestSide
+    : size.shortestSide >= tabletMinShortestSide;
+
+/// The shape [size] gets once [layout] has had its say.
+bool usesTabletLayoutFor(
+  Size size, {
+  AdaptiveLayout layout = AdaptiveLayout.auto,
+}) => switch (layout) {
+  AdaptiveLayout.auto => isTabletSized(size),
+  AdaptiveLayout.tablet => true,
+  AdaptiveLayout.phone => false,
+};
+
 /// The widest a picture or a video is drawn in a content column, so a wide
 /// column does not turn a 4:3 photo into something a screen tall.
 const double mediaMaxWidth = 720;
@@ -53,18 +116,20 @@ WindowSize windowSizeOf(double width) {
 /// used on touch platforms). `isDesktopPlatform` lives in
 /// `text_selection_controls.dart` and is already `defaultTargetPlatform`-based,
 /// so widget tests (which default to android) keep the touch rule.
+///
+/// An [AdaptiveLayoutScope] above the widget wins over the size: that is how a
+/// host offers a "tablet mode" switch on a phone, or keeps a tablet in the
+/// phone shape.
 extension AdaptiveView on BuildContext {
   WindowSize get windowSize => windowSizeOf(MediaQuery.sizeOf(this).width);
 
-  bool get usesNavigationRail {
-    final size = MediaQuery.sizeOf(this);
-    if (isDesktopPlatform) {
-      return size.width >= tabletMinShortestSide;
-    }
-    return size.shortestSide >= tabletMinShortestSide;
-  }
+  bool get usesNavigationRail => usesTabletLayoutFor(
+    MediaQuery.sizeOf(this),
+    layout: AdaptiveLayoutScope.of(this),
+  );
 
-  /// Whether a page can stand beside its own list.
+  /// Whether a page can stand beside its own list. A pinned tablet shape still
+  /// needs the width: two columns at 412 cannot be read.
   bool get canShowTwoPane =>
       usesNavigationRail && MediaQuery.sizeOf(this).width >= twoPaneMinWidth;
 

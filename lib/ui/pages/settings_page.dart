@@ -58,9 +58,16 @@ class SettingsPage extends StatelessWidget {
               FrostedListRow(
                 leading: const GlyphIcon(FrostedGlyphs.edit, size: 19),
                 title: const Text('自定义显示'),
-                subtitle: const Text('动态入口、回帖入口、无图模式、隐藏回复、评论区样式'),
+                subtitle: const Text('动态入口、回帖入口、无图模式、隐藏回复'),
                 trailing: const GlyphIcon(Glyphs.chevronForward, size: 16),
                 onPressed: () => openSettingsCustom(context),
+              ),
+              FrostedListRow(
+                leading: const GlyphIcon(FrostedGlyphs.comment, size: 19),
+                title: const Text('评论区样式'),
+                subtitle: Text(_commentSummary(settings)),
+                trailing: const GlyphIcon(Glyphs.chevronForward, size: 16),
+                onPressed: () => openSettingsComment(context),
               ),
               FrostedListRow(
                 leading: const GlyphIcon(FrostedGlyphs.sort, size: 19),
@@ -87,6 +94,19 @@ class SettingsPage extends StatelessWidget {
                 ),
                 trailing: const GlyphIcon(Glyphs.chevronForward, size: 16),
                 onPressed: () => openSettingsDock(context),
+              ),
+              FrostedListRow(
+                leading: const GlyphIcon(FrostedGlyphs.tablet, size: 19),
+                title: const Text('平板模式'),
+                subtitle: Text(_tabletSummary(context, settings)),
+                // 开关直接钉住当前形态；点整行可以在三种状态里选回「跟随屏幕」。
+                trailing: Switch(
+                  value: context.usesNavigationRail,
+                  onChanged: (on) => settings.setTabletLayout(
+                    on ? TabletLayout.tablet : TabletLayout.phone,
+                  ),
+                ),
+                onPressed: () => _pickTabletLayout(context, settings),
               ),
               FrostedListRow(
                 leading: const GlyphIcon(FrostedGlyphs.person, size: 19),
@@ -308,6 +328,51 @@ class SettingsPage extends StatelessWidget {
 /// 一级菜单副标题里的分类字号百分比。
 String _percent(FrostedSettings settings, FontCategory category) =>
     '${(settings.tuningOf(category).scale * 100).round()}%';
+
+/// 「评论区样式」一行的副标题：样式 + 松紧。
+String _commentSummary(FrostedSettings settings) {
+  final style = settings.commentStyle == CommentStyle.merged ? '融合' : '卡片';
+  final percent = (settings.commentSpacing * 100).round();
+  return percent == 100 ? '$style · 行距留白 100%' : '$style · 行距留白 $percent%';
+}
+
+/// 「平板模式」一行的副标题：先说形态从哪来，再说当前是哪种。
+String _tabletSummary(BuildContext context, FrostedSettings settings) {
+  final tablet = context.usesNavigationRail;
+  return switch (settings.tabletLayout) {
+    TabletLayout.auto => tablet
+        ? '跟随屏幕 · 当前是平板形态（侧栏 + 双栏）'
+        : '跟随屏幕 · 当前是手机形态（底栏 + 单栏）',
+    TabletLayout.tablet => '已强制平板：窄屏也用侧栏，宽 ≥ 720 才开双栏',
+    TabletLayout.phone => '已强制手机：平板也用底栏 + 单栏',
+  };
+}
+
+/// 选屏幕形态：跟随屏幕 / 总是平板 / 总是手机。
+Future<void> _pickTabletLayout(
+  BuildContext context,
+  FrostedSettings settings,
+) async {
+  final picked = await showFrostedChoices<TabletLayout>(
+    context,
+    title: '平板模式',
+    choices: [
+      for (final option in TabletLayout.values)
+        FrostedChoice(
+          value: option,
+          label: option.label,
+          subtitle: switch (option) {
+            TabletLayout.auto => '按屏幕尺寸自动切换：短边 ≥ 600 用平板形态',
+            TabletLayout.tablet => '任何屏幕都用侧栏；宽 ≥ 720 时再开双栏',
+            TabletLayout.phone => '任何屏幕都用底栏 + 单栏，铺满整屏',
+          },
+          selected: option == settings.tabletLayout,
+        ),
+    ],
+  );
+  if (picked == null) return;
+  await settings.setTabletLayout(picked);
+}
 
 /// 选通知的自动检查频率；关掉后只在打开通知中心 / 下拉时拉取。
 Future<void> _pickNotifyInterval(

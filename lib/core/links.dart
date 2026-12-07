@@ -86,11 +86,19 @@ TiebaLink parseTiebaLink(String raw) {
     return TiebaWebLink(trimmed);
   }
 
-  // 贴吧的跳转中转页，真实地址在 url 参数里，偶尔会被拼成 http://https://。
+  // 贴吧的跳转中转页，真实地址在 url 参数里，偶尔会被拼成 http://https:// 或省略协议。
   if (path == '/mo/q/checkurl') {
-    final real = uri.queryParameters['url'];
+    final real = uri.queryParameters['url']?.trim();
     if (real != null && real.isNotEmpty) {
-      return parseTiebaLink(real.replaceFirst('http://https://', 'https://'));
+      var normalized = real.replaceFirst('http://https://', 'https://');
+      if (normalized.startsWith('//')) {
+        normalized = 'https:$normalized';
+      } else if (!normalized.contains('://') &&
+          !normalized.contains(':') &&
+          normalized.contains('.')) {
+        normalized = 'https://$normalized';
+      }
+      return parseTiebaLink(normalized);
     }
   }
 
@@ -160,4 +168,86 @@ TiebaLink parseTiebaLink(String raw) {
   }
 
   return TiebaWebLink(trimmed);
+}
+
+const Set<String> _webViewNativeSchemes = {
+  '',
+  'http',
+  'https',
+  'about',
+  'data',
+  'blob',
+  'javascript',
+};
+
+const Set<String> _blockedLocalSchemes = {
+  'file',
+  'content',
+  'chrome',
+};
+
+/// 提取 URL 的小写 scheme；解析失败或无 scheme 返回空串。
+String urlSchemeOf(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return '';
+  return Uri.tryParse(trimmed)?.scheme.toLowerCase() ?? '';
+}
+
+/// WebView 原生能够自己处理的协议（网页、空白页、数据 URL 等）。
+bool isWebViewNativeScheme(String url) =>
+    _webViewNativeSchemes.contains(urlSchemeOf(url));
+
+/// 禁止交由外部应用或网页任意跳转的本地敏感协议。
+bool isBlockedLocalScheme(String url) =>
+    _blockedLocalSchemes.contains(urlSchemeOf(url));
+
+/// 第三方 App 自定义协议或系统协议（如 `bdnetdisk://`、`intent://`、`mailto:`、`tel:`）。
+///
+/// Android WebView 无法直接渲染这类地址，不拦截会把当前网页覆盖成
+/// `net::ERR_UNKNOWN_URL_SCHEME`；必须拦截并交由系统拉起对应应用。
+bool isExternalAppScheme(String url) {
+  final scheme = urlSchemeOf(url);
+  if (scheme.isEmpty) return false;
+  return !_webViewNativeSchemes.contains(scheme) &&
+      !_blockedLocalSchemes.contains(scheme);
+}
+
+/// 从 Android `intent://...#Intent;...;S.browser_fallback_url=...;end` 中提取 http(s) 回退网页。
+String? extractIntentFallbackUrl(String raw) {
+  final trimmed = raw.trim();
+  if (urlSchemeOf(trimmed) != 'intent') return null;
+  final hashIdx = trimmed.indexOf('#Intent;');
+  if (hashIdx < 0) return null;
+  final fragment = trimmed.substring(hashIdx + '#Intent;'.length);
+  for (final part in fragment.split(';')) {
+    const key = 'S.browser_fallback_url=';
+    if (!part.startsWith(key)) continue;
+    final encoded = part.substring(key.length);
+    if (encoded.isEmpty) return null;
+    try {
+      final decoded = Uri.decodeComponent(encoded).trim();
+      final scheme = urlSchemeOf(decoded);
+      if (scheme == 'http' || scheme == 'https') return decoded;
+    } on Object {
+      return null;
+    }
+  }
+  return null;
+}
+
+/// 当直接收到 `bdnetdisk://` / `baidunetdisk://` 分享链接且本机未装网盘 App 时，
+/// 还原对应的百度网盘手机网页地址，避免用户完全打不开。
+String? netdiskWebFallbackUrl(String raw) {
+  final uri = Uri.tryParse(raw.trim());
+  if (uri == null) return null;
+  final scheme = uri.scheme.toLowerCase();
+  if (scheme != 'bdnetdisk' && scheme != 'baidunetdisk') return null;
+  final surl = uri.queryParameters['surl']?.trim() ?? '';
+  if (surl.isEmpty) return null;
+  final clean = surl.startsWith('1') && surl.length > 20 ? surl.substring(1) : surl;
+  final pwd = uri.queryParameters['pwd']?.trim() ?? '';
+  return Uri.https('pan.baidu.com', '/wap/init', {
+    'surl': clean,
+    if (pwd.isNotEmpty) 'pwd': pwd,
+  }).toString();
 }

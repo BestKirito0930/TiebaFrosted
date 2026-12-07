@@ -113,6 +113,28 @@ String _trim(double value) {
 String joinMeta(List<String> parts) =>
     parts.where((part) => part.trim().isNotEmpty).join(' · ');
 
+/// 一层楼的元信息：用户名 · 楼层 · 时间 · IP属地。
+///
+/// 评论区的两种排版（卡片 / 融合）都走这一份：同一层楼在两种样式之间来回切，
+/// 这行字的顺序、内容与时间格式不该跟着变。融合样式曾经自己拼「@ID · 只到天」，
+/// 结果和卡片并排看像两套东西。
+String floorMetaLine({
+  String userName = '',
+  int floor = 0,
+  int time = 0,
+  String ipAddress = '',
+}) => joinMeta([
+  userName,
+  if (floor > 0) '$floor楼',
+  if (time > 0) formatTiebaTime(time),
+  ipAddress,
+]);
+
+/// 楼层元信息的字号：卡片与融合共用，别再各自挑 caption1 / footnote。
+TextStyle floorMetaStyle(BuildContext context) => AppTextStyle.footnote
+    .of(context)
+    .copyWith(color: context.colorScheme.onSurfaceVariant);
+
 String formatTiebaTime(int timestampSec, {DateTime? now}) {
   if (timestampSec <= 0) return '';
   final ms = timestampSec > 100000000000 ? timestampSec : timestampSec * 1000;

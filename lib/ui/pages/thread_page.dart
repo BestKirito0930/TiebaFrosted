@@ -656,12 +656,17 @@ class _ThreadPageState extends State<ThreadPage> {
     }
     if (!await ensureLoggedIn(context, reason: '登录后即可回复帖子')) return;
     if (!mounted) return;
+    final preview = quotePost == null
+        ? null
+        : richTextToPlainText(quotePost.content).trim();
     final ok = await openReply(
       context,
       forumId: _effectiveForumId,
       forumName: _effectiveForumName,
       threadId: widget.threadId,
       quotePostId: quotePost?.id,
+      quoteFloor: quotePost?.floor,
+      quotePreview: preview != null && preview.isNotEmpty ? preview : null,
       replyUid: quotePost?.author.id,
       replyUserName: quotePost?.author.displayName,
       tbs: _tbs,
@@ -1000,6 +1005,7 @@ class _ThreadPageState extends State<ThreadPage> {
       :hideReply,
       :autoHideBars,
       :commentStyle,
+      :commentSpacing,
       :showUsername,
       :hideMedia,
     ) = context
@@ -1010,6 +1016,7 @@ class _ThreadPageState extends State<ThreadPage> {
             bool hideReply,
             bool autoHideBars,
             CommentStyle commentStyle,
+            double commentSpacing,
             bool showUsername,
             bool hideMedia,
           })
@@ -1019,6 +1026,7 @@ class _ThreadPageState extends State<ThreadPage> {
             hideReply: s.hideReply,
             autoHideBars: s.topBarHidesOnScroll,
             commentStyle: s.commentStyle,
+            commentSpacing: s.commentSpacing,
             showUsername: s.showBothUsernameAndNickname,
             hideMedia: s.hideMedia,
           ),
@@ -1073,6 +1081,7 @@ class _ThreadPageState extends State<ThreadPage> {
             hideReply: hideReply,
             replyEnabled: replyEnabled,
             commentStyle: commentStyle,
+            commentSpacing: commentSpacing,
             showUsername: showUsername,
             hideMedia: hideMedia,
           ),
@@ -1108,6 +1117,7 @@ class _ThreadPageState extends State<ThreadPage> {
     required bool hideReply,
     required bool replyEnabled,
     required CommentStyle commentStyle,
+    required double commentSpacing,
     required bool showUsername,
     required bool hideMedia,
   }) {
@@ -1148,6 +1158,7 @@ class _ThreadPageState extends State<ThreadPage> {
                     // 标题并进主楼正文首行，不再单独占一块。
                     leadingTitle: _thread.displayTitle,
                     commentStyle: commentStyle,
+                    spacing: commentSpacing,
                     showUsername: showUsername,
                     hideMedia: hideMedia,
                     onAuthorTap: _firstFloor!.author.id > 0
@@ -1240,8 +1251,10 @@ class _ThreadPageState extends State<ThreadPage> {
               padding: const EdgeInsets.symmetric(horizontal: 14),
               sliver: SliverList.separated(
                 itemCount: _posts.length,
+                // 楼层之间的竖直间隙：卡片是一张张卡面，缝隙窄；融合靠留白分层，
+                // 松一点。基准值再乘上设置里的「行距与留白」。
                 separatorBuilder: (_, _) => SizedBox(
-                  height: commentStyle == CommentStyle.merged ? 18 : 10,
+                  height: floorGapFor(commentStyle, commentSpacing),
                 ),
                 itemBuilder: (context, i) {
                   final post = _posts[i];
@@ -1250,6 +1263,7 @@ class _ThreadPageState extends State<ThreadPage> {
                     post: post,
                     lzUserId: _lzUserId,
                     commentStyle: commentStyle,
+                    spacing: commentSpacing,
                     showUsername: showUsername,
                     hideMedia: hideMedia,
                     onAuthorTap: post.author.id > 0
@@ -1380,21 +1394,24 @@ class _BottomReplyBar extends StatelessWidget {
             constraints: const BoxConstraints(maxWidth: _replyBoxMaxWidth),
             child: SizedBox(
               width: double.infinity,
-              child: FrostedTapSurface(
-                onPressed: onReplyTap,
-                pill: true,
-                fill: SurfaceLevel.card.colorOf(scheme),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 10,
-                  ),
-                  child: Text(
-                    '说点什么...',
-                    textAlign: TextAlign.center,
-                    style: AppTextStyle.subheadline
-                        .of(context)
-                        .copyWith(color: scheme.onSurfaceVariant),
+              child: PressScale(
+                scale: 0.98,
+                child: FrostedTapSurface(
+                  onPressed: onReplyTap,
+                  pill: true,
+                  fill: SurfaceLevel.card.colorOf(scheme),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 10,
+                    ),
+                    child: Text(
+                      '说点什么...',
+                      textAlign: TextAlign.center,
+                      style: AppTextStyle.subheadline
+                          .of(context)
+                          .copyWith(color: scheme.onSurfaceVariant),
+                    ),
                   ),
                 ),
               ),
@@ -1535,17 +1552,20 @@ class _SpeakButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
-    return FrostedTapSurface(
-      onPressed: onPressed,
-      pill: true,
-      fill: scheme.primary.withValues(alpha: 0.14),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        child: Text(
-          '发言',
-          style: AppTextStyle.subheadline
-              .of(context)
-              .copyWith(color: scheme.primary, fontWeight: FontWeight.w600),
+    return PressScale(
+      scale: 0.94,
+      child: FrostedTapSurface(
+        onPressed: onPressed,
+        pill: true,
+        fill: scheme.primary.withValues(alpha: 0.14),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          child: Text(
+            '发言',
+            style: AppTextStyle.subheadline
+                .of(context)
+                .copyWith(color: scheme.primary, fontWeight: FontWeight.w600),
+          ),
         ),
       ),
     );

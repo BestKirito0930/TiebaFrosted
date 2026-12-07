@@ -7,6 +7,7 @@ import 'package:tieba_frosted/core/html_text.dart';
 import 'package:tieba_frosted/core/links.dart';
 import 'package:tieba_frosted/core/proto_wire.dart';
 import 'package:tieba_frosted/core/signer.dart';
+import 'package:tieba_frosted/ui/pages/web_page.dart';
 import 'package:tieba_frosted/ui/widgets/profile_header.dart';
 
 void main() {
@@ -351,6 +352,113 @@ void main() {
           reason: 'avatar must not ride up over the collapsed bar',
         );
       }
+    });
+  });
+
+  group('External app schemes & WebView navigation policy', () {
+    test('classifies web, blocked local, and external app schemes accurately', () {
+      expect(isWebViewNativeScheme('https://pan.baidu.com/s/1abc'), isTrue);
+      expect(isWebViewNativeScheme('about:blank'), isTrue);
+      expect(isWebViewNativeScheme('javascript:void(0)'), isTrue);
+      expect(isWebViewNativeScheme('bdnetdisk://n/action.SHARE_LINK?surl=abc'), isFalse);
+
+      expect(isBlockedLocalScheme('file:///etc/passwd'), isTrue);
+      expect(isBlockedLocalScheme('content://com.example/a'), isTrue);
+      expect(isBlockedLocalScheme('bdnetdisk://n/action.SHARE_LINK'), isFalse);
+
+      expect(
+        isExternalAppScheme('bdnetdisk://n/action.SHARE_LINK?m_n_v=8.3.0&surl=zbop2TUAqAxfcVliGmw3sg'),
+        isTrue,
+      );
+      expect(isExternalAppScheme('intent://share#Intent;scheme=bdnetdisk;end'), isTrue);
+      expect(isExternalAppScheme('mailto:a@b.com'), isTrue);
+      expect(isExternalAppScheme('https://pan.baidu.com/s/1abc'), isFalse);
+      expect(isExternalAppScheme('file:///sdcard/a.txt'), isFalse);
+    });
+
+    test('extracts intent browser_fallback_url and netdisk mobile web fallback', () {
+      const intentUrl =
+          'intent://share#Intent;scheme=bdnetdisk;package=com.baidu.netdisk;'
+          'S.browser_fallback_url=https%3A%2F%2Fpan.baidu.com%2Fwap%2Finit%3Fsurl%3Dzbop2TUAqAxfcVliGmw3sg;end';
+      expect(
+        extractIntentFallbackUrl(intentUrl),
+        'https://pan.baidu.com/wap/init?surl=zbop2TUAqAxfcVliGmw3sg',
+      );
+      expect(
+        extractIntentFallbackUrl(
+          'intent://x#Intent;S.browser_fallback_url=javascript%3Aalert(1);end',
+        ),
+        isNull,
+      );
+
+      expect(
+        netdiskWebFallbackUrl(
+          'bdnetdisk://n/action.SHARE_LINK?m_n_v=8.3.0&surl=zbop2TUAqAxfcVliGmw3sg&pwd=66Vb',
+        ),
+        'https://pan.baidu.com/wap/init?surl=zbop2TUAqAxfcVliGmw3sg&pwd=66Vb',
+      );
+      expect(netdiskWebFallbackUrl('https://pan.baidu.com/s/1abc'), isNull);
+    });
+
+    test('intercepts bdnetdisk:// in both main frame and iframe even when useWebView is true', () {
+      const netdiskScheme =
+          'bdnetdisk://n/action.SHARE_LINK?m_n_v=8.3.0&surl=zbop2TUAqAxfcVliGmw3sg';
+      expect(
+        decideWebNavigation(
+          url: netdiskScheme,
+          isMainFrame: true,
+          useWebView: true,
+        ),
+        WebNavAction.openExternalScheme,
+      );
+      expect(
+        decideWebNavigation(
+          url: netdiskScheme,
+          isMainFrame: false,
+          useWebView: true,
+        ),
+        WebNavAction.openExternalScheme,
+      );
+      expect(
+        decideWebNavigation(
+          url: 'https://pan.baidu.com/wap/init?surl=zbop2TUAqAxfcVliGmw3sg',
+          isMainFrame: true,
+          useWebView: true,
+        ),
+        WebNavAction.allow,
+      );
+      expect(
+        decideWebNavigation(
+          url: 'https://pan.baidu.com/wap/init?surl=zbop2TUAqAxfcVliGmw3sg',
+          isMainFrame: true,
+          useWebView: false,
+        ),
+        WebNavAction.openExternalBrowser,
+      );
+      expect(
+        decideWebNavigation(
+          url: 'https://pan.baidu.com/static/iframe.html',
+          isMainFrame: false,
+          useWebView: false,
+        ),
+        WebNavAction.allow,
+      );
+      expect(
+        decideWebNavigation(
+          url: 'com.baidu.tieba://unidispatch/pb?tid=123456',
+          isMainFrame: true,
+          useWebView: true,
+        ),
+        WebNavAction.openInTiebaApp,
+      );
+      expect(
+        decideWebNavigation(
+          url: 'file:///sdcard/test.html',
+          isMainFrame: true,
+          useWebView: true,
+        ),
+        WebNavAction.blockSilently,
+      );
     });
   });
 }

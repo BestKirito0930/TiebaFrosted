@@ -103,9 +103,18 @@
     <queries>
         <package android:name="com.baidu.tieba"/>
         <package android:name="com.baidu.tieba_mini"/>
+        <package android:name="com.baidu.netdisk"/>
         <intent>
             <action android:name="android.intent.action.VIEW"/>
             <data android:scheme="com.baidu.tieba"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="bdnetdisk"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="baidunetdisk"/>
         </intent>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>

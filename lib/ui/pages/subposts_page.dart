@@ -20,7 +20,7 @@ import '../widgets/press_scale.dart';
 import '../widgets/refresh.dart';
 import '../widgets/subpost_tile.dart';
 
-/// 楼中楼详情页（含内联快捷回复输入栏）。
+/// 楼中楼详情页（点击楼中楼评论或底栏回复条均弹出半屏回复框）。
 class SubPostsPage extends StatefulWidget {
   const SubPostsPage({
     super.key,
@@ -49,7 +49,6 @@ class SubPostsPage extends StatefulWidget {
 
 class _SubPostsPageState extends State<SubPostsPage> {
   final ScrollController _scroll = ScrollController();
-  final TextEditingController _input = TextEditingController();
 
   TiebaPost? _parentPost;
   List<TiebaSubPost> _subPosts = [];
@@ -57,14 +56,11 @@ class _SubPostsPageState extends State<SubPostsPage> {
   int _page = 1;
   bool _loading = true;
   bool _loadingMore = false;
-  bool _sending = false;
   String _tbs = '';
   String? _error;
 
   /// 下一页失败：底部显示重试入口，避免停在第一批回复上没有任何提示。
   String? _loadMoreError;
-
-  TiebaSubPost? _replyTarget;
 
   @override
   void initState() {
@@ -80,7 +76,6 @@ class _SubPostsPageState extends State<SubPostsPage> {
   @override
   void dispose() {
     _scroll.dispose();
-    _input.dispose();
     super.dispose();
   }
 
@@ -197,44 +192,32 @@ class _SubPostsPageState extends State<SubPostsPage> {
     return (images: const <RichImageNode>[], hasMore: _hasMore);
   }
 
-  Future<void> _sendInlineReply() async {
+  Future<void> _openSubPostReply({TiebaSubPost? target}) async {
     if (context.read<FrostedSettings>().hideReplyComposer) {
       showFrostedToast(context, '回帖入口已隐藏，可在「设置 → 自定义显示」重新开启');
       return;
     }
-    final text = _input.text.trim();
-    if (text.isEmpty || _sending) return;
     if (!await ensureLoggedIn(context, reason: '登录后即可回复楼中楼')) return;
     if (!mounted) return;
-
-    setState(() => _sending = true);
-    try {
-      final target = _replyTarget;
-      final finalContent = target != null
-          ? '回复 ${target.author.displayName} :$text'
-          : text;
-      await context.read<TiebaRepo>().reply(
-        forumId: widget.forumId,
-        forumName: widget.forumName,
-        threadId: widget.threadId,
-        content: finalContent,
-        quotePostId: widget.postId,
-        subPostId: target?.id,
-        replyUid: target?.author.id ?? _parentPost?.author.id,
-        tbsOverride: _tbs,
-      );
-      if (!mounted) return;
-      _input.clear();
-      setState(() {
-        _sending = false;
-        _replyTarget = null;
-      });
-      showFrostedToast(context, '回复成功');
+    final parent = _parentPost;
+    final preview = target != null
+        ? richTextToPlainText(target.content).trim()
+        : (parent != null ? richTextToPlainText(parent.content).trim() : '');
+    final ok = await openReply(
+      context,
+      forumId: widget.forumId,
+      forumName: widget.forumName,
+      threadId: widget.threadId,
+      quotePostId: widget.postId,
+      quoteFloor: target == null ? parent?.floor : null,
+      quotePreview: preview.isNotEmpty ? preview : null,
+      subPostId: target?.id,
+      replyUid: target?.author.id ?? parent?.author.id,
+      replyUserName: target?.author.displayName ?? parent?.author.displayName,
+      tbs: _tbs,
+    );
+    if (ok == true && mounted) {
       unawaited(_load(refresh: true));
-    } on Object catch (e) {
-      if (!mounted) return;
-      setState(() => _sending = false);
-      await handleWriteFailure(context, e);
     }
   }
 
@@ -301,8 +284,13 @@ class _SubPostsPageState extends State<SubPostsPage> {
     final floorNum = _parentPost?.floor ?? 0;
     final title = floorNum > 0 ? '$floorNum楼的回复' : '楼中楼';
     final scheme = context.colorScheme;
-    final (:commentStyle, :hideReplyComposer, :showUsername, :hideMedia) =
-        context
+    final (
+      :commentStyle,
+      :hideReplyComposer,
+      :showUsername,
+      :hideMedia,
+      :commentSpacing,
+    ) = context
             .select<
               FrostedSettings,
               ({
@@ -310,6 +298,7 @@ class _SubPostsPageState extends State<SubPostsPage> {
                 bool hideReplyComposer,
                 bool showUsername,
                 bool hideMedia,
+                double commentSpacing,
               })
             >(
               (s) => (
@@ -317,6 +306,7 @@ class _SubPostsPageState extends State<SubPostsPage> {
                 hideReplyComposer: s.hideReplyComposer,
                 showUsername: s.showBothUsernameAndNickname,
                 hideMedia: s.hideMedia,
+                commentSpacing: s.commentSpacing,
               ),
             );
     final merged = commentStyle == CommentStyle.merged;
@@ -324,39 +314,54 @@ class _SubPostsPageState extends State<SubPostsPage> {
 
     return FrostedPage(
       title: title,
-      resizeToAvoidBottomInset: true,
+      resizeToAvoidBottomInset: false,
       // 「隐藏回帖功能」时整条输入栏收起，楼中楼只看不写。
       foot: hideReplyComposer
           ? null
           : FrostedBlurBar(
               child: Padding(
-                padding: EdgeInsets.fromLTRB(14, 8, 10, bottom + 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _input,
-                        decoration: InputDecoration(
-                          hintText: _replyTarget != null
-                              ? '回复 ${_replyTarget!.author.displayName}...'
-                              : '回复楼层...',
+                padding: EdgeInsets.fromLTRB(14, 8, 14, bottom + 8),
+                child: Center(
+                  heightFactor: 1,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 460),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: PressScale(
+                        scale: 0.98,
+                        child: FrostedTapSurface(
+                          key: const ValueKey('subposts-reply-bar'),
+                          onPressed: () => unawaited(_openSubPostReply()),
+                          pill: true,
+                          fill: SurfaceLevel.card.colorOf(scheme),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 10,
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                GlyphIcon(
+                                  FrostedGlyphs.comment,
+                                  size: 16,
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  floorNum > 0 ? '回复 $floorNum楼...' : '回复楼层...',
+                                  style: AppTextStyle.subheadline
+                                      .of(context)
+                                      .copyWith(color: scheme.onSurfaceVariant),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
-                        onSubmitted: (_) => _sendInlineReply(),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    IconButton(
-                      onPressed: _sending ? null : _sendInlineReply,
-                      tooltip: '发送',
-                      icon: _sending
-                          ? const ActivityIndicator(size: 18)
-                          : GlyphIcon(
-                              FrostedGlyphs.send,
-                              size: 20,
-                              color: scheme.primary,
-                            ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -398,6 +403,7 @@ class _SubPostsPageState extends State<SubPostsPage> {
                                   lzUserId: widget.lzUserId,
                                   isFirstFloor: true,
                                   commentStyle: commentStyle,
+                                  spacing: commentSpacing,
                                   showUsername: showUsername,
                                   hideMedia: hideMedia,
                                   onAuthorTap: _parentPost!.author.id > 0
@@ -472,8 +478,9 @@ class _SubPostsPageState extends State<SubPostsPage> {
                                     : null,
                                 onReplyTap: hideReplyComposer
                                     ? null
-                                    : () =>
-                                          setState(() => _replyTarget = sub),
+                                    : () => unawaited(
+                                        _openSubPostReply(target: sub),
+                                      ),
                                 onLongPress: () => _copySubPost(sub),
                                 onAgreeTap: () => _toggleSubAgree(i),
                                 onLinkTap: (url) => openTiebaUrl(context, url),
