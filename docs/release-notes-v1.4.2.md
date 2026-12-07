@@ -98,7 +98,7 @@ CI 会额外产出一个**未签名 IPA**（`TiebaFrosted-1.4.2-25-unsigned.ipa`
 
 - `flutter analyze`：No issues
 - `flutter test`：**369 个用例全绿**（1.4.1 是 338，本版新增 31：回复面板、评论区样式与行距、平板模式、外链协议）
-- Android：release 包在 Android 14 模拟器上走查（两栏/单栏、卡片/融合、回复面板、外链跳转、设置各项落盘）
+- Android：release 包在 Android 14 模拟器上安装、启动，抽查首页两栏/单栏与设置项落盘；回复面板、卡片/融合、行距滑杆、外链跳转在前面几轮的 debug 构建上逐项走查过（同一份代码）
 - Windows：release 包在本机 Windows 11 上验证启动、窗口缩放与快捷键；MSIX 沿用 1.4.1 证书，覆盖升级路径已验证签名一致
 - **iOS：无实机，未验证**（见上文）
 
