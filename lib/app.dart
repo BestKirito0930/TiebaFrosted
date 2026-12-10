@@ -142,11 +142,8 @@ class _TiebaFrostedAppState extends State<TiebaFrostedApp> {
     if (_themes.length > 16) _themes.clear();
     return _themes.putIfAbsent(
       key,
-      () => frostedTheme(
-        brightness: brightness,
-        accentArgb: argb,
-        style: style,
-      ),
+      () =>
+          frostedTheme(brightness: brightness, accentArgb: argb, style: style),
     );
   }
 
@@ -193,6 +190,8 @@ class _TiebaFrostedAppState extends State<TiebaFrostedApp> {
               double fontScale,
               LiquidGlassLevel liquidGlass,
               TabletLayout tabletLayout,
+              double cornerScale,
+              bool reduceMotion,
             })
           >(
             selector: (_, s) => (
@@ -203,6 +202,10 @@ class _TiebaFrostedAppState extends State<TiebaFrostedApp> {
               liquidGlass: s.liquidGlass,
               // 屏幕形态变了要整棵树换骨架，所以它得在订阅里。
               tabletLayout: s.tabletLayout,
+              // 圆角是一个 InheritedWidget，改它时只让读圆角的部件重建。
+              cornerScale: s.cornerScale,
+              // 动效开关要传进 MediaQuery，整棵树按它决定动画时长。
+              reduceMotion: s.reduceMotion,
             ),
             child: const FrostedShell(),
             builder: (context, slice, shell) {
@@ -216,57 +219,71 @@ class _TiebaFrostedAppState extends State<TiebaFrostedApp> {
                 LiquidGlassLevel.standard => LiquidGlassQuality.standard,
                 LiquidGlassLevel.ultra => LiquidGlassQuality.ultra,
               };
-              return PrismApp(
-                title: 'TiebaFrosted',
-                navigatorKey: _navigatorKey,
-                debugShowCheckedModeBanner: false,
-                theme: _themeFor(Brightness.light),
-                darkTheme: _themeFor(Brightness.dark),
-                themeMode: themeMode,
-                textScale: slice.fontScale,
-                minTextScale: 0.85,
-                maxTextScale: 1.3,
-                liquidGlass: liquidGlass,
-                localizationsDelegates: FrostedUiLocalizations.delegates,
-                supportedLocales: const [Locale('zh', 'CN')],
-                locale: const Locale('zh', 'CN'),
-                builder: (context, child) {
-                  final size = MediaQuery.sizeOf(context);
-                  // 平板模式（设置 → 平板模式）决定这一棵树的**形态**：
-                  // auto 交给尺寸（桌面看宽度、触屏看短边），tablet / phone 直接钉死。
-                  // 弹窗口径（ViewScope.isMobile）只跟桌面有关：触屏设备无论手机还是
-                  // 平板都用手机口径的弹窗，钉成平板的手机也一样，否则同一份布局会在
-                  // 两种设备上长得不一样。
-                  final layout = switch (slice.tabletLayout) {
-                    TabletLayout.auto => AdaptiveLayout.auto,
-                    TabletLayout.tablet => AdaptiveLayout.tablet,
-                    TabletLayout.phone => AdaptiveLayout.phone,
-                  };
-                  final tablet = usesTabletLayoutFor(size, layout: layout);
-                  final mobile = frostedIsDesktop ? !tablet : true;
-                  final content = AdaptiveLayoutScope(
-                    layout: layout,
-                    child: ViewScope(
-                      size: size,
-                      isMobile: mobile,
-                      child: child ?? const SizedBox.shrink(),
-                    ),
-                  );
-                  if (frostedIsDesktop) {
-                    // 桌面沿用 PrismApp 外层那套 BaseScrollBehavior：dragDevices
-                    // 含鼠标、Scrollbar.ambient 常显。这里的手机行为（Clamping +
-                    // 关掉 overscroll）会把滚动条一起吃掉。
-                    return DesktopShortcuts(
-                      navigatorKey: _navigatorKey,
-                      child: RightClickLongPress(child: content),
+              return AppCorners(
+                scale: slice.cornerScale,
+                child: PrismApp(
+                  title: 'TiebaFrosted',
+                  navigatorKey: _navigatorKey,
+                  debugShowCheckedModeBanner: false,
+                  theme: _themeFor(Brightness.light),
+                  darkTheme: _themeFor(Brightness.dark),
+                  themeMode: themeMode,
+                  textScale: slice.fontScale,
+                  minTextScale: 0.85,
+                  maxTextScale: 1.3,
+                  liquidGlass: liquidGlass,
+                  localizationsDelegates: FrostedUiLocalizations.delegates,
+                  supportedLocales: const [Locale('zh', 'CN')],
+                  locale: const Locale('zh', 'CN'),
+                  builder: (context, child) {
+                    final size = MediaQuery.sizeOf(context);
+                    // 平板模式（设置 → 平板模式）决定这一棵树的**形态**：
+                    // auto 交给尺寸（桌面看宽度、触屏看短边），tablet / phone 直接钉死。
+                    // 弹窗口径（ViewScope.isMobile）只跟桌面有关：触屏设备无论手机还是
+                    // 平板都用手机口径的弹窗，钉成平板的手机也一样，否则同一份布局会在
+                    // 两种设备上长得不一样。
+                    final layout = switch (slice.tabletLayout) {
+                      TabletLayout.auto => AdaptiveLayout.auto,
+                      TabletLayout.tablet => AdaptiveLayout.tablet,
+                      TabletLayout.phone => AdaptiveLayout.phone,
+                    };
+                    final tablet = usesTabletLayoutFor(size, layout: layout);
+                    final mobile = frostedIsDesktop ? !tablet : true;
+                    final reduceMotion =
+                        (MediaQuery.maybeDisableAnimationsOf(context) ??
+                            false) ||
+                        slice.reduceMotion;
+                    // 包在 PrismApp 的 builder 里：Navigator、弹窗、底栏和所有
+                    // 页面都在它下面，MediaQuery.disableAnimations 一改就一起生效。
+                    final content = MediaQuery(
+                      data: MediaQuery.of(
+                        context,
+                      ).copyWith(disableAnimations: reduceMotion),
+                      child: AdaptiveLayoutScope(
+                        layout: layout,
+                        child: ViewScope(
+                          size: size,
+                          isMobile: mobile,
+                          child: child ?? const SizedBox.shrink(),
+                        ),
+                      ),
                     );
-                  }
-                  return ScrollConfiguration(
-                    behavior: const _FrostedScrollBehavior(),
-                    child: content,
-                  );
-                },
-                home: shell,
+                    if (frostedIsDesktop) {
+                      // 桌面沿用 PrismApp 外层那套 BaseScrollBehavior：dragDevices
+                      // 含鼠标、Scrollbar.ambient 常显。这里的手机行为（Clamping +
+                      // 关掉 overscroll）会把滚动条一起吃掉。
+                      return DesktopShortcuts(
+                        navigatorKey: _navigatorKey,
+                        child: RightClickLongPress(child: content),
+                      );
+                    }
+                    return ScrollConfiguration(
+                      behavior: const _FrostedScrollBehavior(),
+                      child: content,
+                    );
+                  },
+                  home: shell,
+                ),
               );
             },
           ),

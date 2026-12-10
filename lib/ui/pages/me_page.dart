@@ -124,7 +124,7 @@ class _MePageState extends State<MePage> {
       body: ChromeScrollListener(
         onHiddenChanged: chrome.setHidden,
         enabled: context.select<FrostedSettings, bool>(
-          (s) => s.topBarHidesOnScroll,
+          (s) => s.chromeHidesOnScroll,
         ),
         child: FrostedRefresh(
           topInset: topInset + 12,
@@ -475,7 +475,7 @@ class _StatButton extends StatelessWidget {
     final scheme = context.colorScheme;
     return FrostedTapSurface(
       onPressed: onTap,
-      radius: AppCorner.sm,
+      radius: context.corner(AppCorner.sm),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         child: Column(
@@ -529,7 +529,7 @@ class _GuestMeView extends StatelessWidget {
       body: ChromeScrollListener(
         onHiddenChanged: chrome.setHidden,
         enabled: context.select<FrostedSettings, bool>(
-          (s) => s.topBarHidesOnScroll,
+          (s) => s.chromeHidesOnScroll,
         ),
         child: LayoutBuilder(
           builder: (context, viewport) => SingleChildScrollView(

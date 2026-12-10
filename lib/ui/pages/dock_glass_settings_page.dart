@@ -9,7 +9,9 @@ import '../widgets/glyphs.dart';
 import '../widgets/remote_image.dart';
 import '../widgets/segmented_capsule.dart';
 
-/// 底栏液态玻璃调节页：上方为可滚动《银河系搭车客指南》选段与高对比色卡预览流 + 真实可拖拽底栏，下方为风格切换与双滑块控制区。
+/// 液态玻璃调节页：上方为可滚动《银河系搭车客指南》选段与高对比色卡预览流 + 真实可拖拽底栏，下方为风格切换与双滑块控制区。
+///
+/// 同一套档位、磨砂与折射会同步到顶栏，所以这里调的是「顶栏 + 底栏」共用的玻璃。
 ///
 /// 拖动滑块时先驱动局部状态实现 60fps 零闪烁预览，松手、点击预设或退出页面时统一落盘。
 class DockGlassSettingsPage extends StatefulWidget {
@@ -47,11 +49,8 @@ class _DockGlassSettingsPageState extends State<DockGlassSettingsPage> {
 
   NavigationDockGlassStyle get _previewGlassStyle =>
       _style == DockGlassPreset.crystal
-          ? NavigationDockGlassStyle.crystal(
-              frost: _frost,
-              refraction: _refraction,
-            )
-          : const NavigationDockGlassStyle.prism();
+      ? NavigationDockGlassStyle.crystal(frost: _frost, refraction: _refraction)
+      : const NavigationDockGlassStyle.prism();
 
   @override
   void initState() {
@@ -170,7 +169,7 @@ class _DockGlassSettingsPageState extends State<DockGlassSettingsPage> {
     final isCrystal = glassEnabled && _style == DockGlassPreset.crystal;
 
     return FrostedPage(
-      title: '底栏液态玻璃',
+      title: '顶栏与底栏液态玻璃',
       actions: [
         if (_isModified)
           TextButton(onPressed: _reset, child: const Text('恢复默认')),
@@ -207,8 +206,7 @@ class _DockGlassSettingsPageState extends State<DockGlassSettingsPage> {
                                   child: _previewCards[cardIndex],
                                 );
                               },
-                              childCount:
-                                  _previewCards.length * _backwardLoops,
+                              childCount: _previewCards.length * _backwardLoops,
                             ),
                           ),
                           SliverList(
@@ -216,8 +214,7 @@ class _DockGlassSettingsPageState extends State<DockGlassSettingsPage> {
                             delegate: SliverChildBuilderDelegate(
                               (context, index) {
                                 final card =
-                                    _previewCards[index %
-                                        _previewCards.length];
+                                    _previewCards[index % _previewCards.length];
                                 if (index == 0) {
                                   return Padding(
                                     padding: EdgeInsets.fromLTRB(
@@ -247,8 +244,7 @@ class _DockGlassSettingsPageState extends State<DockGlassSettingsPage> {
                                   child: card,
                                 );
                               },
-                              childCount:
-                                  _previewCards.length * _forwardLoops,
+                              childCount: _previewCards.length * _forwardLoops,
                             ),
                           ),
                           SliverToBoxAdapter(
@@ -334,7 +330,7 @@ class _PreviewHint extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(left: 4),
       child: Text(
-        '实时预览 · 可上下循环滑动中英选段让底栏扫过任意卡片，并拖动底栏体验折射',
+        '实时预览 · 这里的磨砂与折射同时作用于顶栏和底栏；上下滑动选段、拖动底栏体验折射',
         style: AppTextStyle.footnote
             .of(context, emphasized: true)
             .copyWith(color: context.colorScheme.onSurfaceVariant),
@@ -594,7 +590,7 @@ class _SpectrumPreviewCard extends StatelessWidget {
                         Color(0xFFFF7A45),
                       ],
               ),
-              shape: AppShape.all(AppCorner.md),
+              shape: AppShape.all(context.corner(AppCorner.md)),
             ),
             padding: const EdgeInsets.all(14),
             child: Column(
@@ -693,7 +689,7 @@ class _ColorRibbonPreviewCard extends StatelessWidget {
                     height: 54,
                     decoration: ShapeDecoration(
                       color: _swatches[i],
-                      shape: AppShape.all(AppCorner.sm),
+                      shape: AppShape.all(context.corner(AppCorner.sm)),
                     ),
                   ),
                 ),
@@ -720,7 +716,7 @@ class _DarkContrastPreviewCard extends StatelessWidget {
           end: Alignment.bottomRight,
           colors: [Color(0xFF141824), Color(0xFF1E293B), Color(0xFF0F172A)],
         ),
-        shape: AppShape.all(AppCorner.lg),
+        shape: AppShape.all(context.corner(AppCorner.lg)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -872,19 +868,18 @@ class _ControlPanel extends StatelessWidget {
     final scheme = context.colorScheme;
     final frostPct = (frost * 100).round();
     final refractPct = (refraction * 100).round();
-    final controlScaler = MediaQuery.textScalerOf(context).clamp(
-      minScaleFactor: 0.9,
-      maxScaleFactor: 1.1,
-    );
+    final controlScaler = MediaQuery.textScalerOf(
+      context,
+    ).clamp(minScaleFactor: 0.9, maxScaleFactor: 1.1);
 
     return MediaQuery(
       data: MediaQuery.of(context).copyWith(textScaler: controlScaler),
       child: Container(
         decoration: ShapeDecoration(
           color: context.surfaceLevel.next.colorOf(scheme),
-          shape: const RoundedSuperellipseBorder(
+          shape: RoundedSuperellipseBorder(
             borderRadius: BorderRadius.vertical(
-              top: Radius.circular(AppCorner.xl),
+              top: Radius.circular(context.corner(AppCorner.xl)),
             ),
           ),
           shadows: [
@@ -910,7 +905,7 @@ class _ControlPanel extends StatelessWidget {
                 ),
                 decoration: ShapeDecoration(
                   color: scheme.primary.withValues(alpha: 0.10),
-                  shape: AppShape.all(AppCorner.md),
+                  shape: AppShape.all(context.corner(AppCorner.md)),
                 ),
                 child: Row(
                   children: [
@@ -945,10 +940,9 @@ class _ControlPanel extends StatelessWidget {
             if (style == DockGlassPreset.prism) ...[
               Text(
                 '当前使用 Prism 默认磨砂胶囊，在密集文字上方保持高对比度。切换到「清透液态玻璃」后可分别调节磨砂程度与边缘折射强度。',
-                style: AppTextStyle.footnote.of(context).copyWith(
-                  color: scheme.onSurfaceVariant,
-                  height: 1.45,
-                ),
+                style: AppTextStyle.footnote
+                    .of(context)
+                    .copyWith(color: scheme.onSurfaceVariant, height: 1.45),
               ),
               const SizedBox(height: 10),
               FilledButton(

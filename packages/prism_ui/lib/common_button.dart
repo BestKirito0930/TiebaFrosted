@@ -3,6 +3,7 @@ import 'dart:ui' show clampDouble, lerpDouble;
 
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/app_corners.dart';
 import 'package:prism_ui/card_surface.dart';
 import 'package:prism_ui/press_surface.dart';
 import 'package:prism_ui/shape.dart';
@@ -360,7 +361,7 @@ abstract class _LabelButton extends StatelessWidget {
       backgroundColor: colors.background,
       textStyle: textStyle,
       side: colors.side,
-      shape: AppShape.full,
+      shape: AppShape.all(context.corner(AppCorner.full)),
       padding: _paddingOf(textScale),
       minimumSize: const Size(64, 40),
       maximumSize: Size.infinite,

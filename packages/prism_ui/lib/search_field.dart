@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/app_corners.dart';
 import 'package:prism_ui/button.dart';
 import 'package:prism_ui/common_button.dart';
 import 'package:prism_ui/focus.dart';
@@ -75,7 +76,9 @@ class _SearchFieldState extends State<SearchField> {
     final localizations = UiLocalizations.of(context);
     final colorScheme = Theme.of(context).colorScheme;
     final remote = RemoteFocusAdapter.isEnabledOf(context);
-    final pill = AppShape.input.copyWith(borderRadius: AppRadius.full);
+    final pill = AppShape.input.copyWith(
+      borderRadius: BorderRadius.circular(context.corner(AppCorner.full)),
+    );
     final trailing = widget.trailing;
     return ListenableBuilder(
       listenable: Listenable.merge([_controller, FocusMovedByKey.instance]),

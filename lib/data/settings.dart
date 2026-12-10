@@ -37,6 +37,22 @@ enum TabletLayout {
   final String label;
 }
 
+/// 底栏外观：悬浮药丸，或者贴底通栏。
+///
+/// 「悬浮式」是 iOS 风格的一片胶囊，左右和底部都留白，滚动内容能从它下面
+/// 透出来；「固定式」是一条通栏，左右贴边、底边贴住屏幕（手势条的安全区
+/// 留在栏内），选中格戴一层淡淡的强调色。两者共用同一组格子、顺序与图标，
+/// 只换外壳，切回任意一边都不会影响当前停在哪一页。
+enum DockLayout {
+  floating('悬浮式'),
+  fixed('固定式');
+
+  const DockLayout(this.label);
+
+  /// 设置页里给用户看的名字。
+  final String label;
+}
+
 /// 通知中心的自动检查频率（[minutes] 为 0 表示只在打开时拉取）。
 enum NotifyInterval {
   off(0, '关闭（只在下拉时拉取）'),
@@ -113,7 +129,7 @@ String dockGlassSummary({
   required double frost,
   required double refraction,
 }) {
-  if (!glassEnabled) return '已关闭（需先开启底栏液态玻璃）';
+  if (!glassEnabled) return '已关闭（需先开启液态玻璃）';
   if (style == DockGlassPreset.prism) return 'Prism 磨砂';
   final frostPct = (normalizeDockGlassAmount(frost) * 100).round();
   final refractPct = (normalizeDockGlassAmount(refraction) * 100).round();
@@ -133,9 +149,23 @@ class FrostedSettings extends ChangeNotifier {
   int accentColor = 0; // 0 跟随壁纸 Monet / ARGB / -1 色相循环
   ColorStyle colorStyle = ColorStyle.soft; // vivid / tinted / soft / monochrome
   LiquidGlassLevel liquidGlass = LiquidGlassLevel.standard;
+
+  /// 全局界面圆角比例：0 = 全直角，1 = 设计默认，最高 1.5。
+  ///
+  /// 卡片、弹窗、面板、按钮、输入框、标签与固定底栏的上沿都按它缩放；
+  /// 头像、开关、进度这类「圆是功能」的部件不跟。
+  double cornerScale = 1.0;
+
+  /// 减少界面动效：页面转场、底栏弹簧、刷新、横幅与玻璃过渡改为即时切换。
+  ///
+  /// 系统的「移除动画」无障碍开关也会置上同一个效果；这里是应用内开关。
+  bool reduceMotion = false;
   DockGlassPreset dockGlassStyle = DockGlassPreset.prism;
   double dockFrostAmount = defaultDockFrostAmount;
   double dockRefractionAmount = defaultDockRefractionAmount;
+
+  /// 手机底栏的外观：悬浮药丸（默认）或贴底通栏。
+  DockLayout dockLayout = DockLayout.floating;
   bool blurEffects = true;
   double fontScale = 1.0;
 
@@ -181,8 +211,13 @@ class FrostedSettings extends ChangeNotifier {
   /// 动态页左右滑动切换「推荐 / 关注 / 热榜」。
   bool swipeSwitchFeed = true;
 
-  /// 滚动时自动收起顶栏与底栏（关掉后两只栏常驻）。
+  /// 滚动时自动收起顶栏（关掉后顶栏常驻）。
   bool autoHideBars = true;
+
+  /// 滚动时自动收起底栏（默认关：底栏常驻，不跟着内容滑走）。
+  ///
+  /// 只影响手机形态的底栏；平板是左侧栏，没有可收起的底栏。
+  bool autoHideBottomBar = false;
 
   /// 评论区（帖子楼层）默认排序：0=正序 / 1=倒序 / 2=最热。
   ///
@@ -192,7 +227,7 @@ class FrostedSettings extends ChangeNotifier {
 
   /// 顶栏常驻：开启后无论怎么滚动，顶栏都不收起（优先于 [autoHideBars]）。
   ///
-  /// 底栏已经不参与滚动隐藏，所以这里只管顶栏。
+  /// 底栏另有 [autoHideBottomBar]，不再受这里影响。
   bool keepTopBar = false;
 
   /// 首页顶部显示「经过贴吧」横滑条。
@@ -256,6 +291,15 @@ class FrostedSettings extends ChangeNotifier {
         )
       : const NavigationDockGlassStyle.prism();
 
+  /// 底栏外观映射成 prism 的底栏样式。
+  ///
+  /// 设置层只存自己的 [DockLayout]，不把 UI 包的枚举写进用户数据：以后换
+  /// 外观包或改枚举顺序，都不会让用户的底栏形态跟着漂。
+  NavigationDockStyle get navigationDockStyle => switch (dockLayout) {
+    DockLayout.floating => NavigationDockStyle.floating,
+    DockLayout.fixed => NavigationDockStyle.fixed,
+  };
+
   void _load() {
     darkMode = _prefs.getInt('dark_mode') ?? 0;
     accentColor = _prefs.getInt('accent_color') ?? 0;
@@ -266,6 +310,11 @@ class FrostedSettings extends ChangeNotifier {
         _prefs.getInt('liquid_glass') ?? LiquidGlassLevel.standard.index;
     liquidGlass = LiquidGlassLevel
         .values[glassIdx.clamp(0, LiquidGlassLevel.values.length - 1)];
+    cornerScale = (_prefs.getDouble('corner_scale') ?? 1.0).clamp(
+      AppCorners.minScale,
+      AppCorners.maxScale,
+    );
+    reduceMotion = _prefs.getBool('reduce_motion') ?? false;
     final dockIdx =
         _prefs.getInt('dock_glass_style') ?? DockGlassPreset.prism.index;
     dockGlassStyle = DockGlassPreset
@@ -276,6 +325,15 @@ class FrostedSettings extends ChangeNotifier {
     dockRefractionAmount = normalizeDockGlassAmount(
       _prefs.getDouble('dock_refraction_amount') ?? defaultDockRefractionAmount,
     );
+    final dockLayoutIdx = _prefs.getInt('dock_layout');
+    // 没存过、负数或越界（例如降级后读到未来版本的值）一律回到悬浮式，
+    // 不用 clamp：越界值被夹到末项会悄悄变成「固定式」。
+    dockLayout =
+        dockLayoutIdx == null ||
+            dockLayoutIdx < 0 ||
+            dockLayoutIdx >= DockLayout.values.length
+        ? DockLayout.floating
+        : DockLayout.values[dockLayoutIdx];
     blurEffects = _prefs.getBool('blur_effects') ?? true;
     fontScale = (_prefs.getDouble('font_scale') ?? 1.0).clamp(0.85, 1.3);
     fontTuning = decodeFontTuning(_prefs.getString('font_tuning'));
@@ -309,6 +367,7 @@ class FrostedSettings extends ChangeNotifier {
     );
     swipeSwitchFeed = _prefs.getBool('swipe_switch_feed') ?? true;
     autoHideBars = _prefs.getBool('auto_hide_bars') ?? true;
+    autoHideBottomBar = _prefs.getBool('auto_hide_bottom_bar') ?? false;
     keepTopBar = _prefs.getBool('keep_top_bar') ?? false;
     commentDefaultSort = (_prefs.getInt('comment_default_sort') ?? 0).clamp(
       0,
@@ -379,6 +438,25 @@ class FrostedSettings extends ChangeNotifier {
     await _prefs.setInt('liquid_glass', value.index);
   }
 
+  /// 改全局圆角比例：按 1% 取整，落在 [AppCorners.minScale]～[AppCorners.maxScale]。
+  Future<void> setCornerScale(double value) async {
+    final next =
+        (value.clamp(AppCorners.minScale, AppCorners.maxScale) * 100).round() /
+        100;
+    if ((cornerScale - next).abs() < 0.001) return;
+    cornerScale = next;
+    notifyListeners();
+    await _prefs.setDouble('corner_scale', next);
+  }
+
+  /// 开关界面动效：立即重建整棵树，落盘供下次冷启动。
+  Future<void> setReduceMotion(bool value) async {
+    if (reduceMotion == value) return;
+    reduceMotion = value;
+    notifyListeners();
+    await _prefs.setBool('reduce_motion', value);
+  }
+
   void applyDockGlassStyle(DockGlassPreset value) {
     if (dockGlassStyle == value) return;
     dockGlassStyle = value;
@@ -416,6 +494,14 @@ class FrostedSettings extends ChangeNotifier {
       ..setInt('dock_glass_style', dockGlassStyle.index)
       ..setDouble('dock_frost_amount', dockFrostAmount)
       ..setDouble('dock_refraction_amount', dockRefractionAmount);
+  }
+
+  /// 换底栏外观：立即重建主壳，落盘供下次冷启动。
+  Future<void> setDockLayout(DockLayout value) async {
+    if (dockLayout == value) return;
+    dockLayout = value;
+    notifyListeners();
+    await _prefs.setInt('dock_layout', value.index);
   }
 
   Future<void> setBlurEffects(bool value) async {
@@ -623,6 +709,13 @@ class FrostedSettings extends ChangeNotifier {
     await _prefs.setBool('auto_hide_bars', value);
   }
 
+  Future<void> setAutoHideBottomBar(bool value) async {
+    if (autoHideBottomBar == value) return;
+    autoHideBottomBar = value;
+    notifyListeners();
+    await _prefs.setBool('auto_hide_bottom_bar', value);
+  }
+
   Future<void> setKeepTopBar(bool value) async {
     if (keepTopBar == value) return;
     keepTopBar = value;
@@ -640,6 +733,16 @@ class FrostedSettings extends ChangeNotifier {
 
   /// 顶栏是否允许随滚动收起：两个开关都放开才收。
   bool get topBarHidesOnScroll => autoHideBars && !keepTopBar;
+
+  /// 底栏是否允许随滚动收起（只有手机形态有底栏）。
+  bool get bottomBarHidesOnScroll => autoHideBottomBar;
+
+  /// 是否有任意一只栏要随滚动收起。
+  ///
+  /// 各页的滚动监听按这个开关启用：两只栏共用一个「滚到深处」的状态，
+  /// 到底藏顶栏还是藏底栏由各自的渲染按 [topBarHidesOnScroll] /
+  /// [bottomBarHidesOnScroll] 再筛一次。只开底栏时顶栏不能跟着一起走。
+  bool get chromeHidesOnScroll => topBarHidesOnScroll || bottomBarHidesOnScroll;
 
   Future<void> setStartTab(int value) async {
     final next = value.clamp(0, 3);

@@ -570,7 +570,7 @@ class _ReplySheetState extends State<ReplySheet>
                     shape: AppShape.lg,
                   ),
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(AppCorner.lg),
+                    borderRadius: BorderRadius.circular(context.corner(AppCorner.lg)),
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
                       child: CallbackShortcuts(
@@ -756,7 +756,7 @@ class _ReplySheetState extends State<ReplySheet>
                                   scale: 0.88,
                                   child: FrostedTapSurface(
                                     onPressed: () => _insertEmoji(emo),
-                                    radius: AppCorner.sm,
+                                    radius: context.corner(AppCorner.sm),
                                     child: Center(
                                       child: RemoteImage(
                                         url: emo.imageUrl,
@@ -872,7 +872,7 @@ class _ReplyImageThumb extends StatelessWidget {
     final thumb = Stack(
       children: [
         ClipRRect(
-          borderRadius: BorderRadius.circular(AppCorner.sm + 4),
+          borderRadius: BorderRadius.circular(context.corner(AppCorner.sm + 4)),
           child: Image.file(
             file,
             width: 70,

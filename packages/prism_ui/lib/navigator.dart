@@ -236,9 +236,13 @@ class CardPageRoute<T> extends PageRoute<T>
   final Widget Function(BuildContext context) builder;
   final bool dragBackEnabled;
 
+  @override
+  final bool reduceMotion;
+
   CardPageRoute({
     required this.builder,
     this.dragBackEnabled = true,
+    this.reduceMotion = false,
     super.settings,
   });
 

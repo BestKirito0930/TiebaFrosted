@@ -51,7 +51,7 @@
       <div>
         <p class="badge">
           <span class="dot" aria-hidden="true"></span>
-          最新版本 <strong>v1.4.2</strong> · build 25
+          最新版本 <strong>v1.4.3</strong> · build 26
         </p>
         <h1>贴吧客户端，<br><span>液态玻璃与跟手手感</span>。</h1>
         <p class="hero-lead">
@@ -63,7 +63,7 @@
         <div class="hero-actions">
           <a class="btn btn--primary" href="https://github.com/ashshay/TiebaFrosted/releases/latest">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>
-            下载 v1.4.2
+            下载 v1.4.3
           </a>
           <a class="btn btn--ghost" href="https://github.com/ashshay/TiebaFrosted">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M12 .5C5.73.5.99 5.24.99 11.5c0 4.86 3.15 8.98 7.52 10.44.55.1.75-.24.75-.53v-1.86c-3.06.67-3.7-1.47-3.7-1.47-.5-1.27-1.23-1.61-1.23-1.61-1-.68.08-.67.08-.67 1.11.08 1.7 1.14 1.7 1.14.99 1.69 2.6 1.2 3.23.92.1-.72.39-1.2.7-1.48-2.44-.28-5.01-1.22-5.01-5.45 0-1.2.43-2.19 1.14-2.96-.12-.28-.5-1.4.1-2.92 0 0 .93-.3 3.05 1.13a10.5 10.5 0 0 1 2.77-.37c.94 0 1.89.13 2.78.37 2.11-1.43 3.04-1.13 3.04-1.13.6 1.52.22 2.64.11 2.92.71.77 1.14 1.76 1.14 2.96 0 4.24-2.58 5.17-5.03 5.44.4.34.75 1.01.75 2.04v3.02c0 .3.2.64.76.53a11.01 11.01 0 0 0 7.51-10.44C23.01 5.24 18.27.5 12 .5Z"/></svg>
@@ -77,7 +77,7 @@
           </li>
           <li>
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M9 9h6v6H9z"/></svg>
-            arm64 + armv7 + x86_64 · 59.7 MB
+            arm64 + armv7 + x86_64 · 65.3 MB
           </li>
           <li>
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3 4 6.5V12c0 4.4 3.2 7.9 8 9 4.8-1.1 8-4.6 8-9V6.5L12 3Z"/></svg>
@@ -232,7 +232,7 @@
         <div class="card">
           <h3>直接安装</h3>
           <ol>
-            <li>从 <a href="https://github.com/ashshay/TiebaFrosted/releases/latest">Releases</a> 下载 <code>TiebaFrosted-1.4.2-all.apk</code></li>
+            <li>从 <a href="https://github.com/ashshay/TiebaFrosted/releases/latest">Releases</a> 下载 <code>TiebaFrosted-1.4.3-all.apk</code></li>
             <li>在手机或平板上点击安装，允许「安装未知来源应用」</li>
             <li>首次启动会请求通知权限（用于一键签到与回复/私信提醒）</li>
           </ol>
@@ -242,7 +242,7 @@
         </div>
         <div class="card">
           <h3>通过 adb</h3>
-          <pre><code>adb install -r TiebaFrosted-1.4.2-all.apk</code></pre>
+          <pre><code>adb install -r TiebaFrosted-1.4.3-all.apk</code></pre>
           <h3 style="margin-top: var(--space-5)">系统要求</h3>
           <ul>
             <li>Android 7.0（API 24）及以上</li>
@@ -262,6 +262,18 @@
         <p>按版本记录主要改动。</p>
       </div>
       <ul class="log">
+        <li>
+          <h3>v1.4.3 <span>2026-12-10</span></h3>
+          <ul>
+            <li><strong>底栏能选样式了</strong>：悬浮胶囊 / 贴底通栏二选一，设置里带实时预览；通栏贴住左右和底边，手势条安全区留在栏内，格子按整幅宽度等分，点边上也能命中</li>
+            <li><strong>固定式选中胶囊会滑过去</strong>：弹簧位移带轻微拉伸，背景叠了磨砂；双击回顶刷新的窗口放宽到 400ms、手指容差 18px，整格可点</li>
+            <li><strong>顶栏也上液态玻璃</strong>：和底栏共用档位 / 风格 / 磨砂 / 折射，顶栏固定直角；关掉玻璃或模糊时退回原来的模糊底；顶栏「推荐 / 关注 / 热榜」胶囊轨道也改成半透明 + 模糊</li>
+            <li><strong>全局圆角滑杆</strong>：0% = 全直角，100% = 设计默认，最高 150%；卡片、弹窗、面板、按钮、输入框、标签、顶栏与固定底栏一起缩放，头像 / 开关 / 进度保持圆形</li>
+            <li><strong>顶栏 / 底栏自动隐藏拆成两个开关</strong>：只开一只不会把另一只带走；「顶栏不隐藏」仍然只覆盖顶栏</li>
+            <li><strong>减少界面动效开关</strong>：页面转场、底栏弹簧、刷新、横幅与玻璃过渡直接落位；系统「移除动画」开启时同样生效</li>
+            <li>修复：只开底栏隐藏时顶栏被带着收起、关闭开关时栏复位在 build 期间 notify、<code>dock_layout</code> 越界值回退、固定底栏图标上方点击穿透</li>
+          </ul>
+        </li>
         <li>
           <h3>v1.4.2 <span>2026-12-07</span></h3>
           <ul>

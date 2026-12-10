@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/l10n.dart';
+import 'package:prism_ui/app_corners.dart';
 import 'package:prism_ui/card_surface.dart';
 import 'package:prism_ui/color.dart';
 import 'package:prism_ui/common_button.dart';
@@ -231,16 +232,18 @@ class _AlertGlass extends SingleChildRenderObjectWidget {
     required this.style,
     required this.rim,
     required this.shadows,
+    required this.corner,
     super.child,
   });
 
   final LiquidGlassStyle style;
   final LiquidGlassRim? rim;
   final List<BoxShadow> shadows;
+  final double corner;
 
   @override
   _RenderAlertGlass createRenderObject(BuildContext context) {
-    return _RenderAlertGlass(style, rim, shadows);
+    return _RenderAlertGlass(style, rim, shadows, corner);
   }
 
   @override
@@ -251,12 +254,13 @@ class _AlertGlass extends SingleChildRenderObjectWidget {
     renderObject
       ..style = style
       ..rim = rim
-      ..shadows = shadows;
+      ..shadows = shadows
+      ..corner = corner;
   }
 }
 
 class _RenderAlertGlass extends RenderProxyBox {
-  _RenderAlertGlass(this._style, this._rim, this._shadows);
+  _RenderAlertGlass(this._style, this._rim, this._shadows, this._corner);
 
   late final _pane = LiquidGlassPane(markNeedsPaint);
 
@@ -287,6 +291,15 @@ class _RenderAlertGlass extends RenderProxyBox {
     markNeedsPaint();
   }
 
+  double _corner;
+  set corner(double value) {
+    if (value == _corner) {
+      return;
+    }
+    _corner = value;
+    markNeedsPaint();
+  }
+
   @override
   bool get alwaysNeedsCompositing => true;
 
@@ -306,14 +319,14 @@ class _RenderAlertGlass extends RenderProxyBox {
       _pane.paint(
         context,
         rect,
-        shape: LiquidGlassCorners.circular(AppCorner.alert),
+        shape: LiquidGlassCorners.circular(_corner),
         style: _style,
         shadows: _shadows,
         hold: rect.inflate(_pressGrowth + _pressPull),
         steadyFrost: true,
         rim: _rim,
       );
-      _rim?.paintLine(context.canvas, rect, AppCorner.alert);
+      _rim?.paintLine(context.canvas, rect, _corner);
     }
     super.paint(context, offset);
   }
@@ -321,9 +334,14 @@ class _RenderAlertGlass extends RenderProxyBox {
 
 /// Keeps an alert clear of the keyboard and the window's edge, centered.
 class _AlertFrame extends StatelessWidget {
-  const _AlertFrame({required this.color, required this.child});
+  const _AlertFrame({
+    required this.color,
+    required this.corner,
+    required this.child,
+  });
 
   final Color color;
+  final double corner;
   final Widget child;
 
   static const _inset = EdgeInsets.symmetric(horizontal: 40, vertical: 24);
@@ -345,7 +363,7 @@ class _AlertFrame extends StatelessWidget {
             constraints: const BoxConstraints(minWidth: _minWidth),
             child: Surface(
               color: color,
-              shape: AppShape.all(AppCorner.alert),
+              shape: AppShape.all(corner),
               child: child,
             ),
           ),
@@ -394,11 +412,13 @@ class AlertDialog extends StatelessWidget {
     final contentInset = hasFields ? _actionInset : _textInset;
     final glass = LiquidGlassScope.of(context);
     final colorScheme = context.colorScheme;
+    final corner = context.corner(AppCorner.alert);
     final fill = glass ? glassFillOf(colorScheme) : null;
     final dialog = _AlertFrame(
       color: glass
           ? Colors.transparent
           : SurfaceLevel.floatingOf(colorScheme).colorOf(colorScheme),
+      corner: corner,
       child: IntrinsicWidth(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -496,6 +516,7 @@ class AlertDialog extends StatelessWidget {
               style: LiquidGlassStyle.alert(colorScheme),
               rim: showRim ? LiquidGlassRim.alert(colorScheme) : null,
               shadows: menuShadows(colorScheme),
+              corner: corner,
               child: dialog,
             )
           : dialog,

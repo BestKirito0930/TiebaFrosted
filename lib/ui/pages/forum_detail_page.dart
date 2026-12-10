@@ -92,7 +92,7 @@ class _ForumDetailPageState extends State<ForumDetailPage> {
                             url: _detail?.avatar ?? '',
                             width: 60,
                             height: 60,
-                            radius: AppCorner.md,
+                            radius: context.corner(AppCorner.md),
                           ),
                           const SizedBox(width: 14),
                           Expanded(

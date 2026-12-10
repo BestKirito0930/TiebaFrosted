@@ -6,6 +6,7 @@ import 'package:collection/collection.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/color.dart';
+import 'package:prism_ui/app_corners.dart';
 import 'package:prism_ui/context.dart';
 import 'package:prism_ui/liquid_glass.dart';
 import 'package:prism_ui/shape.dart';
@@ -616,6 +617,7 @@ class _BannerSurface extends StatelessWidget {
     final colorScheme = context.colorScheme;
     final surface = SurfaceLevel.floatingOf(colorScheme);
     final fill = level.fillOf(colorScheme);
+    final corner = context.corner(AppCorner.xl);
     final content = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: _bannerMinHeight),
       child: SurfaceScope(level: surface, child: child),
@@ -623,7 +625,7 @@ class _BannerSurface extends StatelessWidget {
     if (LiquidGlassScope.of(context)) {
       return LiquidGlass(
         style: LiquidGlassStyle.banner(colorScheme, fill: fill),
-        borderRadius: AppRadius.xl,
+        borderRadius: BorderRadius.circular(corner),
         shadows: [
           BoxShadow(
             color: colorScheme.shadow.withValues(alpha: 0.04),
@@ -638,7 +640,7 @@ class _BannerSurface extends StatelessWidget {
       color: fill ?? surface.colorOf(colorScheme),
       shadowColor: colorScheme.shadow.withValues(alpha: 0.6),
       elevation: 3,
-      shape: AppShape.xl,
+      shape: AppShape.all(corner),
       child: content,
     );
   }

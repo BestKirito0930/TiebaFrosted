@@ -80,7 +80,7 @@ class ForumCard extends StatelessWidget {
               url: avatar,
               width: avatarSize,
               height: avatarSize,
-              radius: compact ? AppCorner.sm : AppCorner.sm + 4,
+              radius: compact ? context.corner(AppCorner.sm) : context.corner(AppCorner.sm + 4),
               placeholderColor: scheme.surfaceContainerHighest,
             ),
             SizedBox(width: compact ? 8 : 12),

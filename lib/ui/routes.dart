@@ -43,6 +43,7 @@ import 'pages/settings_block_page.dart';
 import 'pages/settings_comment_page.dart';
 import 'pages/settings_custom_page.dart';
 import 'pages/settings_dock_page.dart';
+import 'pages/settings_dock_style_page.dart';
 import 'pages/settings_font_page.dart';
 import 'pages/settings_habit_page.dart';
 import 'pages/settings_more_page.dart';
@@ -429,7 +430,8 @@ Future<void> openNoticeCenter(BuildContext context) =>
     pushPage(context, const NoticeCenterPage());
 
 Future<void> openSettingsTheme(BuildContext context) =>
-    pushPage(context, const SettingsThemePage());
+    // 页内有横向拖动的大圆角滑杆，关掉整页侧滑返回，免得和滑杆抢手势。
+    pushPage(context, const SettingsThemePage(), dragBack: false);
 
 Future<void> openDockGlassSettings(BuildContext context) =>
     pushPage(context, const DockGlassSettingsPage(), dragBack: false);
@@ -457,6 +459,9 @@ Future<void> openSettingsComment(BuildContext context) =>
 
 Future<void> openSettingsDock(BuildContext context) =>
     pushPage(context, const SettingsDockPage());
+
+Future<void> openSettingsDockStyle(BuildContext context) =>
+    pushPage(context, const SettingsDockStylePage());
 
 Future<void> openSettingsFont(BuildContext context) =>
     pushPage(context, const SettingsFontPage());

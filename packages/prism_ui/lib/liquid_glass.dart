@@ -320,6 +320,8 @@ class LiquidGlassStyle {
     ColorScheme colorScheme, {
     double frost = 0,
     double refraction = 1,
+    double haze = 0,
+    double hazeBlur = 0,
   }) {
     final dark = colorScheme.brightness == Brightness.dark;
     final f = frost.isFinite ? frost.clamp(0.0, 1.0) : 0.0;
@@ -328,6 +330,8 @@ class LiquidGlassStyle {
     return LiquidGlassStyle(
       tint: surface.withValues(alpha: 0.90 * f),
       blur: 24 * f,
+      haze: haze.isFinite ? haze.clamp(0.0, 1.0) : 0.0,
+      hazeBlur: hazeBlur.isFinite ? math.max(0, hazeBlur) : 0,
       refraction: 40 * r,
       bevel: 24 * r,
       saturation: 1.12,
@@ -1688,8 +1692,13 @@ class _LiquidGlassLayer extends Layer {
             listEquals(values, uniforms)) {
       return;
     }
-    if (_captureKey case (_, _, _, final prevProgram, _)
-        when !identical(prevProgram, program)) {
+    if (_captureKey case (
+      _,
+      _,
+      _,
+      final prevProgram,
+      _,
+    ) when !identical(prevProgram, program)) {
       _captureShader?.dispose();
       _captureShader = null;
     }

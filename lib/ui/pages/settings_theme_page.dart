@@ -72,11 +72,7 @@ class SettingsThemePage extends StatelessWidget {
               child: FrostedSegmentedControl<int>(
                 value: settings.darkMode,
                 onChanged: settings.setDarkMode,
-                segments: const [
-                  (0, '跟随系统'),
-                  (1, '浅色'),
-                  (2, '深色'),
-                ],
+                segments: const [(0, '跟随系统'), (1, '浅色'), (2, '深色')],
               ),
             ),
           ),
@@ -142,52 +138,50 @@ class SettingsThemePage extends StatelessWidget {
                 },
               ),
               FrostedListRow(
-                title: const Text('底栏液态玻璃'),
-                subtitle: Text('当前档位：${glassLabel(settings.liquidGlass)}'),
+                title: const Text('液态玻璃'),
+                subtitle: Text(
+                  '当前档位：${glassLabel(settings.liquidGlass)}（顶栏与底栏共用）',
+                ),
                 trailing: const GlyphIcon(Glyphs.chevronForward, size: 16),
                 onPressed: () async {
                   final picked = await showFrostedChoices<LiquidGlassLevel>(
                     context,
                     title: '液态玻璃档位',
-                    choices: const [
-                      FrostedChoice(
-                        value: LiquidGlassLevel.off,
-                        label: '关闭',
-                        subtitle: '最低开销，适合低端设备',
-                      ),
-                      FrostedChoice(
-                        value: LiquidGlassLevel.standard,
-                        label: '标准（推荐）',
-                        subtitle: '兼顾液态玻璃质感与流畅帧率',
-                      ),
-                      FrostedChoice(
-                        value: LiquidGlassLevel.ultra,
-                        label: '超高',
-                        subtitle: '完整实时折射与层次模糊细节',
-                      ),
-                    ]
-                        .map(
-                          (c) => FrostedChoice(
-                            value: c.value,
-                            label: c.label,
-                            subtitle: c.subtitle,
-                            selected: settings.liquidGlass == c.value,
-                          ),
-                        )
-                        .toList(),
+                    choices:
+                        const [
+                              FrostedChoice(
+                                value: LiquidGlassLevel.off,
+                                label: '关闭',
+                                subtitle: '最低开销，适合低端设备',
+                              ),
+                              FrostedChoice(
+                                value: LiquidGlassLevel.standard,
+                                label: '标准（推荐）',
+                                subtitle: '兼顾液态玻璃质感与流畅帧率',
+                              ),
+                              FrostedChoice(
+                                value: LiquidGlassLevel.ultra,
+                                label: '超高',
+                                subtitle: '完整实时折射与层次模糊细节',
+                              ),
+                            ]
+                            .map(
+                              (c) => FrostedChoice(
+                                value: c.value,
+                                label: c.label,
+                                subtitle: c.subtitle,
+                                selected: settings.liquidGlass == c.value,
+                              ),
+                            )
+                            .toList(),
                   );
                   if (picked != null) await settings.setLiquidGlass(picked);
                 },
               ),
               FrostedListRow(
-                title: const Text('底栏液态玻璃样式'),
+                title: const Text('液态玻璃样式'),
                 subtitle: Text(
-                  dockGlassSummary(
-                    glassEnabled: settings.liquidGlass != LiquidGlassLevel.off,
-                    style: settings.dockGlassStyle,
-                    frost: settings.dockFrostAmount,
-                    refraction: settings.dockRefractionAmount,
-                  ),
+                  '${dockGlassSummary(glassEnabled: settings.liquidGlass != LiquidGlassLevel.off, style: settings.dockGlassStyle, frost: settings.dockFrostAmount, refraction: settings.dockRefractionAmount)} · 顶栏与底栏同步',
                 ),
                 trailing: const GlyphIcon(Glyphs.chevronForward, size: 16),
                 onPressed: () => openDockGlassSettings(context),
@@ -203,6 +197,28 @@ class SettingsThemePage extends StatelessWidget {
               ),
             ],
           ),
+          const FrostedSectionTitle('界面形状'),
+          FrostedSettingsGroup(
+            children: [_CornerRadiusControl(settings: settings)],
+          ),
+          const FrostedSectionTitle('动效'),
+          FrostedSettingsGroup(
+            children: [
+              FrostedListRow(
+                title: const Text('减少界面动效'),
+                subtitle: const Text(
+                  '页面转场、底栏弹簧、刷新、横幅与液态玻璃过渡改为即时切换；'
+                  '系统「移除动画」开启时同样生效',
+                ),
+                trailing: Switch(
+                  value: settings.reduceMotion,
+                  onChanged: settings.setReduceMotion,
+                ),
+                onPressed: () =>
+                    settings.setReduceMotion(!settings.reduceMotion),
+              ),
+            ],
+          ),
           const FrostedSectionTitle('排版与字号'),
           FrostedSettingsGroup(
             children: [
@@ -214,6 +230,73 @@ class SettingsThemePage extends StatelessWidget {
                 onPressed: () => openSettingsFont(context),
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 界面圆角滑杆：0% = 直角，100% = 设计默认，150% = 更圆。
+class _CornerRadiusControl extends StatelessWidget {
+  const _CornerRadiusControl({required this.settings});
+
+  final FrostedSettings settings;
+
+  @override
+  Widget build(BuildContext context) {
+    final percent = (settings.cornerScale * 100).round();
+    final caption = AppTextStyle.caption1
+        .of(context)
+        .copyWith(color: context.colorScheme.onSurfaceVariant);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                '界面圆角',
+                style: AppTextStyle.body
+                    .of(context)
+                    .copyWith(fontWeight: FontWeight.w600),
+              ),
+              const Spacer(),
+              Text(
+                percent == 0 ? '直角' : '$percent%',
+                style: AppTextStyle.subheadline
+                    .of(context)
+                    .copyWith(
+                      color: context.colorScheme.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Slider(
+            value: settings.cornerScale,
+            min: AppCorners.minScale,
+            max: AppCorners.maxScale,
+            divisions: 30,
+            label: percent == 0 ? '直角' : '$percent%',
+            onChanged: settings.setCornerScale,
+          ),
+          Row(
+            children: [
+              Text('直角', style: caption),
+              const Spacer(),
+              Text('默认', style: caption),
+              const Spacer(),
+              Text('更圆', style: caption),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '卡片、弹窗、面板、按钮、输入框、标签与固定底栏上沿一起缩放；'
+            '头像、开关、进度这类圆形部件保持原样。',
+            style: caption,
           ),
         ],
       ),

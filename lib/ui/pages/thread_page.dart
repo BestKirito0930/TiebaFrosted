@@ -1643,7 +1643,7 @@ class _PollCardState extends State<_PollCard> {
                               }
                             });
                           },
-                    radius: AppCorner.sm,
+                    radius: context.corner(AppCorner.sm),
                     fill: chosen
                         ? scheme.primary.withValues(alpha: 0.16)
                         : innerContext.surfaceLevel.next.colorOf(scheme),

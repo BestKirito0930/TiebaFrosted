@@ -221,7 +221,7 @@ class ExploreViewState extends State<ExploreView> {
                               topicId: topics[i].topicId,
                               topicName: topics[i].topicName,
                             ),
-                            radius: AppCorner.sm,
+                            radius: context.corner(AppCorner.sm),
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 14,

@@ -612,7 +612,7 @@ class _ChatPageState extends State<ChatPage> {
                     ? unawaited(openLogin(context))
                     : unawaited(im.ensureConnected(syncAfterConnect: true)),
                 fill: scheme.errorContainer,
-                radius: AppCorner.md,
+                radius: context.corner(AppCorner.md),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
@@ -827,7 +827,7 @@ class _ChatPageState extends State<ChatPage> {
                   ),
                   decoration: ShapeDecoration(
                     color: SurfaceLevel.card.next.colorOf(scheme),
-                    shape: AppShape.all(AppCorner.lg),
+                    shape: AppShape.all(context.corner(AppCorner.lg)),
                   ),
                   child: TextField(
                     key: const ValueKey('chat-input'),
@@ -880,7 +880,7 @@ class _ChatPageState extends State<ChatPage> {
                         scale: 0.9,
                         child: FrostedTapSurface(
                           onPressed: () => _insertEmoji(emo),
-                          radius: AppCorner.sm,
+                          radius: context.corner(AppCorner.sm),
                           fill: SurfaceLevel.card.next.colorOf(scheme),
                           child: Padding(
                             padding: const EdgeInsets.all(6),
@@ -945,7 +945,7 @@ class _ChatBubble extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
               decoration: ShapeDecoration(
                 color: SurfaceLevel.card.colorOf(scheme),
-                shape: AppShape.all(AppCorner.md),
+                shape: AppShape.all(context.corner(AppCorner.md)),
               ),
               child: Text(
                 noticeText.isEmpty ? '系统提示' : noticeText,
@@ -1018,7 +1018,7 @@ class _ChatBubble extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
           decoration: ShapeDecoration(
             color: bubbleFill,
-            shape: AppShape.all(AppCorner.lg),
+            shape: AppShape.all(context.corner(AppCorner.lg)),
           ),
           child: body,
         ),
@@ -1115,7 +1115,7 @@ class _ChatBubble extends StatelessWidget {
           : null,
       onLongPress: onLongPress,
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(AppCorner.lg),
+        borderRadius: BorderRadius.circular(context.corner(AppCorner.lg)),
         child: SizedBox(
           width: w,
           height: h,
