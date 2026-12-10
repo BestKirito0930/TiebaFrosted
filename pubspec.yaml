@@ -2,7 +2,7 @@ name: tieba_frosted
 description: "TiebaFrosted — 贴吧客户端，prism_ui 设计语言，Flutter 实现。"
 publish_to: 'none'
 
-version: 1.4.3+26
+version: 1.4.3+27
 
 environment:
   sdk: ^3.10.0

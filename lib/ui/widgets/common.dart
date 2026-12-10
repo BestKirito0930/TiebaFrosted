@@ -370,6 +370,7 @@ class FrostedGlassBar extends StatelessWidget {
       :dockGlassStyle,
       :dockFrostAmount,
       :dockRefractionAmount,
+      :topBarGlassEdge,
     ) = context
         .select<
           FrostedSettings,
@@ -379,6 +380,7 @@ class FrostedGlassBar extends StatelessWidget {
             DockGlassPreset dockGlassStyle,
             double dockFrostAmount,
             double dockRefractionAmount,
+            bool topBarGlassEdge,
           })
         >(
           (s) => (
@@ -387,6 +389,7 @@ class FrostedGlassBar extends StatelessWidget {
             dockGlassStyle: s.dockGlassStyle,
             dockFrostAmount: s.dockFrostAmount,
             dockRefractionAmount: s.dockRefractionAmount,
+            topBarGlassEdge: s.topBarGlassEdge,
           ),
         );
     final glassHost = LiquidGlassScope.of(context);
@@ -394,7 +397,7 @@ class FrostedGlassBar extends StatelessWidget {
       return FrostedBlurBar(child: child);
     }
     final scheme = context.colorScheme;
-    final style = dockGlassStyle == DockGlassPreset.crystal
+    final base = dockGlassStyle == DockGlassPreset.crystal
         ? LiquidGlassStyle.crystalBar(
             scheme,
             frost: dockFrostAmount,
@@ -403,6 +406,9 @@ class FrostedGlassBar extends StatelessWidget {
             hazeBlur: 12,
           )
         : LiquidGlassStyle.pill(scheme);
+    // 顶栏贴着屏幕上沿，默认不要描边：暗色下全宽玻璃的折射/斜面会在下沿
+    // 拉出一条亮线。想看亮边可以在设置里打开。
+    final style = topBarGlassEdge ? base : base.withoutEdge();
     // 顶栏贴住屏幕上沿，四条边都是直角：它是一条栏，不是卡片。
     return RepaintBoundary(
       child: LiquidGlass(

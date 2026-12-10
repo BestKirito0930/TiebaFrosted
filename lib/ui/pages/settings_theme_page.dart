@@ -195,6 +195,16 @@ class SettingsThemePage extends StatelessWidget {
                 ),
                 onPressed: () => settings.setBlurEffects(!settings.blurEffects),
               ),
+              FrostedListRow(
+                title: const Text('顶栏玻璃描边'),
+                subtitle: const Text('暗色模式下顶栏下沿的一圈亮边；关掉更干净，底栏胶囊不受影响'),
+                trailing: Switch(
+                  value: settings.topBarGlassEdge,
+                  onChanged: settings.setTopBarGlassEdge,
+                ),
+                onPressed: () =>
+                    settings.setTopBarGlassEdge(!settings.topBarGlassEdge),
+              ),
             ],
           ),
           const FrostedSectionTitle('界面形状'),

@@ -489,6 +489,34 @@ class LiquidGlassStyle {
         keepDispersion: keepDispersion,
       );
 
+  /// A copy of this pane's fill, colour and frost without the rim, bevel or
+  /// edge refraction: a flat frosted sheet for bars that meet the screen edge,
+  /// where the brightened edge reads as an unwanted hairline in dark mode.
+  LiquidGlassStyle withoutEdge() => LiquidGlassStyle(
+    tint: tint,
+    contrast: contrast,
+    blur: blur,
+    haze: haze,
+    hazeBlur: hazeBlur,
+    refraction: 0,
+    bevel: 0,
+    saturation: saturation,
+    brightness: brightness,
+    rim: 0,
+    rimWidth: 0,
+    rimTail: 0,
+    rimFocus: 0,
+    rimAdded: 0,
+    endShade: endShade,
+    dispersion: 0,
+    rimBlur: 0,
+    hairline: 0,
+    hairlineSide: null,
+    deepRefraction: false,
+    diagonalRim: 0,
+    keepDispersion: false,
+  );
+
   static LiquidGlassStyle lerp(
     LiquidGlassStyle a,
     LiquidGlassStyle b,

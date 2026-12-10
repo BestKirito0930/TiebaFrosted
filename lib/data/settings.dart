@@ -160,6 +160,11 @@ class FrostedSettings extends ChangeNotifier {
   ///
   /// 系统的「移除动画」无障碍开关也会置上同一个效果；这里是应用内开关。
   bool reduceMotion = false;
+
+  /// 顶栏玻璃描边：默认关，暗色模式下顶栏下沿不会出现一圈亮边。
+  ///
+  /// 只作用于顶栏；底栏胶囊的边缘折射仍由液态玻璃样式控制。
+  bool topBarGlassEdge = false;
   DockGlassPreset dockGlassStyle = DockGlassPreset.prism;
   double dockFrostAmount = defaultDockFrostAmount;
   double dockRefractionAmount = defaultDockRefractionAmount;
@@ -315,6 +320,7 @@ class FrostedSettings extends ChangeNotifier {
       AppCorners.maxScale,
     );
     reduceMotion = _prefs.getBool('reduce_motion') ?? false;
+    topBarGlassEdge = _prefs.getBool('top_bar_glass_edge') ?? false;
     final dockIdx =
         _prefs.getInt('dock_glass_style') ?? DockGlassPreset.prism.index;
     dockGlassStyle = DockGlassPreset
@@ -455,6 +461,14 @@ class FrostedSettings extends ChangeNotifier {
     reduceMotion = value;
     notifyListeners();
     await _prefs.setBool('reduce_motion', value);
+  }
+
+  /// 开关顶栏玻璃描边。
+  Future<void> setTopBarGlassEdge(bool value) async {
+    if (topBarGlassEdge == value) return;
+    topBarGlassEdge = value;
+    notifyListeners();
+    await _prefs.setBool('top_bar_glass_edge', value);
   }
 
   void applyDockGlassStyle(DockGlassPreset value) {

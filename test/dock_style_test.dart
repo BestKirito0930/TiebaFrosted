@@ -490,7 +490,7 @@ void main() {
     });
 
     testWidgets('开启液态玻璃时顶栏与底栏共用同一套玻璃', (tester) async {
-      await _pumpApp(tester);
+      await _pumpApp(tester, seed: {'top_bar_glass_edge': true});
 
       final topGlass = find.descendant(
         of: find.byType(FrostedAppBar),
@@ -507,6 +507,45 @@ void main() {
         tester.widget<LiquidGlass>(dockGlass).style,
         reason: '同一档位、同一磨砂与折射',
       );
+    });
+
+    testWidgets('顶栏默认无描边，底栏仍保留边缘玻璃', (tester) async {
+      await _pumpApp(tester);
+      final top = tester
+          .widget<LiquidGlass>(
+            find.descendant(
+              of: find.byType(FrostedAppBar),
+              matching: find.byType(LiquidGlass),
+            ),
+          )
+          .style;
+      final dock = tester
+          .widget<LiquidGlass>(
+            find.descendant(
+              of: find.byType(NavigationDock),
+              matching: find.byType(LiquidGlass),
+            ),
+          )
+          .style;
+      expect(top.rim, 0);
+      expect(top.refraction, 0);
+      expect(top.diagonalRim, 0);
+      expect(dock.refraction, greaterThan(0), reason: '底栏的胶囊边缘不受影响');
+    });
+
+    test('顶栏玻璃描边默认关，开关落盘', () async {
+      final settings = await _settings();
+      expect(settings.topBarGlassEdge, isFalse);
+
+      await settings.setTopBarGlassEdge(true);
+      expect(settings.topBarGlassEdge, isTrue);
+      expect(
+        (await SharedPreferences.getInstance()).getBool('top_bar_glass_edge'),
+        isTrue,
+      );
+
+      final reloaded = FrostedSettings(await SharedPreferences.getInstance());
+      expect(reloaded.topBarGlassEdge, isTrue);
     });
 
     testWidgets('关闭液态玻璃时顶栏退回原来的模糊底', (tester) async {
