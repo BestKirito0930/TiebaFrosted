@@ -272,9 +272,9 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
     final width = metrics.viewportDimension;
     final deltaPages = (metrics.pixels - _swipeStartPixels) / width;
     var target = _swipeFromIndex;
-    if (deltaPages > 0.25 || velocity < -500) {
+    if (deltaPages > 0.12 || velocity < -300) {
       target = _swipeFromIndex + 1;
-    } else if (deltaPages < -0.25 || velocity > 500) {
+    } else if (deltaPages < -0.12 || velocity > 300) {
       target = _swipeFromIndex - 1;
     }
     final maxPage = _hasMore ? _images.length : _images.length - 1;
@@ -778,7 +778,7 @@ class _ZoomableImageSlideState extends State<_ZoomableImageSlide>
     if (!_dragging) {
       if (delta.distance < kTouchSlop) return;
       // 以竖向为主才算下拉关闭；横向为主留给 PageView 翻页。
-      if (delta.dx.abs() > delta.dy.abs() * 1.2) {
+      if (delta.dx.abs() > delta.dy.abs()) {
         _dragCandidate = false;
         return;
       }
