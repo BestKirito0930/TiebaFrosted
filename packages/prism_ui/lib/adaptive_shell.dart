@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
 import 'adaptive.dart';
@@ -28,6 +28,7 @@ class AdaptiveShellScaffold extends StatefulWidget {
     this.onRailToggle,
     this.railExpanded,
     this.dockWrapper,
+    this.dockStyle = NavigationDockStyle.floating,
     this.glassStyle,
     this.tintSelection = false,
     this.capped = true,
@@ -67,10 +68,14 @@ class AdaptiveShellScaffold extends StatefulWidget {
   /// take the only navigation with it.
   final Widget Function(BuildContext context, Widget dock)? dockWrapper;
 
+  /// Whether the dock floats clear of the screen's edges or is pinned across
+  /// its foot. The sidebar ignores it: a rail is always pinned.
+  final NavigationDockStyle dockStyle;
+
   final NavigationDockGlassStyle? glassStyle;
   final bool tintSelection;
 
-  static const Duration doubleTapWindow = Duration(milliseconds: 320);
+  static const Duration doubleTapWindow = Duration(milliseconds: 400);
   static const Duration longPressDelay = Duration(milliseconds: 480);
 
   @override
@@ -97,7 +102,8 @@ class _AdaptiveShellScaffoldState extends State<AdaptiveShellScaffold> {
   Widget _dock(BuildContext context) {
     final count = widget.destinations.length;
     final dock = _NavProbe(
-      indexAt: (local, size) => dockIndexAt(local, count, size),
+      indexAt: (local, size) =>
+          dockIndexAt(local, count, size, style: widget.dockStyle),
       onDoubleTap: widget.onDoubleTap,
       onLongPress: widget.onLongPress,
       child: NavigationDock(
@@ -106,13 +112,14 @@ class _AdaptiveShellScaffoldState extends State<AdaptiveShellScaffold> {
         onSelected: widget.onSelected,
         tintSelection: widget.tintSelection,
         glassStyle: widget.glassStyle,
+        style: widget.dockStyle,
       ),
     );
     return Stack(
       children: [
         Positioned.fill(
           child: BottomInsetScope(
-            inset: NavigationDock.insetOf(context),
+            inset: NavigationDock.insetOf(context, style: widget.dockStyle),
             child: _maybeCapped(widget.body),
           ),
         ),
@@ -187,8 +194,10 @@ class _NavProbe extends StatefulWidget {
 }
 
 class _NavProbeState extends State<_NavProbe> {
-  /// A finger that slides further than this is dragging the bar, not tapping.
-  static const double _moveCancelDistance = 12;
+  /// A finger that slides further than [kTouchSlop] is dragging the bar, not
+  /// tapping it; a real tap wanders a few pixels, so the platform's own slop
+  /// is the honest limit.
+  static const double _moveCancelDistance = kTouchSlop;
 
   Timer? _longPress;
   Offset? _start;

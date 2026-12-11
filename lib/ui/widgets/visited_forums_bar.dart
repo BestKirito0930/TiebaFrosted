@@ -42,7 +42,7 @@ class _VisitedForumsBarState extends State<VisitedForumsBar> {
       children: [
         FrostedTapSurface(
           onPressed: () => setState(() => _expanded = !_expanded),
-          radius: AppCorner.sm,
+          radius: context.corner(AppCorner.sm),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
             child: Row(

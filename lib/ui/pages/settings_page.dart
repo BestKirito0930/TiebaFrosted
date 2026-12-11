@@ -51,9 +51,29 @@ class SettingsPage extends StatelessWidget {
               FrostedListRow(
                 leading: const GlyphIcon(FrostedGlyphs.palette, size: 19),
                 title: const Text('外观与液态玻璃'),
-                subtitle: Text('$themeSummary · 玻璃$glassSummary'),
+                subtitle: Text(
+                  '$themeSummary · 玻璃$glassSummary · '
+                  '圆角 ${(settings.cornerScale * 100).round()}%',
+                ),
                 trailing: const GlyphIcon(Glyphs.chevronForward, size: 16),
                 onPressed: () => openSettingsTheme(context),
+              ),
+              FrostedListRow(
+                leading: const GlyphIcon(FrostedGlyphs.dock, size: 19),
+                title: const Text('底栏样式'),
+                subtitle: Text(
+                  settings.dockLayout == DockLayout.fixed
+                      ? '固定式 · 通栏贴底，选中格戴强调色'
+                      : '悬浮式 · 胶囊浮在内容上，四周留白',
+                ),
+                // 开关直接钉住形态；点整行进预览页，可以先看再换。
+                trailing: Switch(
+                  value: settings.dockLayout == DockLayout.fixed,
+                  onChanged: (fixed) => settings.setDockLayout(
+                    fixed ? DockLayout.fixed : DockLayout.floating,
+                  ),
+                ),
+                onPressed: () => openSettingsDockStyle(context),
               ),
               FrostedListRow(
                 leading: const GlyphIcon(FrostedGlyphs.edit, size: 19),
@@ -200,9 +220,8 @@ class SettingsPage extends StatelessWidget {
                       value: settings.notifyLikes,
                       onChanged: settings.setNotifyLikes,
                     ),
-                    onPressed: () => settings.setNotifyLikes(
-                      !settings.notifyLikes,
-                    ),
+                    onPressed: () =>
+                        settings.setNotifyLikes(!settings.notifyLikes),
                   ),
                   FrostedListRow(
                     leading: const GlyphIcon(FrostedGlyphs.at, size: 19),
@@ -217,9 +236,7 @@ class SettingsPage extends StatelessWidget {
                   FrostedListRow(
                     leading: const GlyphIcon(FrostedGlyphs.bell, size: 19),
                     title: const Text('系统通知栏提醒'),
-                    subtitle: const Text(
-                      '新回复、点赞或 @提到 推送到系统通知栏，后台定时生效，点开直达原帖',
-                    ),
+                    subtitle: const Text('新回复、点赞或 @提到 推送到系统通知栏，后台定时生效，点开直达原帖'),
                     trailing: Switch(
                       value: settings.notifySystem,
                       onChanged: (v) async {
@@ -340,9 +357,8 @@ String _commentSummary(FrostedSettings settings) {
 String _tabletSummary(BuildContext context, FrostedSettings settings) {
   final tablet = context.usesNavigationRail;
   return switch (settings.tabletLayout) {
-    TabletLayout.auto => tablet
-        ? '跟随屏幕 · 当前是平板形态（侧栏 + 双栏）'
-        : '跟随屏幕 · 当前是手机形态（底栏 + 单栏）',
+    TabletLayout.auto =>
+      tablet ? '跟随屏幕 · 当前是平板形态（侧栏 + 双栏）' : '跟随屏幕 · 当前是手机形态（底栏 + 单栏）',
     TabletLayout.tablet => '已强制平板：窄屏也用侧栏，宽 ≥ 720 才开双栏',
     TabletLayout.phone => '已强制手机：平板也用底栏 + 单栏',
   };

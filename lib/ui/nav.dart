@@ -16,6 +16,7 @@ Future<T?> pushPage<T>(
   bool? dragBack,
   bool capped = true,
 }) {
+  final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
   return Navigator.of(context).push<T>(
     _FrostedCardPageRoute<T>(
       builder: (routeContext) {
@@ -29,6 +30,7 @@ Future<T?> pushPage<T>(
         );
       },
       dragBackEnabled: dragBack ?? _dragBackByDefault,
+      reduceMotion: reduceMotion,
     ),
   );
 }
@@ -52,7 +54,11 @@ Future<T?> openDetail<T>(
   }
   if (pane.owns(context)) {
     return Navigator.of(context).push<T>(
-      CardPageRoute<T>(builder: (_) => page, dragBackEnabled: resolved),
+      CardPageRoute<T>(
+        builder: (_) => page,
+        dragBackEnabled: resolved,
+        reduceMotion: MediaQuery.maybeDisableAnimationsOf(context) ?? false,
+      ),
     );
   }
   if (context.canShowTwoPane) {
@@ -106,7 +112,11 @@ Future<T?> openDialog<T>(BuildContext context, Widget child) =>
 /// 取消手势时的 `controller.forward()` 同样走线性长时长。这里直接沿用
 /// [CardRouteMixin.settleTo] 的弹簧从当前进度收尾。
 class _FrostedCardPageRoute<T> extends CardPageRoute<T> {
-  _FrostedCardPageRoute({required super.builder, super.dragBackEnabled});
+  _FrostedCardPageRoute({
+    required super.builder,
+    super.dragBackEnabled,
+    super.reduceMotion,
+  });
 
   @override
   void handleCommitBackGesture() {

@@ -1,5 +1,5 @@
 import 'dart:math' as math;
-import 'dart:ui' show lerpDouble;
+import 'dart:ui' show ImageFilter, lerpDouble;
 
 import 'package:flutter/physics.dart';
 import 'package:flutter/scheduler.dart';
@@ -202,10 +202,17 @@ class FrostedSegmentedControl<T> extends StatefulWidget {
     required this.segments,
     required this.value,
     required this.onChanged,
+    this.glass = false,
   });
 
   static const double height = 44;
   static const double inset = 4;
+
+  /// 顶栏里的胶囊：轨道背景实时模糊，让顶栏玻璃从下面透上来。
+  ///
+  /// 只对真正浮在内容上的顶栏开启；设置页卡片里的分段控件保持实心，
+  /// 免得模糊到卡片自己。
+  final bool glass;
 
   /// 滑块本体，测试用它断言位移与行进中的拉伸。
   static const ValueKey<String> pillKey = ValueKey<String>('capsule-pill');
@@ -434,12 +441,18 @@ class _FrostedSegmentedControlState<T> extends State<FrostedSegmentedControl<T>>
     final colorScheme = context.colorScheme;
     final count = widget.segments.length;
     final baseStyle = AppTextStyle.subheadline.of(context);
+    final glassOn = widget.glass && LiquidGlassScope.of(context);
+    final trackFill = context.raisedSurfaceLevel.colorOf(colorScheme);
 
-    return Container(
+    final track = Container(
       height: FrostedSegmentedControl.height,
       padding: const EdgeInsets.all(FrostedSegmentedControl.inset),
       decoration: ShapeDecoration(
-        color: context.raisedSurfaceLevel.colorOf(colorScheme),
+        color: glassOn
+            ? trackFill.withValues(
+                alpha: colorScheme.brightness == Brightness.dark ? 0.50 : 0.55,
+              )
+            : trackFill,
         shape: AppShape.full,
       ),
       child: LayoutBuilder(
@@ -512,6 +525,15 @@ class _FrostedSegmentedControlState<T> extends State<FrostedSegmentedControl<T>>
             ),
           );
         },
+      ),
+    );
+
+    if (!glassOn) return track;
+    return ClipRSuperellipse(
+      borderRadius: BorderRadius.circular(FrostedSegmentedControl.height / 2),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+        child: track,
       ),
     );
   }

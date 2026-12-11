@@ -115,6 +115,10 @@ Widget? _cardRouteMotion(
 mixin CardRouteMixin<T> on ModalRoute<T> {
   BorderRadius cardRadiusOf(BuildContext context) => displayRadiusOf(context);
 
+  /// The host's reduce-motion choice: a route that answers true skips its
+  /// push and pop springs and lands on the end frame at once.
+  bool get reduceMotion => false;
+
   Color settledFillOf(Color surface) => surface;
 
   @protected
@@ -324,6 +328,10 @@ mixin CardRouteMixin<T> on ModalRoute<T> {
   @protected
   TickerFuture settleTo(double target, {double? velocity}) {
     final controller = this.controller!;
+    if (reduceMotion) {
+      controller.value = target;
+      return TickerFuture.complete();
+    }
     final from = controller.value;
     final opens = target == 1;
     final simulation = SpringSimulation(

@@ -160,7 +160,7 @@ class _HotTopicListPageState extends State<HotTopicListPage> {
                                     url: item.topicPic,
                                     width: 64,
                                     height: 64,
-                                    radius: AppCorner.sm + 4,
+                                    radius: context.corner(AppCorner.sm + 4),
                                   ),
                                 ],
                               ],

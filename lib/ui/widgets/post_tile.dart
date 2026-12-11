@@ -509,7 +509,7 @@ class PostTile extends StatelessWidget {
     final blockBg = blockLevel.colorOf(scheme);
     return FrostedTapSurface(
       onPressed: onSubPostsTap,
-      radius: AppCorner.md,
+      radius: context.corner(AppCorner.md),
       fill: blockBg,
       child: SurfaceScope(
         level: blockLevel,

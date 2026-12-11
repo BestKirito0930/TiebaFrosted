@@ -388,7 +388,7 @@ class _GroupedReplyRow extends StatelessWidget {
     ]);
     return FrostedTapSurface(
       onPressed: onTap,
-      radius: AppCorner.sm,
+      radius: context.corner(AppCorner.sm),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 3),
         child: Column(

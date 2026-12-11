@@ -410,7 +410,7 @@ class _ProfileHeaderView extends StatelessWidget {
                           url: avatarUrl,
                           width: outer - 6,
                           height: outer - 6,
-                          radius: AppCorner.sm + 4,
+                          radius: context.corner(AppCorner.sm + 4),
                           placeholderColor: scheme.surfaceContainerHighest,
                         )
                       : Avatar(url: avatarUrl, size: outer - 6),

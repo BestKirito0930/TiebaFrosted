@@ -73,7 +73,7 @@ class CommentStylePreview extends StatelessWidget {
         decoration: ShapeDecoration(
           color: SurfaceLevel.page.colorOf(scheme),
           shape: RoundedSuperellipseBorder(
-            borderRadius: BorderRadius.circular(AppCorner.lg),
+            borderRadius: BorderRadius.circular(context.corner(AppCorner.lg)),
             side: BorderSide(
               color: scheme.outlineVariant.withValues(alpha: 0.5),
               width: 0.5,

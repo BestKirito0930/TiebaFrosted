@@ -27,7 +27,10 @@ import 'widgets/common.dart';
 import 'widgets/glyphs.dart';
 import 'widgets/remote_image.dart';
 
-/// 应用主壳：四格页面（首页 / 动态 / 消息 / 我的）+ Prism 液态玻璃悬浮底栏。
+/// 应用主壳：四格页面（首页 / 动态 / 消息 / 我的）+ Prism 液态玻璃底栏。
+///
+/// 底栏有两种外观：悬浮药丸（默认）与贴底通栏，由「设置 → 底栏样式」切换；
+/// 两者共用同一组格子与选中态，只换外壳。
 ///
 /// 四格页面常驻 IndexedStack 保活（首次切换不触发重载），
 /// 「首页」「动态」「消息」支持双击底栏图标回顶并手动刷新。
@@ -388,6 +391,8 @@ class _FrostedShellState extends State<FrostedShell>
       :dockGlassStyle,
       :dockFrostAmount,
       :dockRefractionAmount,
+      :dockLayout,
+      :autoHideBottomBar,
     ) = context
         .select<
           FrostedSettings,
@@ -398,6 +403,8 @@ class _FrostedShellState extends State<FrostedShell>
             DockGlassPreset dockGlassStyle,
             double dockFrostAmount,
             double dockRefractionAmount,
+            DockLayout dockLayout,
+            bool autoHideBottomBar,
           })
         >(
           (s) => (
@@ -407,6 +414,8 @@ class _FrostedShellState extends State<FrostedShell>
             dockGlassStyle: s.dockGlassStyle,
             dockFrostAmount: s.dockFrostAmount,
             dockRefractionAmount: s.dockRefractionAmount,
+            dockLayout: s.dockLayout,
+            autoHideBottomBar: s.autoHideBottomBar,
           ),
         );
     final disabled = context.disableAnimations;
@@ -426,6 +435,10 @@ class _FrostedShellState extends State<FrostedShell>
             refraction: dockRefractionAmount,
           )
         : const NavigationDockGlassStyle.prism();
+    final dockStyle = switch (dockLayout) {
+      DockLayout.floating => NavigationDockStyle.floating,
+      DockLayout.fixed => NavigationDockStyle.fixed,
+    };
 
     final tabs_ = IndexedStack(
       index: selected < 0 ? 0 : selected,
@@ -483,28 +496,34 @@ class _FrostedShellState extends State<FrostedShell>
           glassStyle: glassStyle,
           // 只有手机形态有底栏，滚动隐藏的动画也只对底栏有意义；
           // 侧边栏收起来就等于把导航收没了，不做这件事。
+          // 「滚动时自动隐藏底栏」关掉时，顶栏照旧可以随滚动收起，
+          // 底栏始终留在原位（IgnorePointer 也跟着放开）。
           dockWrapper: (context, dock) => Selector<ChromeController, bool>(
             selector: (_, chrome) => chrome.hidden,
-            builder: (context, hidden, child) => IgnorePointer(
-              ignoring: hidden,
-              child: FrostedSlideHidden(
-                hidden: hidden,
-                offset: const Offset(0, 1),
-                duration: disabled
-                    ? Duration.zero
-                    : const Duration(milliseconds: 220),
-                curve: Curves.easeOutCubic,
-                child: AnimatedLiquidGlassFade(
-                  opacity: hidden ? 0 : 1,
+            builder: (context, hidden, child) {
+              final hide = hidden && autoHideBottomBar;
+              return IgnorePointer(
+                ignoring: hide,
+                child: FrostedSlideHidden(
+                  hidden: hide,
+                  offset: const Offset(0, 1),
                   duration: disabled
                       ? Duration.zero
-                      : const Duration(milliseconds: 160),
-                  child: child,
+                      : const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  child: AnimatedLiquidGlassFade(
+                    opacity: hide ? 0 : 1,
+                    duration: disabled
+                        ? Duration.zero
+                        : const Duration(milliseconds: 160),
+                    child: child,
+                  ),
                 ),
-              ),
-            ),
+              );
+            },
             child: dock,
           ),
+          dockStyle: dockStyle,
         ),
       ),
     );

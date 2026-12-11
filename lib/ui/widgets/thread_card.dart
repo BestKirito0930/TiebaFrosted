@@ -262,7 +262,7 @@ class ThreadCard extends StatelessWidget {
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: mediaMaxWidth),
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(AppCorner.md),
+                  borderRadius: BorderRadius.circular(context.corner(AppCorner.md)),
                   child: AspectRatio(
                     aspectRatio: 16 / 9,
                     child: Stack(

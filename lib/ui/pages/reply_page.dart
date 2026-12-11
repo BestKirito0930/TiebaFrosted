@@ -340,7 +340,7 @@ class _ReplyPageState extends State<ReplyPage> {
                               scale: 0.9,
                               child: FrostedTapSurface(
                                 onPressed: () => _insertEmoji(emo),
-                                radius: AppCorner.sm,
+                                radius: context.corner(AppCorner.sm),
                                 child: Center(
                                   child: RemoteImage(
                                     url: emo.imageUrl,
@@ -403,7 +403,7 @@ class _ReplyPageState extends State<ReplyPage> {
                   Stack(
                     children: [
                       ClipRRect(
-                        borderRadius: BorderRadius.circular(AppCorner.sm + 4),
+                        borderRadius: BorderRadius.circular(context.corner(AppCorner.sm + 4)),
                         child: Image.file(
                           _images[i],
                           width: 88,

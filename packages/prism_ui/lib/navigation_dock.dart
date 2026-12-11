@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -7,12 +8,14 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:prism_ui/hct/hct.dart';
+import 'package:prism_ui/app_corners.dart';
 import 'package:prism_ui/bar_item_presence.dart';
 import 'package:prism_ui/card_surface.dart';
 import 'package:prism_ui/common_button.dart';
 import 'package:prism_ui/context.dart';
 import 'package:prism_ui/haptics.dart';
 import 'package:prism_ui/icons/icons.dart';
+import 'package:prism_ui/press_region.dart';
 import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/surface.dart';
 import 'package:prism_ui/theme_data.dart';
@@ -168,9 +171,23 @@ double dockBarWidthFor(double width, int count) {
 /// Hosts add a double-tap or a long-press on top of the dock's own tap
 /// handling through this, instead of copying the bar's layout maths: a copy
 /// drifts as soon as the destination count or the margins change.
-int dockIndexAt(Offset local, int count, Size size) {
-  if (count <= 0) {
+///
+/// A [NavigationDockStyle.fixed] bar fills the whole box, so it has no outside
+/// at its sides: each destination takes an equal slice of the width.
+int dockIndexAt(
+  Offset local,
+  int count,
+  Size size, {
+  NavigationDockStyle style = NavigationDockStyle.floating,
+}) {
+  if (count <= 0 || size.width <= 0) {
     return -1;
+  }
+  if (style == NavigationDockStyle.fixed) {
+    if (local.dx < 0 || local.dx >= size.width) {
+      return -1;
+    }
+    return (local.dx / (size.width / count)).floor().clamp(0, count - 1);
   }
   final barWidth = dockBarWidthFor(size.width, count);
   final barLeft = (size.width - barWidth) / 2;
@@ -301,6 +318,18 @@ enum DockGlassPreset {
   crystal,
 }
 
+/// How a [NavigationDock] meets the screen's foot.
+enum NavigationDockStyle {
+  /// The iOS-style pill: a capsule floating clear of both side edges and the
+  /// bottom edge, as [NavigationDock] has always drawn it.
+  floating,
+
+  /// A bar pinned across the foot: full width, flush with the bottom edge,
+  /// rounded only at the top. The platform's bottom inset stays inside the
+  /// bar, so its labels sit above the gesture area rather than under it.
+  fixed,
+}
+
 /// Optional glass appearance configuration for [NavigationDock] and
 /// [FloatingNavigationBar].
 @immutable
@@ -421,6 +450,7 @@ class NavigationDock extends StatelessWidget {
     required this.onSelected,
     this.tintSelection = true,
     this.glassStyle,
+    this.style = NavigationDockStyle.floating,
   });
 
   final List<NavigationDockDestination> destinations;
@@ -436,28 +466,60 @@ class NavigationDock extends StatelessWidget {
   /// [DockGlassPreset.prism] look.
   final NavigationDockGlassStyle? glassStyle;
 
+  /// Whether the dock floats clear of the screen's edges or is pinned across
+  /// its foot.
+  final NavigationDockStyle style;
+
   static double heightOf(BuildContext context) {
     return _barHeight +
         MediaQuery.textScalerOf(context).scale(_labelSize) -
         _labelSize;
   }
 
-  static double _bottomMarginOf(BuildContext context) =>
-      math.max(_edgeMargin, MediaQuery.paddingOf(context).bottom);
+  /// The room the bar keeps clear below itself: the floating pill's own
+  /// margin, or just the platform's bottom inset when pinned.
+  static double bottomMarginOf(
+    BuildContext context, {
+    NavigationDockStyle style = NavigationDockStyle.floating,
+  }) {
+    final safe = MediaQuery.paddingOf(context).bottom;
+    return style == NavigationDockStyle.fixed
+        ? safe
+        : math.max(_edgeMargin, safe);
+  }
 
   /// The room content scrolling under the dock leaves at its foot.
-  static double insetOf(BuildContext context) =>
-      heightOf(context) + _bottomMarginOf(context);
+  static double insetOf(
+    BuildContext context, {
+    NavigationDockStyle style = NavigationDockStyle.floating,
+  }) => heightOf(context) + bottomMarginOf(context, style: style);
 
   @override
   Widget build(BuildContext context) {
     final height = heightOf(context);
+    if (style == NavigationDockStyle.fixed) {
+      final bottom = bottomMarginOf(context, style: style);
+      return SizedBox(
+        width: double.infinity,
+        height: height + bottom,
+        child: RepaintBoundary(
+          child: _FixedDockBar(
+            destinations: destinations,
+            selectedIndex: selectedIndex,
+            onSelected: onSelected,
+            height: height,
+            bottomInset: bottom,
+            glassStyle: glassStyle,
+          ),
+        ),
+      );
+    }
     final dock = Padding(
       padding: EdgeInsets.fromLTRB(
         _edgeMargin,
         _shadowRoom,
         _edgeMargin,
-        _bottomMarginOf(context),
+        bottomMarginOf(context),
       ),
       child: _HitSlop(
         child: SizedBox(
@@ -494,8 +556,310 @@ class NavigationDock extends StatelessWidget {
     // own keeps that to the dock (.agents/architecture.md, Rebuild Scopes).
     return SizedBox(
       width: double.infinity,
-      height: _shadowRoom + height + _bottomMarginOf(context),
+      height: _shadowRoom + height + bottomMarginOf(context),
       child: RepaintBoundary(child: LayoutBuilder(builder: (_, _) => dock)),
+    );
+  }
+}
+
+const double _fixedTopRadius = 20;
+const double _fixedItemInset = 6;
+const double _fixedItemPadding = 5;
+
+/// The frosted haze a liquid-glass dock keeps even when its frost slider is
+/// at zero: the capsule should read as glass over the page, not as a clear
+/// window, and the top bar keeps the same floor.
+const double _dockHaze = 0.45;
+const double _dockHazeBlur = 12;
+
+/// The dock pinned across the foot: the same destinations as the floating
+/// pill, spread over the full width on a surface that meets the bottom and
+/// side edges and carries the platform's bottom inset inside itself.
+///
+/// A pinned bar is a shelf rather than a floating object, so it has no lens.
+/// The selection is a tinted capsule that springs from one destination to the
+/// next and stretches a little while it travels, so a tap reads even when the
+/// page it switches to looks the same; the destination underneath it switches
+/// its glyph and label to the accent as soon as the press lands.
+class _FixedDockBar extends StatefulWidget {
+  const _FixedDockBar({
+    required this.destinations,
+    required this.selectedIndex,
+    required this.onSelected,
+    required this.height,
+    required this.bottomInset,
+    this.glassStyle,
+  });
+
+  final List<NavigationDockDestination> destinations;
+  final int selectedIndex;
+  final ValueChanged<int> onSelected;
+  final double height;
+  final double bottomInset;
+  final NavigationDockGlassStyle? glassStyle;
+
+  @override
+  State<_FixedDockBar> createState() => _FixedDockBarState();
+}
+
+class _FixedDockBarState extends State<_FixedDockBar>
+    with SingleTickerProviderStateMixin {
+  late final _Spring _position = _Spring(this, widget.selectedIndex.toDouble());
+
+  @override
+  void didUpdateWidget(covariant _FixedDockBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedIndex != widget.selectedIndex) {
+      if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+        _position.jumpTo(widget.selectedIndex.toDouble());
+      } else {
+        _position.springTo(widget.selectedIndex.toDouble(), _travelSpring);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _position.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = context.colorScheme;
+    final glass = LiquidGlassScope.of(context);
+    final dockGlass = widget.glassStyle;
+    final isCrystal = glass && (dockGlass?.isCrystal ?? false);
+    final labelStyle = AppTextStyle.custom(
+      context,
+      size: _labelSize,
+      leading: _labelLeading,
+      weight: FontWeight.w500,
+    );
+    final labelHeights = [
+      for (final destination in widget.destinations)
+        _measureLabel(context, destination.label, labelStyle).height,
+    ];
+    final labelHeight = labelHeights.fold(
+      0.0,
+      (height, measured) => math.max(height, measured),
+    );
+    final radius = BorderRadius.vertical(
+      top: Radius.circular(context.corner(_fixedTopRadius)),
+    );
+    final tint = colorScheme.primary;
+    final dark = colorScheme.brightness == Brightness.dark;
+    final content = Padding(
+      padding: EdgeInsets.fromLTRB(
+        _fixedItemInset,
+        0,
+        _fixedItemInset,
+        widget.bottomInset,
+      ),
+      child: SizedBox(
+        height: widget.height,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final count = widget.destinations.length;
+            final itemWidth = count == 0 ? 0.0 : constraints.maxWidth / count;
+            final pillRadius = BorderRadius.circular(
+              context.corner(AppCorner.full),
+            );
+            return Stack(
+              children: [
+                if (count > 0)
+                  AnimatedBuilder(
+                    animation: _position,
+                    builder: (context, _) {
+                      final position = _position.value.clamp(
+                        0.0,
+                        (count - 1).toDouble(),
+                      );
+                      // The capsule stretches along its travel and flattens a
+                      // touch, as the floating dock's lens does, so a quick
+                      // switch reads as motion rather than a jump.
+                      final stretch = (_position.velocity.abs() * 0.03).clamp(
+                        0.0,
+                        0.08,
+                      );
+                      final pillWidth =
+                          (itemWidth - _fixedItemPadding * 2) * (1 + stretch);
+                      final pillHeight =
+                          (widget.height - _fixedItemPadding * 2) *
+                          (1 - stretch * 0.3);
+                      final center = (position + 0.5) * itemWidth;
+                      return Positioned(
+                        left: center - pillWidth / 2,
+                        top: (widget.height - pillHeight) / 2,
+                        width: pillWidth,
+                        height: pillHeight,
+                        child: ClipRSuperellipse(
+                          key: const ValueKey('dock-fixed-pill'),
+                          borderRadius: pillRadius,
+                          child: BackdropFilter(
+                            filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                            child: ColoredBox(
+                              color: tint.withValues(alpha: dark ? 0.30 : 0.18),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                Positioned.fill(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final (index, destination)
+                          in widget.destinations.indexed)
+                        Expanded(
+                          key: ValueKey(destination.label),
+                          child: _FixedDockItem(
+                            destination: destination,
+                            selected: index == widget.selectedIndex,
+                            labelStyle: labelStyle,
+                            labelHeight: labelHeight,
+                            onTap: () => widget.onSelected(index),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+    final Widget surface;
+    if (glass) {
+      surface = LiquidGlass(
+        style: isCrystal
+            ? LiquidGlassStyle.crystalBar(
+                colorScheme,
+                frost: dockGlass!.normalizedFrost,
+                refraction: dockGlass.normalizedRefraction,
+                haze: _dockHaze,
+                hazeBlur: _dockHazeBlur,
+              )
+            : LiquidGlassStyle.pill(colorScheme),
+        borderRadius: radius,
+        shadows: _fixedDockShadows(colorScheme),
+        child: content,
+      );
+    } else {
+      surface = DecoratedBox(
+        decoration: ShapeDecoration(
+          color: SurfaceLevel.floatingOf(colorScheme).colorOf(colorScheme),
+          shape: AppShape.of(radius),
+          shadows: _fixedDockShadows(colorScheme),
+        ),
+        child: content,
+      );
+    }
+    return SizedBox(
+      width: double.infinity,
+      height: widget.height + widget.bottomInset,
+      child: RepaintBoundary(child: surface),
+    );
+  }
+}
+
+/// A pinned bar casts its shadow up, onto the page it covers, rather than
+/// down off the screen as the floating pill does.
+List<BoxShadow> _fixedDockShadows(ColorScheme colorScheme) {
+  final strength = colorScheme.brightness == Brightness.dark ? 3.0 : 1.0;
+  return [
+    BoxShadow(
+      color: colorScheme.shadow.withValues(alpha: 0.07 * strength),
+      blurRadius: 18,
+      offset: const Offset(0, -3),
+    ),
+    BoxShadow(
+      color: colorScheme.shadow.withValues(alpha: 0.03 * strength),
+      blurRadius: 3,
+      offset: const Offset(0, -1),
+    ),
+  ];
+}
+
+class _FixedDockItem extends StatelessWidget {
+  const _FixedDockItem({
+    required this.destination,
+    required this.selected,
+    required this.labelStyle,
+    required this.labelHeight,
+    required this.onTap,
+  });
+
+  final NavigationDockDestination destination;
+  final bool selected;
+  final TextStyle? labelStyle;
+  final double labelHeight;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = context.colorScheme;
+    final tint = colorScheme.primary;
+    final glyphColor = selected ? tint : colorScheme.onSurfaceVariant;
+    final labelColor = selected ? tint : colorScheme.onSurfaceVariant;
+    final itemShape = AppShape.all(context.corner(AppCorner.full));
+    final content = IconTheme.merge(
+      data: IconThemeData(
+        size: _iconSize,
+        color: glyphColor,
+        fill: selected ? 1 : 0,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          destination.icon ??
+              AnimatedGlyph(glyph: destination.glyph, filled: selected),
+          const SizedBox(height: _labelGap),
+          SizedBox(
+            height: labelHeight,
+            child: Center(
+              child: Text(
+                destination.label,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                style: labelStyle?.copyWith(
+                  color: labelColor,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    return Semantics(
+      container: true,
+      button: true,
+      selected: selected,
+      label: destination.label,
+      excludeSemantics: true,
+      onTap: onTap,
+      // The press covers the whole cell, including the inset the selection
+      // capsule leaves around its glyph: a tap just off the icon still counts.
+      child: FocusRing(
+        shape: itemShape,
+        child: PressRegion(
+          onTap: onTap,
+          shape: itemShape,
+          overlay: PressRegion.pressOverlay,
+          mouseCursor: SystemMouseCursors.basic,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: _fixedItemPadding,
+              vertical: _fixedItemPadding,
+            ),
+            child: Center(child: content),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1400,6 +1764,8 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
             colorScheme,
             frost: crystalFrost,
             refraction: crystalRefraction,
+            haze: _dockHaze,
+            hazeBlur: _dockHazeBlur,
           )
         : LiquidGlassStyle.pill(colorScheme);
     final warpLens = isCrystal ? crystalRefraction > 0.01 : ultra;

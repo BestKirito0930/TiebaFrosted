@@ -13,11 +13,12 @@ import '../predictive_back.dart';
 /// 抽成纯函数便于在单测里直接校验弹簧过冲、中断连续性与阻尼橡皮筋曲线。
 abstract final class HalfSheetPhysics {
   /// 进场欠阻尼弹簧：起步响应快、带 ~1.1% 的轻柔物理回弹，落在 440ms 内收稳。
-  static final SpringDescription enterSpring = SpringDescription.withDampingRatio(
-    mass: 1.0,
-    stiffness: 400.0,
-    ratio: 0.82,
-  );
+  static final SpringDescription enterSpring =
+      SpringDescription.withDampingRatio(
+        mass: 1.0,
+        stiffness: 400.0,
+        ratio: 0.82,
+      );
 
   /// 档位切换 / 拖拽回弹弹簧：与进场同源，保证整套手势与弹入拥有统一的物理阻尼质感。
   static final SpringDescription detentSpring =
@@ -126,7 +127,10 @@ abstract final class HalfSheetPhysics {
     double expandedHeightFactor = 0.86,
     double maxSheetWidth = 640.0,
   }) {
-    final maxAllowed = math.max(180.0, viewport.height - topInset - 18.0 - keyboard);
+    final maxAllowed = math.max(
+      180.0,
+      viewport.height - topInset - 18.0 - keyboard,
+    );
     final rawExpanded = (viewport.height * expandedHeightFactor)
         .clamp(math.min(240.0, maxAllowed), maxAllowed)
         .toDouble();
@@ -488,9 +492,7 @@ class FrostedHalfSheetRoute<T> extends PopupRoute<T>
     Animation<double> secondaryAnimation,
   ) {
     return ElevatedSurfaceTheme(
-      child: PredictiveBackHost(
-        child: _FrostedHalfSheetHost<T>(route: this),
-      ),
+      child: PredictiveBackHost(child: _FrostedHalfSheetHost<T>(route: this)),
     );
   }
 }
@@ -622,7 +624,8 @@ class _FrostedHalfSheetHostState<T> extends State<_FrostedHalfSheetHost<T>>
         final span = _expandSpan;
         final remaining = math.max(0.0, (1.0 - _expandController.value) * span);
         final grow = math.min(up, remaining);
-        _expandController.value = (_expandController.value * span + grow) / span;
+        _expandController.value =
+            (_expandController.value * span + grow) / span;
         up -= grow;
       }
       if (up > 0) {
@@ -765,7 +768,9 @@ class _FrostedHalfSheetHostState<T> extends State<_FrostedHalfSheetHost<T>>
                 final expandClamped = expandT.clamp(0.0, 1.0);
 
                 // 当前逻辑高度：半屏 ↔ 展开，叠加橡皮筋阻尼（允许弹簧微过冲）。
-                final extraRubber = HalfSheetPhysics.rubberBand(_overpull.value);
+                final extraRubber = HalfSheetPhysics.rubberBand(
+                  _overpull.value,
+                );
                 final targetHeight =
                     _halfHeight +
                     expandT * (_expandedHeight - _halfHeight) +
@@ -788,11 +793,15 @@ class _FrostedHalfSheetHostState<T> extends State<_FrostedHalfSheetHost<T>>
 
                 // 3. 顶部超椭圆圆角形态过渡：进场 18 -> 28，展开至高档位 28 -> 24。
                 final restCorner = lerpDouble(
-                  AppCorner.xxl,
-                  AppCorner.xl,
+                  context.corner(AppCorner.xxl),
+                  context.corner(AppCorner.xl),
                   expandClamped,
                 )!;
-                final topCorner = lerpDouble(18.0, restCorner, clampedP)!;
+                final topCorner = lerpDouble(
+                  context.corner(18),
+                  restCorner,
+                  clampedP,
+                )!;
 
                 // 4. 内容透明度快入（前 45% 即完全不透明）。
                 // 必须始终保留同一棵 Opacity 节点，切忌条件拆包/包裹导致拖拽越过阈值时子树被重建！

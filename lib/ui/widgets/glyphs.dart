@@ -239,4 +239,11 @@ abstract final class FrostedGlyphs {
     // 左栏的分隔线，一眼看出「侧栏 + 内容」而不是一台普通显示器。
     GlyphPath('M8 6h1.6v12H8z'),
   ]);
+
+  /// 设置里的「底栏样式」：一条贴底的栏，上方浮着一枚胶囊，
+  /// 两种形态各占一笔，不用文字也能看出是底栏外观。
+  static const dock = Glyph([
+    GlyphPath('M3 15h18v6H3z'),
+    GlyphPath('M7 8h10v3.6H7z'),
+  ]);
 }

@@ -1,6 +1,7 @@
 export 'activate_box.dart';
 export 'adaptive.dart';
 export 'adaptive_shell.dart';
+export 'app_corners.dart';
 export 'detail_pane.dart';
 export 'animated_entries.dart';
 export 'app.dart';

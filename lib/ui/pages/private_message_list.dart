@@ -228,7 +228,7 @@ class PrivateMessageListView extends StatelessWidget {
       fill: isError
           ? scheme.errorContainer
           : SurfaceLevel.card.colorOf(scheme),
-      radius: AppCorner.md,
+      radius: context.corner(AppCorner.md),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
         child: Row(
@@ -531,7 +531,7 @@ class _NewPrivateMessageDialogState extends State<_NewPrivateMessageDialog> {
                     ),
                     decoration: ShapeDecoration(
                       color: SurfaceLevel.card.next.colorOf(scheme),
-                      shape: AppShape.all(AppCorner.md),
+                      shape: AppShape.all(context.corner(AppCorner.md)),
                     ),
                     child: TextField(
                       controller: _query,

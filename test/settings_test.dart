@@ -277,7 +277,7 @@ void main() {
     expect(find.text('翠绿'), findsOneWidget);
 
     // 4. 底栏液态玻璃三档切换并驱动 LiquidGlassScope
-    await tester.tap(find.text('底栏液态玻璃'));
+    await tester.tap(find.text('液态玻璃'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('超高'));
     await tester.pumpAndSettle();
@@ -288,7 +288,7 @@ void main() {
       LiquidGlassQuality.ultra,
     );
 
-    await tester.tap(find.text('底栏液态玻璃'));
+    await tester.tap(find.text('液态玻璃'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('关闭'));
     await tester.pumpAndSettle();
@@ -301,11 +301,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(settings.blurEffects, !beforeBlur);
 
-    await tester.tap(find.byType(Switch));
+    await tester.tap(find.byType(Switch).first);
     await tester.pumpAndSettle();
     expect(settings.blurEffects, beforeBlur);
 
     // 6. 排版缩放已拆到「字体与字号」页，这里只验证入口可达
+    await tester.scrollUntilVisible(
+      find.text('字体与字号'),
+      240,
+      scrollable: find.byType(Scrollable).first,
+    );
     final fontRow = find.text('字体与字号');
     await tester.ensureVisible(fontRow);
     await tester.pumpAndSettle();
@@ -401,7 +406,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(settings.commentStyle, CommentStyle.merged);
     expect(
-      tester.widget<CommentStylePreview>(find.byType(CommentStylePreview)).style,
+      tester
+          .widget<CommentStylePreview>(find.byType(CommentStylePreview))
+          .style,
       CommentStyle.merged,
     );
 

@@ -190,6 +190,16 @@ class SettingsHabitPage extends StatelessWidget {
                     settings.setAutoHideBars(!settings.autoHideBars),
               ),
               FrostedListRow(
+                title: const Text('滚动时自动隐藏底栏'),
+                subtitle: const Text('底栏跟着向下滑走，回滑或到顶时回来；关掉则底栏常驻'),
+                trailing: Switch(
+                  value: settings.autoHideBottomBar,
+                  onChanged: settings.setAutoHideBottomBar,
+                ),
+                onPressed: () =>
+                    settings.setAutoHideBottomBar(!settings.autoHideBottomBar),
+              ),
+              FrostedListRow(
                 title: const Text('顶栏不隐藏'),
                 subtitle: const Text('开启后无论怎么滚动，顶栏都常驻（优先于上一项）'),
                 trailing: Switch(

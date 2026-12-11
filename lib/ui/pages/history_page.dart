@@ -221,7 +221,7 @@ class _HistoryPageState extends State<HistoryPage> {
                                       url: item.avatar,
                                       width: 40,
                                       height: 40,
-                                      radius: AppCorner.sm + 2,
+                                      radius: context.corner(AppCorner.sm + 2),
                                     )
                                   else
                                     Avatar(url: item.avatar, size: 36),
