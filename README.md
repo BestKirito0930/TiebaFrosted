@@ -185,6 +185,12 @@ flutter run -d windows
 - `compileOptions` 开启了 `isCoreLibraryDesugaringEnabled` 并依赖 `com.android.tools:desugar_jdk_libs`（该插件对 `java.time` 的硬要求）。
 - 通知栏图标位于 `res/drawable-*/ic_stat_oksign.png`，更换应用图标时记得同步更新。
 
+### 发版前必读
+
+版本号与出包流程写在 [`docs/版本号与发布规则.md`](docs/版本号与发布规则.md)：
+**build number 只增不减**（当前下限 2025）、两个 APK 必须同源出包、出包后要用
+`aapt2` + `adb install -r` 复验。`test/version_code_test.dart` 会拦住把构建号写小的操作。
+
 </details>
 
 ## 开源许可

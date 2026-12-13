@@ -10,6 +10,8 @@ import 'package:flutter_test/flutter_test.dart';
 /// 新版本，也没法覆盖升级。
 ///
 /// 所以这里钉一条下限：pubspec 里的构建号永远不许再回到 2025 以下。
+///
+/// 发版后记得把本版的构建号写进来（见 `docs/版本号与发布规则.md`）。
 const int highestShippedBuildNumber = 2025;
 
 RegExp _versionLine = RegExp(r'^version:\s*(\d+)\.(\d+)\.(\d+)\+(\d+)\s*$',
