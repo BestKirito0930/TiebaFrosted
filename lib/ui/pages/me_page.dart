@@ -23,6 +23,7 @@ import '../widgets/me_aura.dart';
 import '../widgets/profile_header.dart';
 import '../widgets/refresh.dart';
 import '../widgets/remote_image.dart';
+import '../widgets/sex_badge.dart';
 
 /// 「我的」主标签页：已登录使用折叠头展示个人资料与功能分组，未登录提供登录引导与本地能力入口。
 class MePage extends StatefulWidget {
@@ -247,7 +248,11 @@ class _MePageState extends State<MePage> {
                                 alignment: Alignment.topCenter,
                                 minWidth: viewport.maxWidth,
                                 maxWidth: viewport.maxWidth,
-                                child: MeAura(palette: palette),
+                                child: MeAura(
+                                  palette: palette,
+                                  // iOS 保守绘制时靠这个底色收口（不起 ShaderMask 图层）。
+                                  fadeTo: SurfaceLevel.page.colorOf(scheme),
+                                ),
                               ),
                             ),
                             Column(
@@ -262,6 +267,7 @@ class _MePageState extends State<MePage> {
                                   child: _ProfileCard(
                                     key: _cardKey,
                                     displayName: displayName,
+                                    sex: user?.sex ?? 0,
                                     atUserName: user?.atUserName ?? '',
                                     tbAge: user?.tbAge ?? '',
                                     avatarUrl: avatar,
@@ -477,6 +483,7 @@ class _ProfileCard extends StatelessWidget {
   const _ProfileCard({
     super.key,
     required this.displayName,
+    required this.sex,
     required this.atUserName,
     required this.tbAge,
     required this.avatarUrl,
@@ -488,6 +495,9 @@ class _ProfileCard extends StatelessWidget {
   });
 
   final String displayName;
+
+  /// 1=男、2=女，其它值不显示性别标识。
+  final int sex;
   final String atUserName;
   final String tbAge;
   final String avatarUrl;
@@ -536,13 +546,24 @@ class _ProfileCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      displayName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTextStyle.title3
-                          .of(context)
-                          .copyWith(fontWeight: FontWeight.w700),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            displayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTextStyle.title3
+                                .of(context)
+                                .copyWith(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        // 昵称后面跟一枚性别药丸；未设置性别时这里什么都不占位。
+                        if (SexBadge.supports(sex)) ...[
+                          const SizedBox(width: 6),
+                          SexBadge(sex: sex, size: 12),
+                        ],
+                      ],
                     ),
                     const SizedBox(height: 8),
                     Row(

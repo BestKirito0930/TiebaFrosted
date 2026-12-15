@@ -1,18 +1,23 @@
 import 'dart:ui' show ImageFilter;
 
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../data/native_http.dart';
 import '../../data/settings.dart';
 import '../chrome.dart';
 import 'glyphs.dart';
 import 'press_scale.dart';
 
-/// 去掉 Dart 异常的英文前缀，展示干净中文。
+/// 去掉 Dart 异常的英文前缀，并把常见网络错误翻成易懂中文。
 String cleanError(Object error) {
+  if (error is DioException) {
+    return _cleanDioError(error);
+  }
   var s = error.toString().trim();
   for (final prefix in const [
     'Bad state: ',
@@ -25,6 +30,47 @@ String cleanError(Object error) {
     }
   }
   return s;
+}
+
+String _cleanDioError(DioException error) {
+  final host = error.requestOptions.uri.host;
+  final hostSuffix = host.isEmpty ? '' : '（$host）';
+  return switch (error.type) {
+    DioExceptionType.connectionTimeout =>
+      '连接超时$hostSuffix，请检查网络、代理或系统无线数据权限',
+    DioExceptionType.sendTimeout ||
+    DioExceptionType.receiveTimeout ||
+    DioExceptionType.transformTimeout => '网络响应超时$hostSuffix，请稍后重试',
+    DioExceptionType.badCertificate =>
+      'HTTPS 证书校验失败$hostSuffix，请检查系统时间或代理证书',
+    DioExceptionType.cancel => '请求已取消',
+    DioExceptionType.badResponse =>
+      error.response?.statusCode != null
+          ? '服务器返回异常（HTTP ${error.response!.statusCode}）'
+          : '服务器返回异常，请稍后重试',
+    DioExceptionType.connectionError => _cleanConnectionError(
+      error.error,
+      hostSuffix,
+    ),
+    DioExceptionType.unknown =>
+      error.error != null && !identical(error.error, error)
+          ? cleanError(error.error!)
+          : '网络请求失败$hostSuffix，请稍后重试',
+  };
+}
+
+String _cleanConnectionError(Object? cause, String hostSuffix) {
+  if (cause is IosNativeHttpException) {
+    return switch (cause.code) {
+      'data_not_allowed' =>
+        '未授予联网权限，请在系统「设置 → Tieba Frosted → 无线数据」中开启',
+      'not_connected' => '当前无网络连接，请检查 Wi-Fi / 蜂窝网络或系统无线数据权限',
+      'dns_error' => '域名解析失败$hostSuffix，请检查网络、DNS 或代理设置',
+      'ats_blocked' => '系统安全策略拦截了明文 HTTP 请求$hostSuffix',
+      _ => '网络连接失败$hostSuffix，请检查网络或代理设置',
+    };
+  }
+  return '网络连接失败$hostSuffix，请检查网络或代理设置';
 }
 
 void showFrostedToast(

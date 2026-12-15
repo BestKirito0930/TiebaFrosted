@@ -6,6 +6,7 @@ import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../core/html_text.dart';
+import '../data/image_cache.dart';
 import '../data/repo.dart';
 import 'nav.dart';
 import 'pages/avatar_crop_page.dart';
@@ -81,8 +82,30 @@ Future<String?> changeAvatar(BuildContext context) async {
 
   showFrostedToast(context, '正在上传头像…');
   try {
-    final portrait = await repo.uploadPortrait(file: cropped);
-    await repo.syncAccountPortrait(portrait);
+    final before = repo.store.currentAccount?.portrait ?? '';
+    var portrait = await repo.uploadPortrait(file: cropped);
+    // 服务端有时只回空串（或回的路径和旧的一样）：不能就这么收工，否则账号缓存
+    // 里的 portrait 还是旧的，底栏头像照旧。再拉一次资料把新路径取回来。
+    if (portrait.isEmpty) {
+      try {
+        final res = await repo.getUserProfile();
+        portrait = res.user.portrait;
+      } on Object {
+        // 资料接口没回来也不影响写回的判断：下面会按「路径可能没变」处理。
+      }
+    }
+    // 头像地址不变、内容变更是常态（贴吧复用 portrait 路径），所以两件事都要做：
+    // 1) 作废旧缓存并抬代次 —— 已经挂在树上的底栏 / 主页头像才会重新取图；
+    // 2) force 写回账号 —— 即使路径相等也让订阅方重建一次，拿到新代次的 provider key。
+    final beforeUrl = tiebaAvatarUrl(before);
+    final afterUrl = tiebaAvatarUrl(portrait);
+    await TiebaImageCache.instance.evictUrl(beforeUrl);
+    if (portrait.isNotEmpty) {
+      if (afterUrl != beforeUrl) {
+        await TiebaImageCache.instance.evictUrl(afterUrl);
+      }
+      await repo.syncAccountPortrait(portrait, force: true);
+    }
     // 头像换了，取色缓存里那份旧图的主色也作废，下一次进「我的」会重新取色。
     AvatarPaletteCache.instance.clear();
     if (context.mounted) showFrostedToast(context, '头像已更新');

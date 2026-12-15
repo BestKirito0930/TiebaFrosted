@@ -10,6 +10,7 @@ import '../../core/html_text.dart';
 import '../../data/models.dart';
 import '../../data/repo.dart';
 import '../../data/settings.dart';
+import '../../data/store.dart';
 import '../routes.dart';
 import '../thread_images.dart';
 import '../widgets/common.dart';
@@ -244,6 +245,108 @@ class _SubPostsPageState extends State<SubPostsPage> {
   /// 长按楼中楼复制这条回复的纯文字；点按仍是「回复此人」。
   Future<void> _copySubPost(TiebaSubPost sub) =>
       showCopyTextDialog(context, richTextToPlainText(sub.content));
+
+  /// 长按菜单：复制 / 回复 / 备注 / 删除。
+  ///
+  /// 删除的可见性跟楼层一致：自己发的那条，或者自己是本帖楼主。
+  Future<void> _showSubActions(TiebaSubPost sub) async {
+    final store = context.read<FrostedStore>();
+    final myUid = int.tryParse(store.uid) ?? 0;
+    final mine = myUid > 0 && sub.author.id == myUid;
+    final threadMine = myUid > 0 && widget.lzUserId == myUid;
+    final remark = store.remarkFor(sub.author.id);
+    final authorName = store.nameFor(
+      sub.author.id,
+      sub.author.displayName,
+    );
+    final picked = await showFrostedChoices<String>(
+      context,
+      title: authorName,
+      choices: [
+        const FrostedChoice(value: 'reply', label: '回复此人'),
+        const FrostedChoice(value: 'copy', label: '复制这条回复'),
+        if (!mine)
+          FrostedChoice(
+            value: 'remark',
+            label: remark.isEmpty ? '备注该用户' : '修改备注',
+            subtitle: remark.isEmpty ? null : '当前备注：$remark',
+          ),
+        if (mine || threadMine)
+          const FrostedChoice(
+            value: 'delete',
+            label: '删除这条回复',
+            destructive: true,
+          ),
+      ],
+    );
+    if (picked == null || !mounted) return;
+    switch (picked) {
+      case 'reply':
+        await _openSubPostReply(target: sub);
+      case 'copy':
+        await _copySubPost(sub);
+      case 'remark':
+        await _editUserRemark(sub);
+      case 'delete':
+        await _deleteSubPost(sub, mine: mine);
+    }
+  }
+
+  Future<void> _editUserRemark(TiebaSubPost sub) async {
+    final uid = sub.author.id;
+    if (uid <= 0) {
+      showFrostedToast(context, '还没拿到这个人的 UID', level: BannerLevel.error);
+      return;
+    }
+    final store = context.read<FrostedStore>();
+    final text = await showFrostedInputDialog(
+      context,
+      title: '备注 ${sub.author.displayName}',
+      initial: store.remarkFor(uid),
+      hint: '留空则清除备注',
+      confirmText: '保存',
+    );
+    if (text == null || !mounted) return;
+    await store.setRemark(uid: uid, remark: text);
+    if (!mounted) return;
+    final next = text.trim();
+    showFrostedToast(context, next.isEmpty ? '已清除备注' : '备注已保存：$next');
+  }
+
+  Future<void> _deleteSubPost(TiebaSubPost sub, {required bool mine}) async {
+    final threadMine = !mine && widget.lzUserId > 0 && widget.lzUserId ==
+        (int.tryParse(context.read<FrostedStore>().uid) ?? 0);
+    final ok = await showFrostedConfirm(
+      context,
+      title: '删除这条回复？',
+      message: mine
+          ? '删除后无法恢复'
+          : threadMine
+          ? '以楼主身份删除这条回复，删除后无法恢复'
+          : '删除后无法恢复',
+      confirmText: '删除',
+      destructive: true,
+    );
+    if (ok != true || !mounted) return;
+    try {
+      // 楼中楼在 delpost 里就是「pid = 楼中楼的 id」，src/isfloor 用不到楼层那套。
+      await context.read<TiebaRepo>().deletePost(
+        forumId: widget.forumId,
+        forumName: widget.forumName,
+        threadId: widget.threadId,
+        postId: sub.id,
+        mine: mine,
+        tbsOverride: _tbs.isEmpty ? null : _tbs,
+      );
+      if (!mounted) return;
+      setState(() => _subPosts.removeWhere((s) => s.id == sub.id));
+      showFrostedToast(context, '已删除');
+    } on Object catch (e) {
+      if (mounted) {
+        showFrostedToast(context, cleanError(e), level: BannerLevel.error);
+      }
+    }
+  }
 
   /// 下一页失败时的手动重试入口。
   Widget _buildLoadMoreRetry(BuildContext context, ColorScheme scheme) {
@@ -481,7 +584,9 @@ class _SubPostsPageState extends State<SubPostsPage> {
                                     : () => unawaited(
                                         _openSubPostReply(target: sub),
                                       ),
-                                onLongPress: () => _copySubPost(sub),
+                                onLongPress: () => unawaited(
+                                  _showSubActions(sub),
+                                ),
                                 onAgreeTap: () => _toggleSubAgree(i),
                                 onLinkTap: (url) => openTiebaUrl(context, url),
                                 onAtTap: (uid, name) => openUserProfile(

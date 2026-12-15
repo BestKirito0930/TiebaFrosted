@@ -13,8 +13,10 @@ import '../../data/store.dart';
 import '../../data/tab_cache.dart';
 import '../chrome.dart';
 import '../routes.dart';
+import '../scroll_anchor.dart';
 import '../widgets/common.dart';
 import '../widgets/glyphs.dart';
+import '../widgets/last_read_divider.dart';
 import '../widgets/press_scale.dart';
 import '../widgets/refresh.dart';
 import '../widgets/segmented_capsule.dart';
@@ -37,6 +39,18 @@ class FeedPage extends StatefulWidget {
 class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
   static const _tabs = ['推荐', '关注', '热榜'];
 
+  /// 续看锚点与列表快照同槽（见 [TabSnapshotCache]），推荐 / 关注各一套。
+  static const String _recSlot = 'feed_rec';
+  static const String _concernSlot = 'feed_concern';
+
+  /// 停手多久才把位置写盘：滚动过程中每帧都读列表几何太费，停稳再记一次就够。
+  static const Duration _anchorSaveDelay = Duration(milliseconds: 500);
+
+  /// 续看落点的估算步长。`ListView.separated` 的子项高度约等于「卡片 + 10 的
+  /// 分隔条」的一半，取 110：用默认的 320 会一路顶到 maxScrollExtent，深处那
+  /// 一张只能靠每轮的实际平均高度往回退，24 轮退不到（长列表尤其明显）。
+  static const double _anchorItemEstimate = 110;
+
   final ScrollController _recScroll = ScrollController();
   final ScrollController _concernScroll = ScrollController();
   final GlobalKey<ExploreViewState> _exploreKey = GlobalKey<ExploreViewState>();
@@ -57,6 +71,13 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
   String? _recError;
   int _recPage = 1;
 
+  /// 续看：是否已经尝试过恢复位置（只尝试一次）、要画「上次刷到这里」的那条帖子。
+  bool _recAnchorRestored = false;
+  String? _recMarkerId;
+  /// 恢复落点期间会连续 jumpTo，这期间别把中间位置当成用户停手的位置写盘。
+  bool _restoringRecScroll = false;
+  Timer? _recAnchorTimer;
+
   // 关注流
   List<TiebaThread> _concernThreads = [];
   bool _concernLoading = false;
@@ -66,6 +87,10 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
   int _concernLastUnix = 0;
   bool _concernHasMore = true;
   bool _concernLoadedOnce = false;
+  bool _concernAnchorRestored = false;
+  String? _concernMarkerId;
+  bool _restoringConcernScroll = false;
+  Timer? _concernAnchorTimer;
 
   String get _accountKey => context.read<FrostedStore>().activeUid ?? 'guest';
 
@@ -98,6 +123,8 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _settings?.removeListener(_onSettingsChange);
     _chrome?.removeListener(_onChromeChange);
+    _recAnchorTimer?.cancel();
+    _concernAnchorTimer?.cancel();
     _recScroll.dispose();
     _concernScroll.dispose();
     super.dispose();
@@ -148,6 +175,7 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
       if (policy.isStale(lastUpdatedMs: cached.savedAt, nowMs: nowMs)) {
         unawaited(_loadRec(refresh: true, scrollToTopOnSuccess: true));
       }
+      _maybeRestoreRecAnchor();
       return;
     }
     await _loadRec(refresh: true);
@@ -176,6 +204,7 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
         _concernError = null;
         _concernLoadedOnce = true;
       });
+      _maybeRestoreConcernAnchor();
       return;
     }
     await _loadConcern(refresh: true);
@@ -205,6 +234,7 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
   bool _concernLoadMoreQueued = false;
 
   void _onRecScrollNearBottom() {
+    _scheduleRecAnchorSave();
     if (!_recScroll.hasClients || _recLoadMoreQueued) return;
     final max = _recScroll.position.maxScrollExtent;
     if (max <= 0 || _recScroll.offset < max - 360) return;
@@ -219,6 +249,7 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
   }
 
   void _onConcernScrollNearBottom() {
+    _scheduleConcernAnchorSave();
     if (!_concernScroll.hasClients || _concernLoadMoreQueued) return;
     final max = _concernScroll.position.maxScrollExtent;
     if (max <= 0 || _concernScroll.offset < max - 360) return;
@@ -250,6 +281,192 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
       case 2:
         await _exploreKey.currentState?.reload();
     }
+  }
+
+  // ---- 续看：「上次刷到这里」分隔条 + 回到上次停下的位置 ----
+  //
+  // 两条流各记各的：位置、分隔条、防抖计时器、恢复标记全部成对出现，
+  // 切分段时不会把一条流的分隔条画到另一条上。
+
+  /// 停手 500ms 再写盘；滚动途中只重置计时器，不读列表几何。
+  void _scheduleRecAnchorSave() {
+    _recAnchorTimer?.cancel();
+    _recAnchorTimer = Timer(_anchorSaveDelay, _saveRecAnchor);
+  }
+
+  void _scheduleConcernAnchorSave() {
+    _concernAnchorTimer?.cancel();
+    _concernAnchorTimer = Timer(_anchorSaveDelay, _saveConcernAnchor);
+  }
+
+  /// 记下推荐流此刻停在哪一条：`effectiveId` + 项内已卷走的像素。
+  void _saveRecAnchor() {
+    if (!mounted || _restoringRecScroll) return;
+    // 空列表、还没加载完、或者列表根本没挂上，都没有可信的位置。
+    if (!_recLoadedOnce || _recThreads.isEmpty) return;
+    if (!_recScroll.hasClients) return;
+    final pos = firstVisibleAnchor(_recScroll);
+    if (pos == null) return;
+    final anchor = _anchorAt(_recThreads, pos.index, pos.offset);
+    if (anchor == null) return;
+    unawaited(
+      TabSnapshotCache.instance.saveFeedAnchor(
+        _accountKey,
+        slot: _recSlot,
+        id: anchor.id,
+        offset: anchor.offset,
+      ),
+    );
+  }
+
+  void _saveConcernAnchor() {
+    if (!mounted || _restoringConcernScroll) return;
+    if (!_concernLoadedOnce || _concernThreads.isEmpty) return;
+    if (!_concernScroll.hasClients) return;
+    final pos = firstVisibleAnchor(_concernScroll);
+    if (pos == null) return;
+    final anchor = _anchorAt(_concernThreads, pos.index, pos.offset);
+    if (anchor == null) return;
+    unawaited(
+      TabSnapshotCache.instance.saveFeedAnchor(
+        _accountKey,
+        slot: _concernSlot,
+        id: anchor.id,
+        offset: anchor.offset,
+      ),
+    );
+  }
+
+  /// 把 [firstVisibleAnchor] 给的 sliver 子项下标换算成「哪条帖子 + 项内偏移」。
+  ///
+  /// `ListView.separated` 的子项下标把分隔条也算进去：第 k 条帖子是第 2k 个
+  /// 子项，分隔条自己占奇数位。落在分隔条上时用户还没读完的其实是下一条，
+  /// 而且它的开头还没卷出去，偏移按 0 记。滑到底时首条可见项可能是「加载更多」
+  /// 那一条，退回最后一条帖子。
+  static ({String id, int offset})? _anchorAt(
+    List<TiebaThread> threads,
+    int sliverIndex,
+    double offset,
+  ) {
+    if (threads.isEmpty) return null;
+    final index = (sliverIndex + 1) ~/ 2;
+    if (index >= threads.length) {
+      final lastId = threads.last.effectiveId.toString();
+      return lastId.isEmpty ? null : (id: lastId, offset: 0);
+    }
+    final id = threads[index].effectiveId.toString();
+    if (id.isEmpty) return null;
+    return (id: id, offset: sliverIndex.isEven ? offset.round() : 0);
+  }
+
+  /// 列表第一次渲染出条目后再去恢复位置：那时才会有真实的子项几何。
+  void _maybeRestoreRecAnchor() {
+    if (_recAnchorRestored) return;
+    if (!_recLoadedOnce || _recThreads.isEmpty) return;
+    _recAnchorRestored = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(_restoreRecAnchor());
+    });
+  }
+
+  void _maybeRestoreConcernAnchor() {
+    if (_concernAnchorRestored) return;
+    if (!_concernLoadedOnce || _concernThreads.isEmpty) return;
+    _concernAnchorRestored = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(_restoreConcernAnchor());
+    });
+  }
+
+  Future<void> _restoreRecAnchor() async {
+    final anchor = await TabSnapshotCache.instance.readFeedAnchor(
+      _accountKey,
+      slot: _recSlot,
+    );
+    if (!mounted || anchor == null) return;
+    final index = _recThreads.indexWhere(
+      (t) => t.effectiveId.toString() == anchor.id,
+    );
+    // 帖子被过滤掉、列表换了一批：都算找不到，静默放弃，别把用户顶到列表顶上。
+    if (index < 0) return;
+    if (index == 0 && anchor.offset <= 0) return;
+    // 分隔条贴在这一条上方，然后按「这一条的开头」落点，让分隔条露在顶端。
+    setState(() => _recMarkerId = anchor.id);
+    _restoringRecScroll = true;
+    try {
+      await restoreScrollTo(
+        _recScroll,
+        index * 2,
+        0,
+        estimatedItemHeight: _anchorItemEstimate,
+      );
+    } finally {
+      _restoringRecScroll = false;
+    }
+  }
+
+  Future<void> _restoreConcernAnchor() async {
+    final anchor = await TabSnapshotCache.instance.readFeedAnchor(
+      _accountKey,
+      slot: _concernSlot,
+    );
+    if (!mounted || anchor == null) return;
+    final index = _concernThreads.indexWhere(
+      (t) => t.effectiveId.toString() == anchor.id,
+    );
+    if (index < 0) return;
+    if (index == 0 && anchor.offset <= 0) return;
+    setState(() => _concernMarkerId = anchor.id);
+    _restoringConcernScroll = true;
+    try {
+      await restoreScrollTo(
+        _concernScroll,
+        index * 2,
+        0,
+        estimatedItemHeight: _anchorItemEstimate,
+      );
+    } finally {
+      _restoringConcernScroll = false;
+    }
+  }
+
+  /// 刷新到最新以后，原来的续看位置就没有意义了：收起分隔条。
+  /// 刷新失败时不要调用，用户还停在原来那一屏上。
+  void _clearRecMarker() {
+    if (!mounted || _recMarkerId == null) return;
+    setState(() => _recMarkerId = null);
+  }
+
+  void _clearConcernMarker() {
+    if (!mounted || _concernMarkerId == null) return;
+    setState(() => _concernMarkerId = null);
+  }
+
+  /// 刷新成功后把锚点改写到新的第一项：下次冷启动从最新那条接着看。
+  void _rewriteRecAnchor() {
+    if (_recThreads.isEmpty) return;
+    unawaited(
+      TabSnapshotCache.instance.saveFeedAnchor(
+        _accountKey,
+        slot: _recSlot,
+        id: _recThreads.first.effectiveId.toString(),
+        offset: 0,
+      ),
+    );
+  }
+
+  void _rewriteConcernAnchor() {
+    if (_concernThreads.isEmpty) return;
+    unawaited(
+      TabSnapshotCache.instance.saveFeedAnchor(
+        _accountKey,
+        slot: _concernSlot,
+        id: _concernThreads.first.effectiveId.toString(),
+        offset: 0,
+      ),
+    );
   }
 
   void _switchTab(int next) {
@@ -325,6 +542,12 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
           savedAtMs: _recLastRefreshMs > 0 ? _recLastRefreshMs : nowMs,
         ),
       );
+      if (refresh) {
+        // 顺序不能颠倒：items 那次是整份重写，先写锚点会被它覆盖掉。
+        _clearRecMarker();
+        _rewriteRecAnchor();
+      }
+      _maybeRestoreRecAnchor();
     } on Object catch (e) {
       if (!mounted) return;
       setState(() {
@@ -390,6 +613,11 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
           ),
         ),
       );
+      if (refresh) {
+        _clearConcernMarker();
+        _rewriteConcernAnchor();
+      }
+      _maybeRestoreConcernAnchor();
     } on Object catch (e) {
       if (!mounted) return;
       setState(() {
@@ -555,43 +783,53 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
           );
         }
         final t = _recThreads[idx];
-        return ThreadCard(
-          key: ValueKey('rec-${t.effectiveId}'),
-          thread: t,
-          onTap: () => openThread(
-            context,
-            threadId: t.effectiveId,
-            forumId: t.forumId,
-            forumName: t.forumName,
-            forumAvatar: t.forumAvatar,
-            initialTitle: t.displayTitle,
-          ),
-          onLongPress: () async {
-            if (await showThreadContextMenu(context, t)) {
-              unawaited(_refreshCurrentTab());
-            }
-          },
-          onForumTap: () => openForum(context, t.forumName),
-          onAuthorTap: t.author.id > 0
-              ? () => openUserProfile(
-                  context,
-                  uid: t.author.id,
-                  portrait: t.author.portrait,
-                  initialName: t.author.displayName,
-                )
-              : null,
-          onAgreeTap: () => _toggleAgree(_recThreads, idx),
-          onCommentTap: () => openThread(
-            context,
-            threadId: t.effectiveId,
-            forumId: t.forumId,
-            forumName: t.forumName,
-            forumAvatar: t.forumAvatar,
-            initialTitle: t.displayTitle,
-            focusReplies: true,
-          ),
-          onImageTap: (imgs, i) =>
-              openImageViewer(context, images: imgs, initialIndex: i),
+        // 分隔条和卡片装在同一个 item 里，不额外占下标：这样锚点记的下标在
+        // 「有没有分隔条」两种情况下都是同一个。外面的 Column 始终都在，
+        // 只切换里面有没有分隔条，卡片的 Element 就能按 key 一直复用。
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_recMarkerId == t.effectiveId.toString())
+              const LastReadDivider(),
+            ThreadCard(
+              key: ValueKey('rec-${t.effectiveId}'),
+              thread: t,
+              onTap: () => openThread(
+                context,
+                threadId: t.effectiveId,
+                forumId: t.forumId,
+                forumName: t.forumName,
+                forumAvatar: t.forumAvatar,
+                initialTitle: t.displayTitle,
+              ),
+              onLongPress: () async {
+                if (await showThreadContextMenu(context, t)) {
+                  unawaited(_refreshCurrentTab());
+                }
+              },
+              onForumTap: () => openForum(context, t.forumName),
+              onAuthorTap: t.author.id > 0
+                  ? () => openUserProfile(
+                      context,
+                      uid: t.author.id,
+                      portrait: t.author.portrait,
+                      initialName: t.author.displayName,
+                    )
+                  : null,
+              onAgreeTap: () => _toggleAgree(_recThreads, idx),
+              onCommentTap: () => openThread(
+                context,
+                threadId: t.effectiveId,
+                forumId: t.forumId,
+                forumName: t.forumName,
+                forumAvatar: t.forumAvatar,
+                initialTitle: t.displayTitle,
+                focusReplies: true,
+              ),
+              onImageTap: (imgs, i) =>
+                  openImageViewer(context, images: imgs, initialIndex: i),
+            ),
+          ],
         );
       },
     );
@@ -654,43 +892,51 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
           );
         }
         final t = _concernThreads[idx];
-        return ThreadCard(
-          key: ValueKey('concern-${t.effectiveId}'),
-          thread: t,
-          onTap: () => openThread(
-            context,
-            threadId: t.effectiveId,
-            forumId: t.forumId,
-            forumName: t.forumName,
-            forumAvatar: t.forumAvatar,
-            initialTitle: t.displayTitle,
-          ),
-          onLongPress: () async {
-            if (await showThreadContextMenu(context, t)) {
-              unawaited(_refreshCurrentTab());
-            }
-          },
-          onForumTap: () => openForum(context, t.forumName),
-          onAuthorTap: t.author.id > 0
-              ? () => openUserProfile(
-                  context,
-                  uid: t.author.id,
-                  portrait: t.author.portrait,
-                  initialName: t.author.displayName,
-                )
-              : null,
-          onAgreeTap: () => _toggleAgree(_concernThreads, idx),
-          onCommentTap: () => openThread(
-            context,
-            threadId: t.effectiveId,
-            forumId: t.forumId,
-            forumName: t.forumName,
-            forumAvatar: t.forumAvatar,
-            initialTitle: t.displayTitle,
-            focusReplies: true,
-          ),
-          onImageTap: (imgs, i) =>
-              openImageViewer(context, images: imgs, initialIndex: i),
+        // 与推荐流同一套写法：分隔条贴在命中那条的上方，仍算同一条 item。
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_concernMarkerId == t.effectiveId.toString())
+              const LastReadDivider(),
+            ThreadCard(
+              key: ValueKey('concern-${t.effectiveId}'),
+              thread: t,
+              onTap: () => openThread(
+                context,
+                threadId: t.effectiveId,
+                forumId: t.forumId,
+                forumName: t.forumName,
+                forumAvatar: t.forumAvatar,
+                initialTitle: t.displayTitle,
+              ),
+              onLongPress: () async {
+                if (await showThreadContextMenu(context, t)) {
+                  unawaited(_refreshCurrentTab());
+                }
+              },
+              onForumTap: () => openForum(context, t.forumName),
+              onAuthorTap: t.author.id > 0
+                  ? () => openUserProfile(
+                      context,
+                      uid: t.author.id,
+                      portrait: t.author.portrait,
+                      initialName: t.author.displayName,
+                    )
+                  : null,
+              onAgreeTap: () => _toggleAgree(_concernThreads, idx),
+              onCommentTap: () => openThread(
+                context,
+                threadId: t.effectiveId,
+                forumId: t.forumId,
+                forumName: t.forumName,
+                forumAvatar: t.forumAvatar,
+                initialTitle: t.displayTitle,
+                focusReplies: true,
+              ),
+              onImageTap: (imgs, i) =>
+                  openImageViewer(context, images: imgs, initialIndex: i),
+            ),
+          ],
         );
       },
     );

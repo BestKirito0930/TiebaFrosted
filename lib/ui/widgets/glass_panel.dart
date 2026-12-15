@@ -4,6 +4,8 @@ import 'dart:ui' show ImageFilter, MaskFilter, BlurStyle;
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
 
+import '../render_safety.dart';
+
 /// 液态玻璃面板：半透明磨砂底 + 顶部/边缘镜面描边（specular rim light）。
 ///
 /// 它假设「背后是一层已经足够柔和的颜色」——也就是 [MeAura] 那种大面积弥散
@@ -45,8 +47,12 @@ class GlassPanel extends StatelessWidget {
     final scheme = context.colorScheme;
     final dark = scheme.brightness == Brightness.dark;
     final corner = context.corner(radius);
+    // iOS：超椭圆在 Impeller 上有绘制异常/崩溃报告（flutter#174100），
+    // 这一页的玻璃面板改用圆角矩形——差几像素的圆角，换掉一条会崩的路径。
+    final safe = frostedSafeRendering;
+    final radiusBorder = BorderRadius.circular(corner);
     final shape = RoundedSuperellipseBorder(
-      borderRadius: BorderRadius.circular(corner),
+      borderRadius: radiusBorder,
     );
     final base =
         tint ?? (dark ? scheme.surfaceContainerHigh : scheme.surfaceBright);
@@ -82,8 +88,10 @@ class GlassPanel extends StatelessWidget {
         if (frost > 0)
           Positioned.fill(
             child: IgnorePointer(
-              child: ClipPath(
-                clipper: ShapeBorderClipper(shape: shape),
+              child: _clip(
+                safe: safe,
+                shape: shape,
+                radius: radiusBorder,
                 child: BackdropFilter(
                   filter: ImageFilter.blur(sigmaX: frost, sigmaY: frost),
                   child: const SizedBox.expand(),
@@ -93,8 +101,10 @@ class GlassPanel extends StatelessWidget {
           ),
         Positioned.fill(
           child: IgnorePointer(
-            child: ClipPath(
-              clipper: ShapeBorderClipper(shape: shape),
+            child: _clip(
+              safe: safe,
+              shape: shape,
+              radius: radiusBorder,
               child: Stack(
                 fit: StackFit.expand,
                 children: [
@@ -124,6 +134,7 @@ class GlassPanel extends StatelessWidget {
                 corner: corner,
                 dark: dark,
                 strength: rim,
+                roundedRect: safe,
               ),
             ),
           ),
@@ -131,6 +142,17 @@ class GlassPanel extends StatelessWidget {
         Padding(padding: padding, child: child),
       ],
     );
+  }
+
+  /// iOS 用 `ClipRRect`，其它平台保留超椭圆裁剪。
+  static Widget _clip({
+    required bool safe,
+    required ShapeBorder shape,
+    required BorderRadius radius,
+    required Widget child,
+  }) {
+    if (safe) return ClipRRect(borderRadius: radius, child: child);
+    return ClipPath(clipper: ShapeBorderClipper(shape: shape), child: child);
   }
 }
 
@@ -141,11 +163,15 @@ class GlassRimPainter extends CustomPainter {
     required this.corner,
     required this.dark,
     this.strength = 1,
+    this.roundedRect = false,
   });
 
   final double corner;
   final bool dark;
   final double strength;
+
+  /// true 时用圆角矩形画描边（iOS 保守绘制），false 时用超椭圆。
+  final bool roundedRect;
 
   static const _white = Color(0xFFFFFFFF);
 
@@ -174,17 +200,29 @@ class GlassRimPainter extends CustomPainter {
         ],
         stops: const [0, 0.34, 0.72, 1],
       ).createShader(rect);
-    canvas.drawRSuperellipse(
-      AppRadius.all(round).toRSuperellipse(rect.deflate(0.6)),
-      rimPaint,
-    );
+    if (roundedRect) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(rect.deflate(0.6), Radius.circular(round)),
+        rimPaint,
+      );
+    } else {
+      canvas.drawRSuperellipse(
+        AppRadius.all(round).toRSuperellipse(rect.deflate(0.6)),
+        rimPaint,
+      );
+    }
 
     final inner = rect.deflate(1.1);
     if (inner.width <= 2 || inner.height <= 2) return;
     final innerRound = math.max(round - 1.1, 0.0);
-    canvas
-      ..save()
-      ..clipRSuperellipse(AppRadius.all(innerRound).toRSuperellipse(inner));
+    canvas.save();
+    if (roundedRect) {
+      canvas.clipRRect(
+        RRect.fromRectAndRadius(inner, Radius.circular(innerRound)),
+      );
+    } else {
+      canvas.clipRSuperellipse(AppRadius.all(innerRound).toRSuperellipse(inner));
+    }
 
     // 2) 顶面高光带：玻璃的第一折射面，越靠上越亮。
     final sheen = math.min(inner.height * 0.62, 86.0);
@@ -224,5 +262,6 @@ class GlassRimPainter extends CustomPainter {
   bool shouldRepaint(covariant GlassRimPainter oldDelegate) =>
       oldDelegate.corner != corner ||
       oldDelegate.dark != dark ||
-      oldDelegate.strength != strength;
+      oldDelegate.strength != strength ||
+      oldDelegate.roundedRect != roundedRect;
 }

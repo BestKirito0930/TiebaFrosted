@@ -66,6 +66,11 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>拍摄照片后用于发帖、回复或更换头像。</string>
 	<key>NSMicrophoneUsageDescription</key>
@@ -74,5 +79,12 @@
 	<string>将图片或视频保存到你的相册。</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>从相册选择图片用于发帖、回复或更换头像。</string>
+	<!-- 关掉 Impeller，改用 Skia 渲染。
+	     起因是「切到『我的』页闪退」：那一页把头像取色光晕再叠一层
+	     ImageFiltered 模糊 + ShaderMask 收边，Impeller 在这种离屏图层组合上有
+	     已知崩溃/绘制异常（flutter#130765、#139449、#174100）。
+	     Android 侧本来就在 Manifest 里写着 EnableImpeller=false，这里让 iOS 跟它一致。 -->
+	<key>FLTEnableImpeller</key>
+	<false/>
 </dict>
 </plist>

@@ -2,9 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'native_http.dart';
 
 /// 发布包里的一条可用更新。
 class UpdateInfo {
@@ -232,6 +235,21 @@ class FrostedUpdater extends ChangeNotifier {
   /// （dart-lang/sdk#52266）或企业代理的根证书不在系统证书库里，于是 BoringSSL
   /// 直接报 `CERTIFICATE_VERIFY_FAILED`——只写「请稍后再试」会让人一直重试。
   static String _readableError(Object error) {
+    if (error is DioException) {
+      if (error.type == DioExceptionType.badCertificate) {
+        return '检查更新失败：HTTPS 证书校验没通过（系统证书库缺根证书，或被代理拦截）';
+      }
+      if (error.type == DioExceptionType.connectionTimeout ||
+          error.type == DioExceptionType.sendTimeout ||
+          error.type == DioExceptionType.receiveTimeout) {
+        return '检查更新超时，请稍后再试';
+      }
+      final inner = error.error;
+      if (inner is IosNativeHttpException && inner.code == 'data_not_allowed') {
+        return '检查更新失败：未授予联网权限，请在系统「设置 → Tieba Frosted → 无线数据」中开启';
+      }
+      return '检查更新失败：连不上 GitHub，请检查网络或代理';
+    }
     final text = error.toString();
     if (error is HandshakeException ||
         text.contains('CERTIFICATE_VERIFY_FAILED')) {
@@ -260,27 +278,55 @@ class FrostedUpdater extends ChangeNotifier {
   }
 
   Future<List<UpdateInfo>> _fetchReleases() async {
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 12)
-      ..userAgent = 'TiebaFrosted';
-    try {
-      final request = await client.getUrl(Uri.parse(releasesApiUrl));
-      request.headers.set(HttpHeaders.acceptHeader, 'application/vnd.github+json');
-      final response = await request.close();
-      if (response.statusCode != HttpStatus.ok) {
-        throw const SocketException('GitHub 返回了非 200');
+    final String body;
+    if (!kIsWeb && Platform.isIOS) {
+      final dio = Dio(
+        BaseOptions(
+          connectTimeout: const Duration(seconds: 12),
+          receiveTimeout: const Duration(seconds: 15),
+          responseType: ResponseType.plain,
+          headers: const {
+            'User-Agent': 'TiebaFrosted',
+            'Accept': 'application/vnd.github+json',
+          },
+          validateStatus: (status) => status != null && status < 500,
+        ),
+      )..httpClientAdapter = createFrostedHttpAdapter();
+      try {
+        final resp = await dio.get<String>(releasesApiUrl);
+        if (resp.statusCode != HttpStatus.ok) {
+          throw const SocketException('GitHub 返回了非 200');
+        }
+        body = resp.data ?? '';
+      } finally {
+        dio.close(force: true);
       }
-      final body = await response.transform(utf8.decoder).join();
-      final decoded = jsonDecode(body);
-      if (decoded is! List) return const [];
-      return [
-        for (final item in decoded)
-          if (item is Map)
-            ?updateInfoFromRelease(Map<String, dynamic>.from(item)),
-      ];
-    } finally {
-      client.close(force: true);
+    } else {
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 12)
+        ..userAgent = 'TiebaFrosted';
+      try {
+        final request = await client.getUrl(Uri.parse(releasesApiUrl));
+        request.headers.set(
+          HttpHeaders.acceptHeader,
+          'application/vnd.github+json',
+        );
+        final response = await request.close();
+        if (response.statusCode != HttpStatus.ok) {
+          throw const SocketException('GitHub 返回了非 200');
+        }
+        body = await response.transform(utf8.decoder).join();
+      } finally {
+        client.close(force: true);
+      }
     }
+    final decoded = jsonDecode(body);
+    if (decoded is! List) return const [];
+    return [
+      for (final item in decoded)
+        if (item is Map)
+          ?updateInfoFromRelease(Map<String, dynamic>.from(item)),
+    ];
   }
 }
 

@@ -856,9 +856,12 @@ void main() {
       final cardFirst = tester.getRect(find.text('口袋妖怪吧'));
       final cardSecond = tester.getRect(find.text('某科学的超电磁炮吧'));
       expect(cardSecond.top, greaterThan(cardFirst.top + 1));
-      // 名字与头衔在头像右侧的剩余宽度里居中：比较的是各自的**中心**，
-      // 而不是左边缘——两个吧名长度不同，居中后左边缘本来就不同。
-      expect(cardSecond.center.dx, closeTo(cardFirst.center.dx, 1));
+      // v1.4.5 起列表模式改走单行版式（ForumCard.horizontal）：吧名与等级徽章
+      // 横向排一行、整体左对齐，名字长短只影响右边缘，所以对齐的是**左边缘**。
+      // （v1.4.0 那会儿还是两行版式，文字块在剩余宽度里居中，中心才相等。）
+      expect(cardSecond.left, closeTo(cardFirst.left, 1));
+      // 反向兜一条：名字更长，右边缘就得更靠右，免得哪天又悄悄改回居中。
+      expect(cardSecond.center.dx, greaterThan(cardFirst.center.dx));
 
       await tester.tap(find.byTooltip('切换为网格排列'));
       await tester.pumpAndSettle();

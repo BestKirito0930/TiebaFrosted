@@ -17,6 +17,7 @@ import '../widgets/glyphs.dart';
 import '../widgets/press_scale.dart';
 import '../widgets/profile_header.dart';
 import '../widgets/refresh.dart';
+import '../widgets/sex_badge.dart';
 
 /// 他人 / 个人主页（折叠头 + 关注按钮 + TA 的帖子/回复/关注的吧入口）。
 class UserProfilePage extends StatefulWidget {
@@ -104,6 +105,29 @@ class _UserProfilePageState extends State<UserProfilePage> {
     }
   }
 
+  /// 备注：存在本机，只影响自己的显示，不写回贴吧。
+  Future<void> _editRemark() async {
+    final uid = _user.id > 0 ? _user.id : (widget.uid ?? 0);
+    if (uid <= 0) {
+      showFrostedToast(context, '还没拿到这个人的 UID', level: BannerLevel.error);
+      return;
+    }
+    final store = context.read<FrostedStore>();
+    final current = store.remarkFor(uid);
+    final text = await showFrostedInputDialog(
+      context,
+      title: '备注 ${_user.displayName}',
+      initial: current,
+      hint: '留空则清除备注',
+      confirmText: '保存',
+    );
+    if (text == null || !mounted) return;
+    await store.setRemark(uid: uid, remark: text);
+    if (!mounted) return;
+    final next = text.trim();
+    showFrostedToast(context, next.isEmpty ? '已清除备注' : '备注已保存：$next');
+  }
+
   /// 私信入口：直进本地聊天页（不再打开网页版）。
   Future<void> _openPrivateMessage() {
     final uid = _user.id > 0 ? _user.id : (widget.uid ?? 0);
@@ -125,6 +149,11 @@ class _UserProfilePageState extends State<UserProfilePage> {
     final topInset = MediaQuery.paddingOf(context).top;
     final scheme = context.colorScheme;
     final myUid = context.select<FrostedStore, String>((s) => s.uid);
+    // 设过备注就整页都按备注叫，标题栏与后续菜单用同一个名字。
+    final remark = context.select<FrostedStore, String>(
+      (s) => s.remarkFor(_user.id > 0 ? _user.id : (widget.uid ?? 0)),
+    );
+    final displayName = remark.isNotEmpty ? remark : _user.displayName;
     // 资料还没回来时（或接口只给了空壳）用入口带进来的 uid，按钮才不会闪没。
     final profileUid = _user.id > 0 ? _user.id : (widget.uid ?? 0);
     final isSelf = myUid.isNotEmpty && myUid == '$profileUid';
@@ -141,7 +170,7 @@ class _UserProfilePageState extends State<UserProfilePage> {
               delegate: ProfileHeaderDelegate(
                 topInset: topInset,
                 nameLine: ProfileHeaderDelegate.nameLineOf(context),
-                title: _user.displayName,
+                title: displayName,
                 avatarUrl: _user.portrait,
                 coverUrl: _user.bgPic,
                 showBack: true,
@@ -163,16 +192,26 @@ class _UserProfilePageState extends State<UserProfilePage> {
                       onPressed: () async {
                         final picked = await showFrostedChoices<String>(
                           context,
-                          title: _user.displayName,
-                          choices: const [
+                          title: displayName,
+                          choices: [
                             FrostedChoice(
+                              value: 'remark',
+                              label: remark.isEmpty ? '设置备注' : '修改备注',
+                              subtitle: remark.isEmpty ? null : remark,
+                            ),
+                            const FrostedChoice(
                               value: 'block',
                               label: '屏蔽该用户',
                               destructive: true,
                             ),
                           ],
                         );
-                        if (picked == 'block' && context.mounted) {
+                        if (!context.mounted) return;
+                        if (picked == 'remark') {
+                          await _editRemark();
+                          return;
+                        }
+                        if (picked == 'block') {
                           await context.read<FrostedStore>().addBlockRule(
                             type: BlockRuleType.user,
                             value: _user.displayName,
@@ -204,6 +243,10 @@ class _UserProfilePageState extends State<UserProfilePage> {
                   children: [
                     Row(
                       children: [
+                        if (SexBadge.supports(_user.sex)) ...[
+                          SexBadge(sex: _user.sex, size: 11),
+                          const SizedBox(width: 6),
+                        ],
                         Expanded(
                           child: Text(
                             joinMeta([
@@ -218,6 +261,51 @@ class _UserProfilePageState extends State<UserProfilePage> {
                                 .copyWith(color: scheme.onSurfaceVariant),
                           ),
                         ),
+                        // 备注放在最容易看见的位置：点一下就能改，不用翻「更多」。
+                        if (!isSelf && profileUid > 0)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: PressScale(
+                              scale: 0.94,
+                              child: FrostedTapSurface(
+                                onPressed: _editRemark,
+                                pill: true,
+                                fill: remark.isEmpty
+                                    ? SurfaceLevel.card.colorOf(scheme)
+                                    : scheme.primary.withValues(alpha: 0.16),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      GlyphIcon(
+                                        FrostedGlyphs.pin,
+                                        size: 13,
+                                        color: remark.isEmpty
+                                            ? scheme.onSurfaceVariant
+                                            : scheme.primary,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        remark.isEmpty ? '备注' : '改备注',
+                                        style: AppTextStyle.footnote
+                                            .of(context)
+                                            .copyWith(
+                                              color: remark.isEmpty
+                                                  ? scheme.onSurfaceVariant
+                                                  : scheme.primary,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
                         if (!isSelf && profileUid > 0)
                           Padding(
                             padding: const EdgeInsets.only(right: 8),

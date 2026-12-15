@@ -12,6 +12,8 @@ import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'native_http.dart';
+
 const Map<String, String> tiebaImageHeaders = {
   'User-Agent': 'bdtb for Android 12.64.1.1',
   'Referer': 'https://tieba.baidu.com/',
@@ -98,7 +100,7 @@ class TiebaImageCache {
       maxRedirects: 5,
       validateStatus: (status) => status != null && status < 500,
     ),
-  );
+  )..httpClientAdapter = createFrostedHttpAdapter();
 
   final int maxMemoryBytes;
   final int maxSingleMemoryEntryBytes;
@@ -114,6 +116,13 @@ class TiebaImageCache {
 
   final Map<String, Future<Uint8List>> _inFlight = {};
   final LinkedHashSet<String> _noRefererUrls = LinkedHashSet<String>();
+
+  /// 每个 URL 的缓存代次。
+  ///
+  /// 头像这类「地址不变、内容会换」的图没法靠 URL 变体破缓存：上传完新头像，
+  /// 服务端经常把内容换到同一个 portrait 路径下。把代次抬一格，`Image` 拿到的
+  /// provider key 就变了，已经挂在树上的控件会重新解析并回源取新字节。
+  final Map<String, int> _urlRevisions = {};
 
   Future<Directory?>? _dirFuture;
   int _generation = 0;
@@ -152,6 +161,39 @@ class TiebaImageCache {
     final file = await _fileForUrl(url);
     if (file == null) return false;
     return file.exists();
+  }
+
+  /// 某一 URL 当前的缓存代次（没作废过就是 0）。
+  int revisionOf(String rawUrl) {
+    final url = normalizeTiebaImageUrl(rawUrl);
+    if (url.isEmpty) return 0;
+    return _urlRevisions[url] ?? 0;
+  }
+
+  /// 作废单个 URL 的全部缓存：内存字节、磁盘文件、Flutter 解码缓存，最后抬代次。
+  ///
+  /// 用在「同一个地址换了内容」的场景（换头像）。整仓清空（[clear]）代价太大，
+  /// 会让信息流里所有图重新下载一遍，所以单独开一条按 URL 的作废通道。
+  Future<void> evictUrl(String rawUrl) async {
+    final url = normalizeTiebaImageUrl(rawUrl);
+    if (url.isEmpty) return;
+    final revision = revisionOf(url);
+    // 1. 解码缓存按 (url, cacheWidth, scale) 索引：所有档位都要踢掉，
+    //    否则底栏 28dp 的头像与主页 64dp 的头像会各留一份旧图。
+    for (final width in const <int?>[null, 160, 320, 540, 768, 1080, 1440]) {
+      PaintingBinding.instance.imageCache.evict(
+        TiebaCachedImageProvider._(url, width, 1.0, this, revision),
+      );
+    }
+    // 2. 内存热字节与在途请求
+    final bytes = _memBytes.remove(url);
+    if (bytes != null) _currentMemoryBytes -= bytes.length;
+    _inFlight.remove(url);
+    // 3. 磁盘缓存
+    final file = await _fileForUrl(url);
+    if (file != null) await _safeDelete(file);
+    // 4. 抬代次：之后再 build 的 provider 与刚才那份不相等，Image 会重新加载。
+    _urlRevisions[url] = revision + 1;
   }
 
   /// 获取图片原始字节：优先内存 LRU -> 磁盘缓存 -> 合并中的网络请求 -> 新下载。
@@ -241,6 +283,11 @@ class TiebaImageCache {
 
   Future<Uint8List> _resolveBytes(String url) async {
     final gen = _generation;
+    // 这个 URL 的代次：下载途中如果被 evictUrl 作废过，下载回来的旧字节
+    // 就不能再写回内存/磁盘，否则会把刚作废的缓存又「复活」成旧图。
+    final revision = revisionOf(url);
+    bool stillCurrent() =>
+        gen == _generation && revisionOf(url) == revision;
     // 1. 检查磁盘缓存
     final file = await _fileForUrl(url);
     if (file != null && gen == _generation) {
@@ -264,10 +311,10 @@ class TiebaImageCache {
 
     // 2. 网络拉取（自动 Referer 回退并记住）
     final downloaded = await _downloadWithFallback(url);
-    if (gen == _generation) {
+    if (stillCurrent()) {
       _putMemory(url, downloaded);
       if (file != null) {
-        unawaited(_writeAtomic(file, downloaded, gen));
+        unawaited(_writeAtomic(file, downloaded, gen, url: url, revision: revision));
       }
     }
     return downloaded;
@@ -387,12 +434,21 @@ class TiebaImageCache {
     return File(p.join(dir.path, '${cacheKeyForUrl(normalizedUrl)}.img'));
   }
 
-  Future<void> _writeAtomic(File target, Uint8List bytes, int gen) async {
-    if (gen != _generation) return;
+  Future<void> _writeAtomic(
+    File target,
+    Uint8List bytes,
+    int gen, {
+    String? url,
+    int? revision,
+  }) async {
+    bool stale() =>
+        gen != _generation ||
+        (url != null && revisionOf(url) != (revision ?? 0));
+    if (stale()) return;
     final tmp = File('${target.path}.${_tmpSeq++}.tmp');
     try {
       await tmp.writeAsBytes(bytes, flush: false);
-      if (gen != _generation) {
+      if (stale()) {
         unawaited(_safeDelete(tmp));
         return;
       }
@@ -403,7 +459,7 @@ class TiebaImageCache {
           // Windows 上 rename 覆盖偶发冲突，先删旧文件再改名
         }
       }
-      if (gen != _generation) {
+      if (stale()) {
         unawaited(_safeDelete(tmp));
         return;
       }
@@ -505,17 +561,37 @@ class TiebaImageCache {
 /// - L2/L3 复用统一字节缓存，避免同一图因不同展示尺寸或重进页面反复发网。
 @immutable
 class TiebaCachedImageProvider extends ImageProvider<TiebaCachedImageProvider> {
-  TiebaCachedImageProvider(
+  /// 普通构造：代次自动取当前缓存代次，调用方不用关心作废细节。
+  factory TiebaCachedImageProvider(
     String url, {
-    this.cacheWidth,
-    this.scale = 1.0,
+    int? cacheWidth,
+    double scale = 1.0,
     TiebaImageCache? cache,
-  }) : url = normalizeTiebaImageUrl(url),
-       _cache = cache ?? TiebaImageCache.instance;
+  }) {
+    final resolved = cache ?? TiebaImageCache.instance;
+    final normalized = normalizeTiebaImageUrl(url);
+    return TiebaCachedImageProvider._(
+      normalized,
+      cacheWidth,
+      scale,
+      resolved,
+      resolved.revisionOf(normalized),
+    );
+  }
+
+  /// 显式给代次用：只有作废缓存时需要按「作废前那一代」构造 key 去踢解码缓存。
+  const TiebaCachedImageProvider._(
+    this.url,
+    this.cacheWidth,
+    this.scale,
+    this._cache,
+    this.revision,
+  );
 
   final String url;
   final int? cacheWidth;
   final double scale;
+  final int revision;
   final TiebaImageCache _cache;
 
   @override
@@ -582,15 +658,18 @@ class TiebaCachedImageProvider extends ImageProvider<TiebaCachedImageProvider> {
         other.url == url &&
         other.cacheWidth == cacheWidth &&
         other.scale == scale &&
+        other.revision == revision &&
         identical(other._cache, _cache);
   }
 
   @override
-  int get hashCode => Object.hash(url, cacheWidth, scale, identityHashCode(_cache));
+  int get hashCode =>
+      Object.hash(url, cacheWidth, scale, revision, identityHashCode(_cache));
 
   @override
   String toString() =>
-      '${objectRuntimeType(this, 'TiebaCachedImageProvider')}("$url", cacheWidth: $cacheWidth)';
+      '${objectRuntimeType(this, 'TiebaCachedImageProvider')}("$url", '
+      'cacheWidth: $cacheWidth, revision: $revision)';
 }
 
 /// 将字节数格式化为易读体积字符串（如 `12.4 MB`）。

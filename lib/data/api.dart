@@ -12,6 +12,7 @@ import '../core/html_text.dart';
 import '../core/signer.dart';
 import 'json.dart';
 import 'models.dart';
+import 'native_http.dart';
 import 'proto_codec.dart';
 
 /// 贴吧全协议网络层：按 TiebaLite 实测链路分组（pb / official / mini / new / hybrid）。
@@ -21,7 +22,7 @@ class TiebaApi {
     required this.credentialProvider,
     Dio? dio,
   }) : _dio = dio ??
-            Dio(
+            (Dio(
               BaseOptions(
                 connectTimeout: const Duration(seconds: 20),
                 receiveTimeout: const Duration(seconds: 30),
@@ -29,7 +30,7 @@ class TiebaApi {
                 responseType: ResponseType.plain,
                 validateStatus: (status) => status != null && status < 500,
               ),
-            );
+            )..httpClientAdapter = createFrostedHttpAdapter());
 
   static const _boundary = '--------7da3d81520810*';
   static const _pbHost = 'https://tiebac.baidu.com';

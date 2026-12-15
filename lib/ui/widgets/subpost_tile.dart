@@ -9,6 +9,7 @@ import '../../data/models.dart';
 import '../../data/settings.dart';
 import '../font_tuning.dart';
 import '../theme.dart';
+import 'author_remark.dart';
 import 'common.dart';
 import 'glyphs.dart';
 import 'press_scale.dart';
@@ -75,6 +76,11 @@ class SubPostTile extends StatelessWidget {
 
   Widget _buildCard(BuildContext context, {required bool showUsername}) {
     final scheme = context.colorScheme;
+    final authorName = remarkNameOf(
+      context,
+      subPost.author.id,
+      subPost.author.displayName,
+    );
     final meta = joinMeta([
       if (showUsername) subPost.author.atUserName,
       if (subPost.time > 0) formatTiebaTime(subPost.time),
@@ -102,7 +108,7 @@ class SubPostTile extends StatelessWidget {
                       child: GestureDetector(
                         onTap: onAuthorTap,
                         child: Text(
-                          subPost.author.displayName,
+                          authorName,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: context
@@ -115,6 +121,10 @@ class SubPostTile extends StatelessWidget {
                         ),
                       ),
                     ),
+                    if (authorName != subPost.author.displayName) ...[
+                      const SizedBox(width: 4),
+                      AuthorRemarkMark(color: scheme.onSurfaceVariant),
+                    ],
                     if (_isLz) ...[
                       const SizedBox(width: 6),
                       const FrostedTag(label: '楼主'),
@@ -179,6 +189,11 @@ class SubPostTile extends StatelessWidget {
   /// 融合样式：与楼层一致，去掉卡片底，时间·发帖地与点赞同排。
   Widget _buildMerged(BuildContext context, {required bool showUsername}) {
     final scheme = context.colorScheme;
+    final authorName = remarkNameOf(
+      context,
+      subPost.author.id,
+      subPost.author.displayName,
+    );
     final meta = joinMeta([
       if (showUsername) subPost.author.atUserName,
       if (subPost.time > 0) formatTiebaDay(subPost.time),
@@ -209,7 +224,7 @@ class SubPostTile extends StatelessWidget {
                         child: GestureDetector(
                           onTap: onAuthorTap,
                           child: Text(
-                            subPost.author.displayName,
+                            authorName,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: context
@@ -222,6 +237,10 @@ class SubPostTile extends StatelessWidget {
                           ),
                         ),
                       ),
+                      if (authorName != subPost.author.displayName) ...[
+                        const SizedBox(width: 4),
+                        AuthorRemarkMark(color: scheme.onSurfaceVariant),
+                      ],
                       if (_isLz) ...[
                         const SizedBox(width: 6),
                         const FrostedTag(label: '楼主'),

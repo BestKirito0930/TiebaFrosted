@@ -10,6 +10,7 @@ Android 目录与主分支保持一致，iOS 相关改动不影响 Android 产�
 | `ios/` | Flutter iOS 平台工程（Runner、xcworkspace、xcassets、Swift 桥接） |
 | `ios/Runner.xcodeproj` | `IPHONEOS_DEPLOYMENT_TARGET = 15.0`，插件走 Swift Package Manager（无 Podfile） |
 | `ios/Runner/TiebaWebSession.swift` | `frosted/cookies` 通道：读 / 注入 / 清理贴吧 Cookie（WKWebView 共享 cookie store） |
+| `ios/Runner/TiebaNativeHttp.swift` | `frosted/http` 通道：走系统 `URLSession` 执行 Dio/更新请求，与 WKWebView 共用代理与网络栈 |
 | `.github/workflows/ios.yml` | macOS runner：`flutter build ios --release --no-codesign` → 打包未签名 IPA |
 
 ## 构建产物
@@ -50,8 +51,29 @@ zip -qry TiebaFrosted-unsigned.ipa Payload
 | 通道 | Android | iOS |
 | --- | --- | --- |
 | `frosted/cookies` | ✅ | ✅ `TiebaWebSession.swift` |
+| `frosted/http`（原生网络栈） | —（直走 `dart:io`） | ✅ `TiebaNativeHttp.swift`（`URLSession`） |
 | `frosted/media`（存图 / 存视频） | ✅ | 未实现，Dart 侧抛 `MissingPluginException` 后由调用方降级 |
 | `frosted/browser` / `frosted/share` / `frosted/official` / `frosted/scheduler` | ✅ | 未实现，Dart 侧静默降级 |
 
 也就是说：iOS 版目前能登录（网页登录抓 Cookie、粘贴 BDUSS 登录）、浏览、发帖回帖；
 保存到相册、系统分享、跳官方贴吧、原生定时签到这几项在 iOS 上是降级状态，后续按需补 Swift 实现。
+
+## 渲染：iOS 关掉了 Impeller（1.5.0 起）
+
+`ios/Runner/Info.plist` 里加了 `FLTEnableImpeller = false`，让 iOS 跟 Android 一样走 Skia。
+
+原因是「切到『我的』页闪退」这个 iOS 专属问题：那一页会把头像取色光晕（五层大半径
+径向渐变）再套一层 `ImageFiltered` 模糊，最后用 `ShaderMask(dstIn)` 收边。这套组合在
+Impeller 上要开离屏图层再回读，对应的公开问题有
+[flutter#130765](https://github.com/flutter/flutter/issues/130765)（saveLayer + blur 的裁剪 / tile mode）、
+[flutter#139449](https://github.com/flutter/flutter/issues/139449)（带 `ImageFilter.blur` 的页面）、
+[flutter#174100](https://github.com/flutter/flutter/issues/174100)（超椭圆绘制异常）。
+
+代码里还配了一层兜底（`lib/ui/render_safety.dart` 的 `frostedSafeRendering`）：
+
+- `MeAura` 在 iOS 上不叠 `ImageFiltered` / `ShaderMask`，改成在同一个 painter 里画
+  「透明 → 页面底色」的纵向收口；
+- `GlassPanel` 在 iOS 上用圆角矩形代替超椭圆裁剪与描边。
+
+两处都只在 iOS 生效，Android / Windows 的视觉效果不变。哪天确认 Impeller 修好了，
+把 plist 里那条删掉、`frostedSafeRendering` 一并去掉就能回到原来的绘制路径。

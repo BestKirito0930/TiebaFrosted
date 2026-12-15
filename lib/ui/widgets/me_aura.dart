@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
 import '../../data/settings.dart';
+import '../render_safety.dart';
 import '../theme.dart';
 import 'avatar_palette.dart';
 
@@ -17,13 +18,24 @@ import 'avatar_palette.dart';
 /// 它铺满父级给的盒子（页面横向给到整屏、纵向给到资料卡下沿再留一段），
 /// 所以光晕的高度天然跟着资料卡走，不需要额外测量。
 class MeAura extends StatelessWidget {
-  const MeAura({super.key, required this.palette, this.strength = 1});
+  const MeAura({
+    super.key,
+    required this.palette,
+    this.strength = 1,
+    this.fadeTo,
+  });
 
   /// 光晕的取色来源，通常就是头像主色。
   final AvatarPalette palette;
 
   /// 整体浓度，1 为设计值；测试或省电模式可以调低。
   final double strength;
+
+  /// 底部收口要淡到的底色（通常是页面底色）。
+  ///
+  /// 保守绘制时不再用 `ShaderMask` 裁，而是在 painter 里把这一段直接画成
+  /// 「透明 → 底色」的纵向渐变；传 null 时用调色板自己的浅色收尾。
+  final Color? fadeTo;
 
   /// 光晕在资料卡下方继续衰减的余量：卡片下沿再往下这么多，颜色收干净。
   static const double tailExtent = 108;
@@ -33,17 +45,21 @@ class MeAura extends StatelessWidget {
     final dark = context.scheme.brightness == Brightness.dark;
     final blur = context.select<FrostedSettings, bool>((s) => s.blurEffects);
     final layers = atmosphereLayers(palette, dark: dark, strength: strength);
+    // iOS：整段合成在一个 painter 里完成，不叠 ImageFiltered / ShaderMask 图层。
+    final safe = frostedSafeRendering;
 
     Widget band = CustomPaint(
       painter: _AuraPainter(
         layers,
         wash: _horizontalWash(palette, dark: dark, strength: strength),
+        // 保守绘制时收口交给 painter：最后 34% 高度从透明淡到底色。
+        fadeTo: safe && fadeTo != null ? fadeTo : null,
       ),
       size: Size.infinite,
-      isComplex: true,
+      isComplex: !safe,
       willChange: false,
     );
-    if (blur) {
+    if (blur && !safe) {
       // 一层模糊收掉径向渐变的色阶断层：模糊是静态一层，外面套了
       // RepaintBoundary，只在换色时重算一次，滚动不会逐帧回读背景。
       band = ImageFiltered(
@@ -59,11 +75,13 @@ class MeAura extends StatelessWidget {
     return IgnorePointer(
       child: RepaintBoundary(
         child: ClipRect(
-          child: ShaderMask(
-            blendMode: BlendMode.dstIn,
-            shaderCallback: _decayShader,
-            child: band,
-          ),
+          child: safe
+              ? band
+              : ShaderMask(
+                  blendMode: BlendMode.dstIn,
+                  shaderCallback: _decayShader,
+                  child: band,
+                ),
         ),
       ),
     );
@@ -198,13 +216,16 @@ List<Color> _horizontalWash(
 }
 
 class _AuraPainter extends CustomPainter {
-  const _AuraPainter(this.layers, {required this.wash});
+  const _AuraPainter(this.layers, {required this.wash, this.fadeTo});
 
   final List<AuraLayer> layers;
 
   /// 横向的最后一道 wash：左边提亮、右边加深，把几团径向渐变的左右差别
   /// 压成一条顺滑的过渡，避免中间出现「两团颜色交界」的痕迹。
   final List<Color> wash;
+
+  /// 非空时在底部按「透明 → fadeTo」再压一层，替代 `ShaderMask` 的收口。
+  final Color? fadeTo;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -248,10 +269,34 @@ class _AuraPainter extends CustomPainter {
           stops: const [0, 0.30, 0.58, 1],
         ).createShader(Offset.zero & size),
     );
+    // 收口：底色渐变直接画在同一画布上，不再开离屏图层做 dstIn。
+    final fade = fadeTo;
+    if (fade != null) {
+      final start = size.height * 0.66;
+      final rect = Rect.fromLTRB(0, start, size.width, size.height);
+      if (rect.height > 0) {
+        canvas.drawRect(
+          rect,
+          Paint()
+            ..shader = LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                fade.withValues(alpha: 0),
+                fade.withValues(alpha: 0.42),
+                fade.withValues(alpha: 0.82),
+                fade,
+              ],
+              stops: const [0, 0.45, 0.78, 1],
+            ).createShader(rect),
+        );
+      }
+    }
   }
 
   @override
   bool shouldRepaint(covariant _AuraPainter oldDelegate) =>
       !identical(oldDelegate.layers, layers) ||
-      !listEquals(oldDelegate.wash, wash);
+      !listEquals(oldDelegate.wash, wash) ||
+      oldDelegate.fadeTo != fadeTo;
 }

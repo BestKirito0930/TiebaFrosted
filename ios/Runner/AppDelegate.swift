@@ -13,5 +13,6 @@ import UIKit
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     TiebaWebSession().register(with: engineBridge.applicationRegistrar.messenger())
+    TiebaNativeHttp().register(with: engineBridge.applicationRegistrar.messenger())
   }
 }

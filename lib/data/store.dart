@@ -25,6 +25,9 @@ class FrostedStore extends ChangeNotifier {
   List<HistoryRecord> _visitedForums = [];
   int _topForumsVersion = 0;
   int _visitedForumsVersion = 0;
+  /// 本机给吧友起的外号：uid → 备注。只存本地，不写回贴吧。
+  Map<String, String> _remarks = {};
+  int _remarksVersion = 0;
   final Map<String, RegExp?> _regexCache = {};
   final Map<String, Map<String, dynamic>> _noticeStateCache = {};
 
@@ -41,6 +44,12 @@ class FrostedStore extends ChangeNotifier {
 
   /// 供 `context.select` 按标量订阅「经过贴吧」变更。
   int get visitedForumsVersion => _visitedForumsVersion;
+
+  /// 供 `context.select` 按标量订阅备注变更（换账号后也会变）。
+  int get remarksVersion => _remarksVersion;
+
+  /// 本地备注表（uid → 备注），界面上要按用户读单条时用 [remarkFor]。
+  Map<String, String> get remarks => Map.unmodifiable(_remarks);
 
   AccountRecord? get currentAccount {
     if (_activeUid == null || _activeUid!.isEmpty) return null;
@@ -77,6 +86,8 @@ class FrostedStore extends ChangeNotifier {
     _visitedForums = await db.getHistory(type: 1, limit: 20);
     _topForumsVersion++;
     _visitedForumsVersion++;
+    _remarks = _readRemarks();
+    _remarksVersion++;
     final savedUid = prefs.getString('active_account_uid');
     if (savedUid != null && _accounts.any((a) => a.uid == savedUid)) {
       _activeUid = savedUid;
@@ -85,6 +96,63 @@ class FrostedStore extends ChangeNotifier {
     }
     _syncVaultFromActive();
     notifyListeners();
+  }
+
+  // ---- 吧友备注 ----
+
+  static const _remarksKey = 'user_remarks';
+
+  Map<String, String> _readRemarks() {
+    final raw = prefs.getString(_remarksKey);
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return {};
+      final out = <String, String>{};
+      for (final entry in decoded.entries) {
+        final uid = entry.key.toString();
+        final remark = entry.value?.toString().trim() ?? '';
+        if (uid.isEmpty || remark.isEmpty) continue;
+        out[uid] = remark;
+      }
+      return out;
+    } on FormatException {
+      return {};
+    }
+  }
+
+  /// 某个 uid 的备注；没设过返回空串。
+  String remarkFor(int uid) {
+    if (uid <= 0) return '';
+    return _remarks['$uid'] ?? '';
+  }
+
+  /// 昵称显示：设过备注就用备注，否则退回原昵称。
+  ///
+  /// 楼层、动态卡片、主页标题都走这一个口子，备注才能处处生效。
+  String nameFor(int uid, String fallback) {
+    final remark = remarkFor(uid);
+    return remark.isNotEmpty ? remark : fallback;
+  }
+
+  /// 写入 / 清除备注（传空串等于清除）。落盘失败不影响内存里的这份。
+  Future<void> setRemark({required int uid, required String remark}) async {
+    if (uid <= 0) return;
+    final clean = remark.trim();
+    final key = '$uid';
+    if (clean.isEmpty) {
+      if (_remarks.remove(key) == null) return;
+    } else {
+      if (_remarks[key] == clean) return;
+      _remarks[key] = clean;
+    }
+    _remarksVersion++;
+    notifyListeners();
+    try {
+      await prefs.setString(_remarksKey, jsonEncode(_remarks));
+    } on Object {
+      // 落盘失败只影响下次启动，当前这次交互照旧生效。
+    }
   }
 
   void _syncVaultFromActive() {

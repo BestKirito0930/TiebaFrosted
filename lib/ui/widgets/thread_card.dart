@@ -9,6 +9,7 @@ import '../../data/models.dart';
 import '../../data/settings.dart';
 import '../font_tuning.dart';
 import '../theme.dart';
+import 'author_remark.dart';
 import 'common.dart';
 import 'glyphs.dart';
 import 'press_scale.dart';
@@ -139,6 +140,12 @@ class ThreadCard extends StatelessWidget {
       if (thread.author.ipAddress.isNotEmpty) thread.author.ipAddress,
     ];
     final metaLine = joinMeta(metaParts);
+    // 设过备注就按备注叫：卡片头、右上胶囊都跟着换，避免同一张卡出现两个名字。
+    final authorName = remarkNameOf(
+      context,
+      thread.author.id,
+      thread.author.displayName,
+    );
 
     return Semantics(
       button: true,
@@ -181,7 +188,7 @@ class ThreadCard extends StatelessWidget {
                               child: Text(
                                 forumFirst
                                     ? '${thread.forumName}吧'
-                                    : thread.author.displayName,
+                                    : authorName,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: context
@@ -195,6 +202,10 @@ class ThreadCard extends StatelessWidget {
                                     .copyWith(color: scheme.onSurface),
                               ),
                             ),
+                            if (!forumFirst && authorName != thread.author.displayName) ...[
+                              const SizedBox(width: 4),
+                              AuthorRemarkMark(color: scheme.onSurfaceVariant),
+                            ],
                             if (!forumFirst && thread.author.levelId > 0) ...[
                               const SizedBox(width: 6),
                               FrostedTag(label: 'Lv.${thread.author.levelId}'),
@@ -220,7 +231,7 @@ class ThreadCard extends StatelessWidget {
                     key: const ValueKey('thread-card-user-pill'),
                     onPressed: onAuthorTap,
                     avatarUrl: thread.author.portrait,
-                    label: thread.author.displayName,
+                    label: authorName,
                     serviceTag: thread.author.levelId > 0
                         ? 'Lv.${thread.author.levelId}'
                         : null,

@@ -524,10 +524,18 @@ class _ThreadPageState extends State<ThreadPage> {
   }
 
   Future<void> _deletePost(TiebaPost post, {required bool mine}) async {
+    // 楼主删别人楼层时走的是同一套 delpost，只是 is_vipdel/delete_my_post 不同
+    // （`mine: false`），提示文案要跟身份对上，别写成吧务。
+    final asThreadOwner = !mine && _threadMine;
+    final isSub = post.floor != 1;
     final ok = await showFrostedConfirm(
       context,
-      title: '删除这条回复？',
-      message: mine ? '删除后无法恢复' : '以吧务身份删除这条回复',
+      title: isSub ? '删除这条回复？' : '删除这条发言？',
+      message: mine
+          ? '删除后无法恢复'
+          : asThreadOwner
+          ? '以楼主身份删除这条发言，删除后无法恢复'
+          : '以吧务身份删除这条发言',
       confirmText: '删除',
       destructive: true,
     );
@@ -549,6 +557,29 @@ class _ThreadPageState extends State<ThreadPage> {
         showFrostedToast(context, cleanError(e), level: BannerLevel.error);
       }
     }
+  }
+
+  /// 给楼层作者起个本地备注：只影响自己这边的显示，不写回贴吧。
+  Future<void> _editRemark(TiebaUser user) async {
+    final uid = user.id;
+    if (uid <= 0) {
+      showFrostedToast(context, '还没拿到这个人的 UID', level: BannerLevel.error);
+      return;
+    }
+    final store = context.read<FrostedStore>();
+    final current = store.remarkFor(uid);
+    final text = await showFrostedInputDialog(
+      context,
+      title: '备注 ${user.displayName}',
+      initial: current,
+      hint: '留空则清除备注',
+      confirmText: '保存',
+    );
+    if (text == null || !mounted) return;
+    await store.setRemark(uid: uid, remark: text);
+    if (!mounted) return;
+    final next = text.trim();
+    showFrostedToast(context, next.isEmpty ? '已清除备注' : '备注已保存：$next');
   }
 
   Future<void> _deleteThread({required bool mine}) async {
@@ -801,14 +832,25 @@ class _ThreadPageState extends State<ThreadPage> {
     final mine = _myUid > 0 && post.authorId == _myUid;
     final isOp = post.floor == 1;
     final replyEnabled = !context.read<FrostedSettings>().hideReplyComposer;
+    final remark = context.read<FrostedStore>().remarkFor(post.author.id);
+    final authorName = context.read<FrostedStore>().nameFor(
+      post.author.id,
+      post.author.displayName,
+    );
     final picked = await showFrostedChoices<String>(
       context,
-      title: '${post.floor}楼 · ${post.author.displayName}',
+      title: '${post.floor}楼 · $authorName',
       choices: [
         if (replyEnabled) const FrostedChoice(value: 'reply', label: '回复此楼'),
         // 主楼没有楼中楼，别给一个点进去空空如也的入口。
         if (!isOp) const FrostedChoice(value: 'subposts', label: '查看楼中楼'),
         const FrostedChoice(value: 'author', label: '查看作者主页'),
+        if (!mine)
+          FrostedChoice(
+            value: 'remark',
+            label: remark.isEmpty ? '备注该用户' : '修改备注',
+            subtitle: remark.isEmpty ? null : '当前备注：$remark',
+          ),
         const FrostedChoice(value: 'copy_text', label: '复制'),
         const FrostedChoice(value: 'copy', label: '复制楼层链接'),
         const FrostedChoice(value: 'report', label: '举报此楼'),
@@ -824,6 +866,14 @@ class _ThreadPageState extends State<ThreadPage> {
             label: '删除我的主题帖',
             destructive: true,
           )
+        // 楼主在自己的帖子里可以删掉任何一层，这是贴吧本来就给楼主的权限；
+        // 以前这里只认吧务，楼主点开菜单根本看不到删除项（issue #31）。
+        else if (_threadMine)
+          const FrostedChoice(
+            value: 'delete_as_lz',
+            label: '删除这层发言',
+            destructive: true,
+          )
         else if (_iAmBawu)
           FrostedChoice(
             value: 'delete_bawu',
@@ -836,6 +886,8 @@ class _ThreadPageState extends State<ThreadPage> {
     switch (picked) {
       case 'reply':
         await _openReplyEditor(quotePost: post);
+      case 'remark':
+        await _editRemark(post.author);
       case 'subposts':
         await openSubPosts(
           context,
@@ -868,6 +920,8 @@ class _ThreadPageState extends State<ThreadPage> {
         await _report(postId: post.id);
       case 'delete':
         await _deletePost(post, mine: true);
+      case 'delete_as_lz':
+        await _deletePost(post, mine: false);
       case 'delete_thread':
         await _deleteThread(mine: true);
       case 'delete_bawu':

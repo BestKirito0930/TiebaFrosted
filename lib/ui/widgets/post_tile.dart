@@ -10,6 +10,7 @@ import '../../data/models.dart';
 import '../../data/settings.dart';
 import '../font_tuning.dart';
 import '../theme.dart';
+import 'author_remark.dart';
 import 'common.dart';
 import 'glyphs.dart';
 import 'press_scale.dart';
@@ -171,6 +172,11 @@ class PostTile extends StatelessWidget {
     required double spacing,
   }) {
     final scheme = context.colorScheme;
+    final authorName = remarkNameOf(
+      context,
+      post.author.id,
+      post.author.displayName,
+    );
     // 昵称占标题行，用户名以 @ 形式排在第二行最前；融合样式共用这一份。
     final meta = floorMetaLine(
       userName: showUsername ? post.author.atUserName : '',
@@ -207,7 +213,7 @@ class PostTile extends StatelessWidget {
                         children: [
                           Flexible(
                             child: Text(
-                              post.author.displayName,
+                              authorName,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: context
@@ -221,6 +227,10 @@ class PostTile extends StatelessWidget {
                                   .copyWith(color: scheme.onSurface),
                             ),
                           ),
+                          if (authorName != post.author.displayName) ...[
+                            const SizedBox(width: 4),
+                            AuthorRemarkMark(color: scheme.onSurfaceVariant),
+                          ],
                           if (_isLz) ...[
                             const SizedBox(width: 6),
                             const FrostedTag(label: '楼主'),
@@ -341,6 +351,11 @@ class PostTile extends StatelessWidget {
     required double spacing,
   }) {
     final scheme = context.colorScheme;
+    final authorName = remarkNameOf(
+      context,
+      post.author.id,
+      post.author.displayName,
+    );
     final meta = floorMetaLine(
       userName: showUsername ? post.author.atUserName : '',
       floor: post.floor,
@@ -380,7 +395,7 @@ class PostTile extends StatelessWidget {
                               child: GestureDetector(
                                 onTap: onAuthorTap,
                                 child: Text(
-                                  post.author.displayName,
+                                  authorName,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: context
@@ -393,6 +408,10 @@ class PostTile extends StatelessWidget {
                                 ),
                               ),
                             ),
+                            if (authorName != post.author.displayName) ...[
+                              const SizedBox(width: 4),
+                              AuthorRemarkMark(color: scheme.onSurfaceVariant),
+                            ],
                             if (_isLz) ...[
                               const SizedBox(width: 6),
                               const FrostedTag(label: '楼主'),
@@ -774,6 +793,11 @@ class _SubPostPreviewLine extends StatelessWidget {
         .tuneText(AppTextStyle.subheadline, FontCategory.subpost)
         .copyWith(color: scheme.onSurface);
     final emoSize = (style.fontSize ?? 15.0) * 1.25;
+    final subAuthorName = remarkNameOf(
+      context,
+      sub.author.id,
+      sub.author.displayName,
+    );
 
     // 楼中楼预览曾经把富文本压成纯串，表情会露出 `#(滑稽)` 这种标记；
     // 这里按节点逐个拼，表情走内联图，拿不到图才退回标记文本。
@@ -820,11 +844,18 @@ class _SubPostPreviewLine extends StatelessWidget {
         style: style,
         children: [
           TextSpan(
-            text: sub.author.displayName,
+            text: subAuthorName,
             style: context
                 .tuneText(AppTextStyle.subheadline, FontCategory.author)
                 .copyWith(color: scheme.primary),
           ),
+          if (subAuthorName != sub.author.displayName)
+            TextSpan(
+              text: ' [备注]',
+              style: AppTextStyle.caption1
+                  .of(context)
+                  .copyWith(color: scheme.onSurfaceVariant),
+            ),
           if (showUsername && sub.author.atUserName.isNotEmpty)
             TextSpan(
               text: ' ${sub.author.atUserName}',

@@ -817,9 +817,14 @@ class TiebaRepo {
 
   /// 头像改完后把新路径写回当前账号：底栏与「我的」页在资料还没刷新时
   /// 用的就是这份缓存，不写回会先显示旧头像。
-  Future<void> syncAccountPortrait(String portrait) async {
+  ///
+  /// [force] 为 true 时即使路径没变也写一次：贴吧上传头像常常复用同一个
+  /// portrait 地址只换内容，这时路径相等不代表头像没换，写一次能让订阅方
+  /// 重新取一次图。
+  Future<void> syncAccountPortrait(String portrait, {bool force = false}) async {
     final acc = store.currentAccount;
-    if (acc == null || portrait.isEmpty || acc.portrait == portrait) return;
+    if (acc == null || portrait.isEmpty) return;
+    if (!force && acc.portrait == portrait) return;
     await store.saveAccount(acc.copyWith(portrait: portrait), activate: false);
   }
 

@@ -221,10 +221,17 @@ class TabSnapshotCache {
     String accountKey,
     List<TiebaThread> threads, {
     int? savedAtMs,
-  }) => _writeJson(accountKey, 'feed_rec', {
-    'savedAt': savedAtMs ?? DateTime.now().millisecondsSinceEpoch,
-    'items': [for (final t in threads.take(60)) _encodeThread(t)],
-  });
+  }) {
+    // 整份重写 items，但续看锚点要留住：上滑加载更多这类「列表变长、位置不动」
+    // 的写盘要是顺手把 anchor 抹了，用户下次冷启动就没得续看了。锚点就在内存
+    // 表里，同步取一次即可，不用再等一次读盘。
+    final anchor = _mem[_key(accountKey, 'feed_rec')]?['anchor'];
+    return _writeJson(accountKey, 'feed_rec', {
+      'savedAt': savedAtMs ?? DateTime.now().millisecondsSinceEpoch,
+      'items': [for (final t in threads.take(60)) _encodeThread(t)],
+      if (anchor is Map) 'anchor': anchor,
+    });
+  }
 
   // ---- 动态：关注 ----
 
@@ -244,15 +251,59 @@ class TabSnapshotCache {
     );
   }
 
-  Future<void> saveFeedConcern(
-    String accountKey,
-    ConcernPageResult result,
-  ) => _writeJson(accountKey, 'feed_concern', {
-    'items': [for (final t in result.threads.take(60)) _encodeThread(t)],
-    'pageTag': result.pageTag,
-    'hasMore': result.hasMore,
-    'requestUnix': result.requestUnix,
-  });
+  Future<void> saveFeedConcern(String accountKey, ConcernPageResult result) {
+    final anchor = _mem[_key(accountKey, 'feed_concern')]?['anchor'];
+    return _writeJson(accountKey, 'feed_concern', {
+      'items': [for (final t in result.threads.take(60)) _encodeThread(t)],
+      'pageTag': result.pageTag,
+      'hasMore': result.hasMore,
+      'requestUnix': result.requestUnix,
+      if (anchor is Map) 'anchor': anchor,
+    });
+  }
+
+  // ---- 动态：续看锚点（推荐 / 关注共用一套读写） ----
+  //
+  // 锚点不单独占一个文件，就存在同一槽位 JSON 的 `anchor` 字段里：一个槽位
+  // 始终是「列表 + 停在哪一条」，不会出现有列表没锚点、有锚点没列表的错位。
+
+  /// 读某条流的续看锚点：停在哪个帖子（`effectiveId` 字符串）、项内已卷走多少像素。
+  ///
+  /// [slot] 与列表快照同槽（`feed_rec` / `feed_concern`）。没有锚点、字段类型
+  /// 不对或者 id 为空，一律返回 null，调用方当作「没有续看位置」处理。
+  Future<({String id, int offset})?> readFeedAnchor(
+    String accountKey, {
+    required String slot,
+  }) async {
+    final json = await _readJson(accountKey, slot);
+    if (json == null) return null;
+    final map = jObj(json['anchor']);
+    if (map == null) return null;
+    final id = _strOf(map, 'id').trim();
+    if (id.isEmpty) return null;
+    // 容错读：老版本或者手改过的文件里 offset 可能是字符串。
+    final offset = jInt(map['offset']);
+    return (id: id, offset: offset < 0 ? 0 : offset);
+  }
+
+  /// 写续看锚点：只覆盖槽位 JSON 里的 `anchor` 字段，items 等其余字段原样保留。
+  Future<void> saveFeedAnchor(
+    String accountKey, {
+    required String slot,
+    required String id,
+    required int offset,
+  }) async {
+    final anchorId = id.trim();
+    if (anchorId.isEmpty) return;
+    // 内存里已经有这一格就同步取：中间不插 await，免得和并发的 items 写盘互相
+    // 盖来盖去——拿旧 items 晚一步写回，会把刚追加进来的帖子抹掉。
+    final key = _key(accountKey, slot);
+    final json = _mem[key] ?? await _readJson(accountKey, slot);
+    await _writeJson(accountKey, slot, {
+      ...?json,
+      'anchor': {'id': anchorId, 'offset': offset < 0 ? 0 : offset},
+    });
+  }
 
   // ---- 动态：热榜 ----
 
