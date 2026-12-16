@@ -1,0 +1,76 @@
+
+name: iOS Runner Auto Retry
+
+on:
+  workflow_run:
+    workflows: ["iOS IPA"]
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  retry:
+    name: Retry when hosted Runner is unavailable
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    if: github.event.workflow_run.conclusion == 'failure'
+
+    steps:
+      - name: Check whether Runner acquisition failed
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          JOBS="$(gh api \
+            "repos/$REPO/actions/runs/$RUN_ID/jobs" \
+            --paginate)"
+
+          echo "$JOBS" | jq .
+
+          TARGET="$(echo "$JOBS" | jq -c '
+            [.jobs[] | select(.name == "Build unsigned IPA")]
+            | first
+          ')"
+
+          if [ "$TARGET" = "null" ]; then
+            echo "No matching build job found. Stop retry."
+            echo "retry=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          RUNNER="$(echo "$TARGET" | jq -r '.runner_name // empty')"
+          CONCLUSION="$(echo "$TARGET" | jq -r '.conclusion // empty')"
+
+          if [ "$CONCLUSION" = "failure" ] && [ -z "$RUNNER" ]; then
+            echo "Runner acquisition failure detected."
+            echo "retry=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Runner was acquired or failure was unrelated."
+            echo "Stop automatic retry."
+            echo "retry=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Wait before retry
+        if: steps.check.outputs.retry == 'true'
+        run: sleep 300
+
+      - name: Dispatch another iOS build
+        if: steps.check.outputs.retry == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+
+          echo "Runner unavailable. Starting another build..."
+          gh workflow run ios.yml --ref "$BRANCH"
+
+          echo "New build request submitted."
