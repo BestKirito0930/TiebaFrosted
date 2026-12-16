@@ -70,10 +70,16 @@ jobs:
         if: steps.check.outputs.retry == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
           BRANCH: ${{ github.event.workflow_run.head_branch }}
+        shell: bash
         run: |
           set -euo pipefail
           echo "Runner unavailable."
           echo "Starting another iOS IPA build..."
-          gh workflow run ios.yml --ref "$BRANCH"
+          echo "Repository: $REPO"
+          echo "Branch: $BRANCH"
+          gh workflow run ios.yml \
+            --repo "$REPO" \
+            --ref "$BRANCH"
           echo "New build request submitted successfully."
