@@ -1,23 +1,20 @@
-
 name: iOS Runner Auto Retry
-
 on:
   workflow_run:
     workflows: ["iOS IPA"]
     types: [completed]
-
 permissions:
   actions: write
   contents: read
-
 jobs:
   retry:
     name: Retry when hosted Runner is unavailable
     runs-on: ubuntu-latest
     timeout-minutes: 10
-
-    if: github.event.workflow_run.conclusion == 'failure'
-
+    # 同时处理 failure 和 cancelled
+    if: |
+      github.event.workflow_run.conclusion == 'failure' ||
+      github.event.workflow_run.conclusion == 'cancelled'
     steps:
       - name: Check whether Runner acquisition failed
         id: check
@@ -28,40 +25,47 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
           JOBS="$(gh api \
             "repos/$REPO/actions/runs/$RUN_ID/jobs" \
             --paginate)"
-
           echo "$JOBS" | jq .
-
           TARGET="$(echo "$JOBS" | jq -c '
             [.jobs[] | select(.name == "Build unsigned IPA")]
-            | first
+            | first // null
           ')"
-
           if [ "$TARGET" = "null" ]; then
-            echo "No matching build job found. Stop retry."
+            echo "No matching build job found."
+            echo "Stop retry to avoid incorrect dispatch."
             echo "retry=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-
-          RUNNER="$(echo "$TARGET" | jq -r '.runner_name // empty')"
+          RUNNER_ID="$(echo "$TARGET" | jq -r '.runner_id // 0')"
+          RUNNER_NAME="$(echo "$TARGET" | jq -r '.runner_name // empty')"
           CONCLUSION="$(echo "$TARGET" | jq -r '.conclusion // empty')"
-
-          if [ "$CONCLUSION" = "failure" ] && [ -z "$RUNNER" ]; then
+          STEP_COUNT="$(echo "$TARGET" | jq '.steps | length')"
+          echo "Runner ID: $RUNNER_ID"
+          echo "Runner name: $RUNNER_NAME"
+          echo "Conclusion: $CONCLUSION"
+          echo "Executed steps: $STEP_COUNT"
+          # 判断是否根本没有获取到 Runner
+          if [[ "$RUNNER_ID" == "0" ]] &&
+             [[ -z "$RUNNER_NAME" ]] &&
+             [[ "$STEP_COUNT" == "0" ]] &&
+             { [[ "$CONCLUSION" == "cancelled" ]] ||
+               [[ "$CONCLUSION" == "failure" ]]; }; then
             echo "Runner acquisition failure detected."
+            echo "Automatic retry enabled."
             echo "retry=true" >> "$GITHUB_OUTPUT"
           else
             echo "Runner was acquired or failure was unrelated."
             echo "Stop automatic retry."
             echo "retry=false" >> "$GITHUB_OUTPUT"
           fi
-
       - name: Wait before retry
         if: steps.check.outputs.retry == 'true'
-        run: sleep 300
-
+        run: |
+          echo "Waiting 5 minutes before retry..."
+          sleep 300
       - name: Dispatch another iOS build
         if: steps.check.outputs.retry == 'true'
         env:
@@ -69,8 +73,7 @@ jobs:
           BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
           set -euo pipefail
-
-          echo "Runner unavailable. Starting another build..."
+          echo "Runner unavailable."
+          echo "Starting another iOS IPA build..."
           gh workflow run ios.yml --ref "$BRANCH"
-
-          echo "New build request submitted."
+          echo "New build request submitted successfully."
