@@ -65,7 +65,20 @@ jobs:
       # 工程走 Swift Package Manager（无 Podfile），第一次构建时 Flutter 会
       # 现场解析 FlutterGeneratedPluginSwiftPackage。
       - name: Build iOS release without codesign
-        run: flutter build ios --release --no-codesign
+        shell: bash
+        run: |
+          set -o pipefail
+          flutter build ios --release --no-codesign --verbose 2>&1 | tee "$RUNNER_TEMP/ios-build.log"
+      
+      - name: Upload iOS build diagnostic log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-build-diagnostic-log
+          path: ${{ runner.temp }}/ios-build.log
+          if-no-files-found: ignore
+          retention-days: 7
+
 
       - name: Package unsigned IPA
         run: |
