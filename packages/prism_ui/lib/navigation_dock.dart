@@ -739,8 +739,6 @@ class _FixedDockBarState extends State<_FixedDockBar>
                 colorScheme,
                 frost: dockGlass!.normalizedFrost,
                 refraction: dockGlass.normalizedRefraction,
-                haze: _dockHaze,
-                hazeBlur: _dockHazeBlur,
               )
             : LiquidGlassStyle.pill(colorScheme),
         borderRadius: radius,
