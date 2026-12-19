@@ -1,3 +1,4 @@
+
 import Flutter
 import UIKit
 import Photos
@@ -19,7 +20,10 @@ import Photos
 
     let messenger = engineBridge.applicationRegistrar.messenger()
 
+    // 注册贴吧 WebSession
     TiebaWebSession().register(with: messenger)
+
+    // MARK: - 图片保存通道
 
     let mediaChannel = FlutterMethodChannel(
       name: "frosted/media",
@@ -80,6 +84,38 @@ import Photos
               )
             }
           }
+        }
+      }
+    }
+
+    // MARK: - 系统浏览器通道
+
+    let browserChannel = FlutterMethodChannel(
+      name: "frosted/browser",
+      binaryMessenger: messenger
+    )
+
+    browserChannel.setMethodCallHandler { call, result in
+      guard call.method == "open" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+
+      guard
+        let args = call.arguments as? [String: Any],
+        let urlString = args["url"] as? String,
+        let url = URL(string: urlString),
+        let scheme = url.scheme?.lowercased(),
+        scheme == "http" || scheme == "https",
+        url.host != nil
+      else {
+        result(false)
+        return
+      }
+
+      DispatchQueue.main.async {
+        UIApplication.shared.open(url, options: [:]) { success in
+          result(success)
         }
       }
     }
