@@ -478,6 +478,8 @@ class TiebaThread {
     this.forumId = 0,
     this.forumName = '',
     this.forumAvatar = '',
+    this.tabId = 0,
+    this.tabName = '',
     this.replyNum = 0,
     this.viewNum = 0,
     this.shareNum = 0,
@@ -509,6 +511,8 @@ class TiebaThread {
   final int forumId;
   final String forumName;
   final String forumAvatar;
+  final int tabId;
+  final String tabName;
   final int replyNum;
   final int viewNum;
   final int shareNum;
@@ -549,6 +553,8 @@ class TiebaThread {
     TiebaAgree? agree,
     int? collectStatus,
     int? replyNum,
+    int? tabId,
+    String? tabName,
   }) => TiebaThread(
     id: id,
     threadId: threadId,
@@ -564,6 +570,8 @@ class TiebaThread {
     forumId: forumId,
     forumName: forumName,
     forumAvatar: forumAvatar,
+    tabId: tabId ?? this.tabId,
+    tabName: tabName ?? this.tabName,
     replyNum: replyNum ?? this.replyNum,
     viewNum: viewNum,
     shareNum: shareNum,

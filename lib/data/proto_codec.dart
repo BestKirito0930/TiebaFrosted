@@ -2267,6 +2267,8 @@ abstract final class TiebaProtoCodec {
     TiebaAgree? agree;
     int shareNum = 0;
     int hotNum = 0;
+    int tabId = 0;
+    String tabName = '';
 
     r.forEachField((tag, wire, reader) {
       switch (tag) {
@@ -2377,6 +2379,12 @@ abstract final class TiebaProtoCodec {
         case 182:
           hotNum = reader.readInt32();
           return true;
+        case 175:
+          tabId = reader.readInt32();
+          return true;
+        case 176:
+          tabName = reader.readString();
+          return true;
         default:
           return false;
       }
@@ -2399,6 +2407,8 @@ abstract final class TiebaProtoCodec {
       forumId: forumId,
       forumName: forumName,
       forumAvatar: forumAvatar,
+      tabId: tabId,
+      tabName: tabName,
       replyNum: replyNum,
       viewNum: viewNum,
       shareNum: shareNum,

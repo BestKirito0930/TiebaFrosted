@@ -518,14 +518,15 @@ class PostTile extends StatelessWidget {
     );
   }
 
-  /// 楼中楼预览块：卡片与融合样式共用，底色按当前 [SurfaceScope] 自动抬升一级。
+  /// 楼中楼预览块：卡片与融合样式共用，底色在当前 [SurfaceScope] 抬升一级后，
+  /// 再叠一层主题 Monet 主色容器，跟着壁纸取色走。
   Widget _buildSubPostsBlock(
     BuildContext context,
     ColorScheme scheme, {
     required bool showUsername,
   }) {
     final blockLevel = context.surfaceLevel.next;
-    final blockBg = blockLevel.colorOf(scheme);
+    final blockBg = monetSubPostSurface(scheme, blockLevel);
     return FrostedTapSurface(
       onPressed: onSubPostsTap,
       radius: context.corner(AppCorner.md),

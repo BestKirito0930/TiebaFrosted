@@ -196,7 +196,16 @@ class TiebaRepo {
       lastThreadId: lastThreadId,
     );
     return ForumTabThreadResult(
-      threads: filterThreads(res.threads),
+      threads: [
+        for (final t in filterThreads(res.threads))
+          if (t.tabName.trim().isEmpty && tab.tabName.isNotEmpty)
+            t.copyWith(
+              tabId: t.tabId > 0 ? t.tabId : tab.tabId,
+              tabName: tab.tabName,
+            )
+          else
+            t,
+      ],
       hasMore: res.hasMore,
       lastThreadId: res.lastThreadId,
       sortType: res.sortType,

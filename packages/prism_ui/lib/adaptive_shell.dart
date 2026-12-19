@@ -23,6 +23,7 @@ class AdaptiveShellScaffold extends StatefulWidget {
     required this.destinations,
     required this.selectedIndex,
     required this.onSelected,
+    this.onReselected,
     this.onDoubleTap,
     this.onLongPress,
     this.onRailToggle,
@@ -46,6 +47,10 @@ class AdaptiveShellScaffold extends StatefulWidget {
   final List<NavigationDockDestination> destinations;
   final int selectedIndex;
   final ValueChanged<int> onSelected;
+
+  /// A single tap on the destination that is already selected. Fires immediately
+  /// without waiting for [doubleTapWindow] so scroll-to-top responds on frame 0.
+  final ValueChanged<int>? onReselected;
 
   /// A second tap on the same destination inside [doubleTapWindow]. On the
   /// sidebar this is the only way to ask again for the page already showing.
@@ -104,6 +109,8 @@ class _AdaptiveShellScaffoldState extends State<AdaptiveShellScaffold> {
     final dock = _NavProbe(
       indexAt: (local, size) =>
           dockIndexAt(local, count, size, style: widget.dockStyle),
+      selectedIndex: widget.selectedIndex,
+      onReselected: widget.onReselected,
       onDoubleTap: widget.onDoubleTap,
       onLongPress: widget.onLongPress,
       child: NavigationDock(
@@ -147,6 +154,8 @@ class _AdaptiveShellScaffoldState extends State<AdaptiveShellScaffold> {
             // 侧栏自己套了 SafeArea，状态栏那一段也在探针盒子里。
             safeArea: MediaQuery.paddingOf(context),
           ),
+          selectedIndex: widget.selectedIndex,
+          onReselected: widget.onReselected,
           onDoubleTap: widget.onDoubleTap,
           onLongPress: widget.onLongPress,
           child: NavigationSidebar(
@@ -155,6 +164,7 @@ class _AdaptiveShellScaffoldState extends State<AdaptiveShellScaffold> {
                 SidebarDestination(
                   glyph: destination.glyph,
                   label: destination.label,
+                  icon: destination.icon,
                 ),
             ],
             selectedIndex: widget.selectedIndex,
@@ -179,12 +189,16 @@ class _AdaptiveShellScaffoldState extends State<AdaptiveShellScaffold> {
 class _NavProbe extends StatefulWidget {
   const _NavProbe({
     required this.indexAt,
+    required this.selectedIndex,
+    required this.onReselected,
     required this.onDoubleTap,
     required this.onLongPress,
     required this.child,
   });
 
   final int Function(Offset local, Size size) indexAt;
+  final int selectedIndex;
+  final ValueChanged<int>? onReselected;
   final ValueChanged<int>? onDoubleTap;
   final ValueChanged<int>? onLongPress;
   final Widget child;
@@ -261,12 +275,14 @@ class _NavProbeState extends State<_NavProbe> {
   void _handleUp(PointerUpEvent event) {
     final index = _pressIndex;
     _cancelPress();
-    if (index < 0 || widget.onDoubleTap == null) {
+    if (index < 0 ||
+        (widget.onDoubleTap == null && widget.onReselected == null)) {
       return;
     }
     final now = DateTime.now();
     final lastAt = _lastAt;
-    if (_lastIndex == index &&
+    if (widget.onDoubleTap != null &&
+        _lastIndex == index &&
         lastAt != null &&
         now.difference(lastAt) <= AdaptiveShellScaffold.doubleTapWindow) {
       _lastIndex = -1;
@@ -277,6 +293,10 @@ class _NavProbeState extends State<_NavProbe> {
     }
     _lastIndex = index;
     _lastAt = now;
+    if (widget.onReselected != null && index == widget.selectedIndex) {
+      Haptics.lightImpact();
+      widget.onReselected!(index);
+    }
   }
 
   @override

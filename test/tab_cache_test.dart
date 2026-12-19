@@ -45,7 +45,14 @@ void main() {
         ),
       ]);
       await cache1.saveFeedRec('1001', const [
-        TiebaThread(id: 99, threadId: 99, title: '缓存帖子', forumName: 'flutter'),
+        TiebaThread(
+          id: 99,
+          threadId: 99,
+          title: '缓存帖子',
+          forumName: 'flutter',
+          tabId: 101,
+          tabName: '吧友互助',
+        ),
       ]);
       await cache1.saveFeedConcern(
         '1001',
@@ -90,6 +97,8 @@ void main() {
       expect(forums?.single.forumName, 'flutter');
       final rec = await cache2.readFeedRec('1001');
       expect(rec?.single.title, '缓存帖子');
+      expect(rec?.single.tabId, 101);
+      expect(rec?.single.tabName, '吧友互助');
       final concern = await cache2.readFeedConcern('1001');
       expect(concern?.pageTag, 'tag1');
       expect(concern?.threads.single.title, '关注缓存');

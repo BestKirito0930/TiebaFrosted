@@ -108,7 +108,13 @@ class RemoteImage extends StatelessWidget {
         ),
         frameBuilder: (context, img, frame, wasSync) {
           if (wasSync) return img;
-          if (frame == null) return ColoredBox(color: bg);
+          if (frame == null) {
+            // 换图（双击放大自动换原图也算）时 gaplessPlayback 会把旧帧
+            // 留在 RawImage 里，但 Flutter 会把 frame 编号清成 null。这里
+            // 把旧帧继续垫在占位色上面，只有真的还没有任何帧时才是空占位，
+            // 避免新图解码完成前先闪一下黑。
+            return ColoredBox(color: bg, child: img);
+          }
           if (disableAnim) return img;
           return _FadeInImageFrame(child: img);
         },

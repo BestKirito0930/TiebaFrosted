@@ -291,6 +291,54 @@ void main() {
     expect(subPosts, 2);
   });
 
+  testWidgets('卡片与融合样式的楼中楼预览块背景都按 Monet 取色', (tester) async {
+    final scheme = frostedTheme(
+      brightness: Brightness.light,
+      accentArgb: defaultAccent.toARGB32(),
+    ).colorScheme;
+
+    for (final style in CommentStyle.values) {
+      await _host(
+        tester,
+        PostTile(
+          post: _postWithSubPosts,
+          lzUserId: 7,
+          onSubPostsTap: () {},
+          onMoreTap: () {},
+        ),
+        style: style,
+      );
+      final level = style == CommentStyle.merged
+          ? SurfaceLevel.card
+          : SurfaceLevel.block;
+      final expected = monetSubPostSurface(scheme, level);
+      expect(expected, isNot(equals(level.colorOf(scheme))));
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is FrostedTapSurface && w.fill == expected,
+        ),
+        findsOneWidget,
+      );
+    }
+  });
+
+  testWidgets('楼中楼卡片样式背景也按 Monet 取色', (tester) async {
+    const sub = TiebaSubPost(
+      id: 99,
+      time: 1764000000,
+      author: TiebaUser(id: 7, name: 'alice', nameShow: '爱丽丝'),
+      content: [RichTextNode('楼中楼回复正文')],
+    );
+    final scheme = frostedTheme(
+      brightness: Brightness.light,
+      accentArgb: defaultAccent.toARGB32(),
+    ).colorScheme;
+    await _host(tester, const SubPostTile(subPost: sub));
+
+    final card = tester.widget<FrostedCard>(find.byType(FrostedCard));
+    expect(card.fill, monetSubPostSurface(scheme, SurfaceLevel.card));
+  });
+
   testWidgets('融合样式：全部楼中楼已在预览中展示时不重复显示查看全部，且仍可点击进入', (
     tester,
   ) async {

@@ -8,7 +8,7 @@
 
 采用 `prism_ui` 液态玻璃设计语言，Flutter 编写，所有账号凭据只存在你自己的设备本地。
 
-[🌐 项目主页](https://ashshay.github.io/TiebaFrosted/) · [📦 下载最新版 v1.5.0](https://github.com/ashshay/TiebaFrosted/releases/latest) · [📝 更新日志](docs/release-notes-v1.5.0.md)
+[🌐 项目主页](https://ashshay.github.io/TiebaFrosted/) · [📦 下载最新版 v1.5.1](https://github.com/ashshay/TiebaFrosted/releases/latest) · [📝 更新日志](docs/release-notes-v1.5.1.md)
 
 </div>
 
@@ -114,14 +114,14 @@
 
 **Android**
 
-- **通用包** `TiebaFrosted-1.5.0-all.apk`：包含 `arm64-v8a` / `armeabi-v7a` / `x86_64`，手机、平板、模拟器都能直接装（拿不准选这个）。
-- **精简包** `TiebaFrosted-1.5.0-arm64.apk`：仅 `arm64-v8a`，体积更小，适合绝大多数近几年的安卓手机和平板。
+- **通用包** `TiebaFrosted-1.5.1-all.apk`：包含 `arm64-v8a` / `armeabi-v7a` / `x86_64`，手机、平板、模拟器都能直接装（拿不准选这个）。
+- **精简包** `TiebaFrosted-1.5.1-arm64.apk`：仅 `arm64-v8a`，体积更小，适合绝大多数近几年的安卓手机和平板。
 - 系统要求：Android 7.0（API 24）及以上，包名 `com.tiebafrosted.app`，可和官方贴吧、TiebaLite 并存。
 - 说明：发布包目前使用 debug 签名仅供测试，正式分发请自行签名。
 
-**Windows 桌面版（1.4.1 新增，1.5.0 继续维护）**
+**Windows 桌面版（1.4.1 新增，1.5.1 继续维护）**
 
-- **免安装包** `TiebaFrosted-1.5.0-win-x64.zip`：解压后双击 `tieba_frosted.exe`。需要 Windows 10 1809+ / Windows 11 与 WebView2 运行时（Win11 自带）。
+- **免安装包** `TiebaFrosted-1.5.1-win-x64.zip`：解压后双击 `tieba_frosted.exe`。需要 Windows 10 1809+ / Windows 11 与 WebView2 运行时（Win11 自带）。
 - **MSIX**：本次没有签出（本机没有 `CN=TiebaFrosted Dev` 的 pfx 证书）；需要 MSIX 的话先用免安装 zip，或自行 `dart run msix:create`。
 
 > **iOS**：仓库会在打 tag 时由 CI 产出一个未签名 IPA，但作者手上没有 iOS 实机，**iOS 端没有做过任何真机验证**，
