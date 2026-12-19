@@ -63,7 +63,7 @@ class _TwoPaneScaffoldState extends State<TwoPaneScaffold> {
                 setState(
                   () => _masterWidth = _clampWidth(width + delta, ceiling),
                 );
-                widget.onMasterWidthChanged?.call(_masterWidth!);
+                widget.onMasterWidthChanged?.call(_masterWidth ?? width);
               },
               onReset: () {
                 setState(() => _masterWidth = widget.initialMasterWidth);

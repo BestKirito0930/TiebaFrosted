@@ -6,6 +6,7 @@ import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../data/feed_merge.dart';
 import '../../data/models.dart';
 import '../../data/repo.dart';
 import '../../data/settings.dart';
@@ -29,6 +30,9 @@ import 'explore_page.dart';
 ///
 /// 顶栏分段之外还能左右滑动切页（可在「设置 → 使用习惯」关掉）；双击底栏「动态」
 /// 会把当前那条流刷新并回到顶部。
+///
+/// 刷新时保留已经加载过的旧帖：新抓到的帖子排在上方，旧帖第一条前面画
+/// 「上次刷到这里」分隔线；没有抓到新帖时保留旧列表并收起分隔线。
 class FeedPage extends StatefulWidget {
   const FeedPage({super.key});
 
@@ -74,6 +78,7 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
   /// 续看：是否已经尝试过恢复位置（只尝试一次）、要画「上次刷到这里」的那条帖子。
   bool _recAnchorRestored = false;
   String? _recMarkerId;
+
   /// 恢复落点期间会连续 jumpTo，这期间别把中间位置当成用户停手的位置写盘。
   bool _restoringRecScroll = false;
   Timer? _recAnchorTimer;
@@ -174,8 +179,10 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
       final nowMs = DateTime.now().millisecondsSinceEpoch;
       if (policy.isStale(lastUpdatedMs: cached.savedAt, nowMs: nowMs)) {
         unawaited(_loadRec(refresh: true, scrollToTopOnSuccess: true));
+      } else {
+        // 马上会自动刷新到最新，就别先按旧锚点滚一次再被拉回顶部。
+        _maybeRestoreRecAnchor();
       }
-      _maybeRestoreRecAnchor();
       return;
     }
     await _loadRec(refresh: true);
@@ -432,18 +439,6 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
     }
   }
 
-  /// 刷新到最新以后，原来的续看位置就没有意义了：收起分隔条。
-  /// 刷新失败时不要调用，用户还停在原来那一屏上。
-  void _clearRecMarker() {
-    if (!mounted || _recMarkerId == null) return;
-    setState(() => _recMarkerId = null);
-  }
-
-  void _clearConcernMarker() {
-    if (!mounted || _concernMarkerId == null) return;
-    setState(() => _concernMarkerId = null);
-  }
-
   /// 刷新成功后把锚点改写到新的第一项：下次冷启动从最新那条接着看。
   void _rewriteRecAnchor() {
     if (_recThreads.isEmpty) return;
@@ -513,7 +508,13 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
       final nowMs = DateTime.now().millisecondsSinceEpoch;
       setState(() {
         if (refresh) {
-          _recThreads = list;
+          // 保留旧帖：新帖排在前面，分隔线钉在刷新前第一条旧帖上。
+          final merged = mergeRefreshedFeed(
+            previous: _recThreads,
+            fetched: list,
+          );
+          _recThreads = merged.threads;
+          _recMarkerId = merged.markerId;
           _recPage = 1;
           _recLastRefreshMs = nowMs;
         } else {
@@ -544,7 +545,6 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
       );
       if (refresh) {
         // 顺序不能颠倒：items 那次是整份重写，先写锚点会被它覆盖掉。
-        _clearRecMarker();
         _rewriteRecAnchor();
       }
       _maybeRestoreRecAnchor();
@@ -556,6 +556,8 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
         _recLoadingMore = false;
         _recLoadedOnce = true;
       });
+      // 自动刷新失败时仍按旧锚点续看，别让用户从顶部重新翻一遍。
+      if (!_recAnchorRestored) _maybeRestoreRecAnchor();
     }
   }
 
@@ -586,7 +588,12 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
       if (!mounted) return;
       setState(() {
         if (refresh) {
-          _concernThreads = res.threads;
+          final merged = mergeRefreshedFeed(
+            previous: _concernThreads,
+            fetched: res.threads,
+          );
+          _concernThreads = merged.threads;
+          _concernMarkerId = merged.markerId;
         } else {
           final seen = _concernThreads.map((e) => e.effectiveId).toSet();
           _concernThreads = [
@@ -614,7 +621,6 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
         ),
       );
       if (refresh) {
-        _clearConcernMarker();
         _rewriteConcernAnchor();
       }
       _maybeRestoreConcernAnchor();

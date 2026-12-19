@@ -156,6 +156,21 @@ extension FrostedColors on BuildContext {
   bool get isDark => scheme.brightness == Brightness.dark;
 }
 
+/// 楼中楼背景的 Monet 取色：在当前表面层级的底色上叠一层由主题种子色生成的
+/// 主色容器（[ColorScheme.primaryContainer]）。
+///
+/// 浅色主题用淡色调、深色主题保持暗调；壁纸 Monet、自定义强调色与色相循环都会
+/// 通过当前 [ColorScheme] 自动反映到这里。卡片样式与融合样式的楼中楼预览块、
+/// 楼中楼卡片共用同一份算法。
+Color monetSubPostSurface(ColorScheme scheme, SurfaceLevel level) {
+  final base = level.colorOf(scheme);
+  final dark = scheme.brightness == Brightness.dark;
+  return Color.alphaBlend(
+    scheme.primaryContainer.withValues(alpha: dark ? 0.45 : 0.55),
+    base,
+  );
+}
+
 String formatCount(int value) {
   if (value < 0) return '0';
   if (value < 10000) return '$value';

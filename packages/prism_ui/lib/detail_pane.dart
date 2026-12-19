@@ -1,6 +1,5 @@
 import 'package:flutter/widgets.dart';
 
-import 'adaptive.dart';
 import 'navigator.dart';
 
 /// What a two-pane host is showing on its detail side.

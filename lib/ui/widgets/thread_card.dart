@@ -125,6 +125,7 @@ class ThreadCard extends StatelessWidget {
     final forumFirst =
         forumFirstOnHeader && showForumBadge && thread.forumName.isNotEmpty;
     final abstractText = thread.abstractText.trim();
+    final tabName = thread.tabName.trim();
     final showAbs =
         showThreadAbstract && abstractText.isNotEmpty && abstractText != title;
     final metaParts = <String>[
@@ -247,6 +248,14 @@ class ThreadCard extends StatelessWidget {
                     key: const ValueKey('thread-card-forum-pill'),
                     onPressed: onForumTap,
                     label: '${thread.forumName}吧',
+                    emphasized: true,
+                  ),
+                ] else if (!showForumBadge && tabName.isNotEmpty) ...[
+                  // 吧页里不再重复吧名，右上胶囊改摆帖子所属分区。
+                  const SizedBox(width: 8),
+                  _HeaderCapsule(
+                    key: const ValueKey('thread-card-tab-pill'),
+                    label: tabName,
                     emphasized: true,
                   ),
                 ],

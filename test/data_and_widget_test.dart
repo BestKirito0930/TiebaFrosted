@@ -1,5 +1,4 @@
 import 'dart:typed_data';
-import 'dart:ui' show Brightness;
 
 import 'package:dio/dio.dart';
 import 'package:flutter/widgets.dart';
@@ -50,6 +49,28 @@ void main() {
         expect(lCard, greaterThanOrEqualTo(lPage));
         expect(lBlock, greaterThanOrEqualTo(lCard));
         expect(lInset, greaterThanOrEqualTo(lBlock));
+      }
+    });
+
+    test('楼中楼背景按主题种子色取 Monet 主色容器，且覆盖原底色', () {
+      for (final brightness in Brightness.values) {
+        final blue = frostedTheme(
+          brightness: brightness,
+          accentArgb: defaultAccent.toARGB32(),
+        ).colorScheme;
+        final rose = frostedTheme(
+          brightness: brightness,
+          accentArgb: const Color(0xFFE0607A).toARGB32(),
+        ).colorScheme;
+
+        for (final level in [SurfaceLevel.card, SurfaceLevel.block]) {
+          final blueBg = monetSubPostSurface(blue, level);
+          final roseBg = monetSubPostSurface(rose, level);
+          expect(blueBg, isNot(equals(level.colorOf(blue))));
+          expect(blueBg, isNot(equals(roseBg)));
+          expect(blueBg.a, 1.0);
+          expect(roseBg.a, 1.0);
+        }
       }
     });
   });
@@ -222,6 +243,8 @@ void main() {
             thread.writeInt64(2, 40001);
             thread.writeString(3, '分区里的帖子');
             thread.writeInt64(56, 777);
+            thread.writeInt32(175, 101);
+            thread.writeString(176, '吧友互助');
           });
           data.writeInt32(2, 1); // has_more
           data.writeSubMessage(3, (user) {
@@ -237,6 +260,8 @@ void main() {
       expect(parsed.threads, hasLength(1));
       expect(parsed.threads.single.displayTitle, '分区里的帖子');
       expect(parsed.threads.single.author.displayName, '分区楼主');
+      expect(parsed.threads.single.tabId, 101);
+      expect(parsed.threads.single.tabName, '吧友互助');
       expect(parsed.hasMore, isTrue);
       expect(parsed.sortType, 1);
       // 游标取 ThreadInfo.id，与 TiebaLite 的 last_thread_id 同源。

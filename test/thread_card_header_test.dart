@@ -27,6 +27,8 @@ TiebaThread _thread({
   String nameShow = 'Gemini酱',
   String name = 'gemini_fan',
   String ip = '浙江',
+  int tabId = 0,
+  String tabName = '',
 }) => TiebaThread(
   id: 1,
   threadId: 1,
@@ -34,6 +36,8 @@ TiebaThread _thread({
   abstractText: '外网有个老哥跑去让 Gemini 4 Neon 翻旧账评价自己的智力水平。',
   forumName: forumName,
   forumAvatar: forumAvatar,
+  tabId: tabId,
+  tabName: tabName,
   createTime: _twoHoursAgo,
   replyNum: 17,
   viewNum: 5784,
@@ -189,6 +193,52 @@ void main() {
       expect(name, findsOneWidget);
       expect(tester.getRect(name).left, lessThan(200), reason: '仍在左上');
       expect(find.text('谷歌gemini吧'), findsNothing);
+    });
+
+    testWidgets('吧页帖子右上角胶囊显示所属分区，不重复显示吧名', (tester) async {
+      await _pumpCard(
+        tester,
+        settings: await _settings({'card_header_forum_first': true}),
+        thread: _thread(tabId: 101, tabName: '吧友互助'),
+        showForumBadge: false,
+      );
+
+      final name = find.text('Gemini酱');
+      final tab = find.text('吧友互助');
+      expect(name, findsOneWidget);
+      expect(tab, findsOneWidget);
+      expect(find.text('谷歌gemini吧'), findsNothing);
+      expect(find.byKey(const ValueKey('thread-card-forum-pill')), findsNothing);
+      final pill = tester.getRect(
+        find.byKey(const ValueKey('thread-card-tab-pill')),
+      );
+      expect(tester.getRect(name).left, lessThan(pill.left));
+      expect(pill.right, lessThanOrEqualTo(412));
+    });
+
+    testWidgets('吧页帖子没有分区时不显示右上胶囊', (tester) async {
+      await _pumpCard(
+        tester,
+        settings: await _settings(),
+        thread: _thread(),
+        showForumBadge: false,
+      );
+
+      expect(find.byKey(const ValueKey('thread-card-tab-pill')), findsNothing);
+      expect(find.byKey(const ValueKey('thread-card-forum-pill')), findsNothing);
+    });
+
+    testWidgets('普通信息流仍显示吧名胶囊，不会把分区顶到右上角', (tester) async {
+      await _pumpCard(
+        tester,
+        settings: await _settings(),
+        thread: _thread(tabId: 101, tabName: '吧友互助'),
+      );
+
+      expect(find.text('谷歌gemini吧'), findsOneWidget);
+      expect(find.byKey(const ValueKey('thread-card-forum-pill')), findsOneWidget);
+      expect(find.byKey(const ValueKey('thread-card-tab-pill')), findsNothing);
+      expect(find.text('吧友互助'), findsNothing);
     });
 
     testWidgets('拿不到吧名时退回默认排法', (tester) async {

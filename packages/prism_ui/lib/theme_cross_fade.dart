@@ -206,6 +206,12 @@ class _RenderThemeCrossFade extends RenderProxyBox {
     if (!attached || !hasSize || layer is! OffsetLayer) {
       return null;
     }
+    // 一帧都还没按真实窗口布局过时 size 是全零的（冷启动时主题变化可能赶在这里），
+    // toImageSync 拿 0 宽/0 高去建图会抛 "Invalid image dimensions."，
+    // 整棵树被换成错误页。没有可截的画面，直接放弃这次交叉淡出。
+    if (size.isEmpty) {
+      return null;
+    }
     return layer.toImageSync(Offset.zero & size, pixelRatio: pixelRatio);
   }
 

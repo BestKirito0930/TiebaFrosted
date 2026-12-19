@@ -34,10 +34,17 @@ const _indicatorDuration = Duration(milliseconds: 320);
 final _itemShape = AppShape.all(10);
 
 class SidebarDestination {
-  const SidebarDestination({required this.glyph, required this.label});
+  const SidebarDestination({
+    required this.glyph,
+    required this.label,
+    this.icon,
+  });
 
   final Glyph glyph;
   final String label;
+
+  /// Replaces [glyph] with a widget of its own, such as an avatar.
+  final Widget? icon;
 }
 
 /// Where the sidebar cannot widen in place, [onToggle] is null and the toggle
@@ -515,7 +522,8 @@ class _DestinationRow extends StatelessWidget {
         child: Row(
           children: [
             SizedBox(width: iconInset),
-            AnimatedGlyph(glyph: destination.glyph, filled: selected),
+            destination.icon ??
+                AnimatedGlyph(glyph: destination.glyph, filled: selected),
             const SizedBox(width: _labelGap),
             Expanded(
               child: Opacity(
