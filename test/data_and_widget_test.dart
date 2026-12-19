@@ -70,6 +70,18 @@ void main() {
           expect(blueBg, isNot(equals(roseBg)));
           expect(blueBg.a, 1.0);
           expect(roseBg.a, 1.0);
+
+          // 灰调：比早先高饱和的 primaryContainer 混色更不抢眼，更深色模式同理。
+          final oldBlue = Color.alphaBlend(
+            blue.primaryContainer.withValues(
+              alpha: brightness == Brightness.dark ? 0.45 : 0.55,
+            ),
+            level.colorOf(blue),
+          );
+          expect(
+            hsvFromArgb(blueBg.toARGB32()).saturation,
+            lessThan(hsvFromArgb(oldBlue.toARGB32()).saturation),
+          );
         }
       }
     });
