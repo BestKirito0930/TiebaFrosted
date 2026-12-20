@@ -114,6 +114,7 @@ ThemeData frostedTheme({
   required int accentArgb,
   ColorStyle style = ColorStyle.soft,
   Color? exactAccent,
+  bool backdrop = false,
 }) {
   var scheme = seededColorScheme(
     seedColor: Color(accentArgb),
@@ -129,6 +130,9 @@ ThemeData frostedTheme({
       surfaceTint: exactAccent,
     );
   }
+  if (backdrop) {
+    scheme = _withBackdropSurfaces(scheme);
+  }
   return ThemeData(
     colorScheme: scheme,
     scaffoldBackgroundColor: SurfaceLevel.page.colorOf(scheme),
@@ -139,6 +143,22 @@ ThemeData frostedTheme({
       'Microsoft YaHei',
       'sans-serif',
     ],
+  );
+}
+
+/// 自定义背景图模式下的半透明表面：页 < 卡片 < 浮层依次更实，保证底图可见且文字清晰。
+ColorScheme _withBackdropSurfaces(ColorScheme scheme) {
+  Color a(Color color, double alpha) =>
+      color.withValues(alpha: (color.a * alpha).clamp(0.0, 1.0));
+  return scheme.copyWith(
+    surface: a(scheme.surface, 0.70),
+    surfaceDim: a(scheme.surfaceDim, 0.68),
+    surfaceBright: a(scheme.surfaceBright, 0.86),
+    surfaceContainerLowest: a(scheme.surfaceContainerLowest, 0.62),
+    surfaceContainerLow: a(scheme.surfaceContainerLow, 0.66),
+    surfaceContainer: a(scheme.surfaceContainer, 0.72),
+    surfaceContainerHigh: a(scheme.surfaceContainerHigh, 0.82),
+    surfaceContainerHighest: a(scheme.surfaceContainerHighest, 0.88),
   );
 }
 

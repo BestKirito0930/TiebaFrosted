@@ -1799,6 +1799,41 @@ class TiebaApi {
     });
   }
 
+  /// 推荐流负反馈（「不感兴趣」：`/c/c/excellent/submitDislike`，与 TiebaLite 同接口）。
+  Future<void> submitDislike({
+    required int threadId,
+    int? forumId,
+    required List<TiebaDislikeReason> reasons,
+    int? clickTimeMs,
+  }) async {
+    final cred = credentialProvider();
+    final selected = reasons.isEmpty
+        ? const [TiebaDislikeReason(id: 1, reason: '不感兴趣')]
+        : reasons;
+    final payload = jsonEncode([
+      {
+        'tid': '$threadId',
+        'dislike_ids': selected.map((r) => '${r.id}').join(','),
+        if (forumId != null && forumId > 0) 'fid': '$forumId',
+        'click_time': clickTimeMs ?? DateTime.now().millisecondsSinceEpoch,
+        'extra': selected.map((r) => r.extra).join(','),
+      },
+    ]);
+    await _postOfficialJson(
+      '/c/c/excellent/submitDislike',
+      {
+        'dislike': payload,
+        'dislike_from': 'homepage',
+        if (cred.stoken.isNotEmpty) 'stoken': cred.stoken,
+      },
+      dropParams: const {'oaid'},
+      extraHeaders: {
+        'cookie': 'ka=open',
+        if (cred.uid.isNotEmpty) 'client_user_token': cred.uid,
+      },
+    );
+  }
+
   /// 举报页地址：拿楼层 pid 换官方举报页 URL（`/c/f/ueg/checkjubao`）。
   Future<String> reportUrl({required int postId}) async {
     final cred = credentialProvider();

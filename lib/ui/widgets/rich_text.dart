@@ -5,10 +5,12 @@ import 'package:prism_ui/prism_ui.dart';
 
 import '../../core/emoticons.dart';
 import '../../core/html_text.dart';
+import '../../data/voice_player.dart';
 import '../image_fit.dart';
 import 'glyphs.dart';
 import 'press_scale.dart';
 import 'remote_image.dart';
+import 'voice_bubble.dart';
 
 /// 贴吧富文本渲染器：支持纯文本、表情、@提及、超链接、图片网格与视频卡片。
 class TiebaRichContent extends StatelessWidget {
@@ -100,18 +102,9 @@ class TiebaRichContent extends StatelessWidget {
         blocks.add(
           Padding(
             padding: const EdgeInsets.only(top: 6),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: ShapeDecoration(
-                color: context.surfaceLevel.next.colorOf(context.colorScheme),
-                shape: AppShape.md,
-              ),
-              child: Text(
-                '语音消息 ${(node.durationMs / 1000).ceil()}″',
-                style: AppTextStyle.footnote
-                    .of(context)
-                    .copyWith(color: context.colorScheme.primary),
-              ),
+            child: VoiceMessageBubble(
+              url: tiebaVoiceUrl(node.md5),
+              durationMs: node.durationMs,
             ),
           ),
         );

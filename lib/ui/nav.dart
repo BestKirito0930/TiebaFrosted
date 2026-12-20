@@ -24,8 +24,10 @@ Future<T?> pushPage<T>(
         if (!capped) return host;
         // 平板把推入的页面也收成居中的内容列：这些页面在根 Navigator 上，
         // 位于主壳的限宽列之上，不在这里收口就只有四个主格是窄的。
+        // 背景图模式下 scaffoldBackgroundColor 已是半透明，外层内容列置透明免叠两层底色。
+        final bg = Theme.of(routeContext).scaffoldBackgroundColor;
         return ContentColumn(
-          backgroundColor: Theme.of(routeContext).scaffoldBackgroundColor,
+          backgroundColor: bg.a < 1.0 ? const Color(0x00000000) : bg,
           child: host,
         );
       },

@@ -546,14 +546,17 @@ class ImCenter extends ChangeNotifier {
           if (isViewingPeer && remote.msgId > activePeerLatestMsgId) {
             activePeerLatestMsgId = remote.msgId;
           }
-          freshEvents.add(
-            ImIncomingEvent(
-              peerUid: peerUid,
-              peerName: updatedConv.displayName,
-              peerPortrait: updatedConv.peerPortrait,
-              message: inserted,
-            ),
-          );
+          // 免打扰会话只静默入库和计未读，不弹前台横幅也不推系统通知栏。
+          if (!updatedConv.muted) {
+            freshEvents.add(
+              ImIncomingEvent(
+                peerUid: peerUid,
+                peerName: updatedConv.displayName,
+                peerPortrait: updatedConv.peerPortrait,
+                message: inserted,
+              ),
+            );
+          }
         }
         if (enableProfileEnrichment && updatedConv.peerNameShow.isEmpty) {
           unawaited(_enrichPeerProfile(accountUid, peerUid));
@@ -1023,6 +1026,15 @@ class ImCenter extends ChangeNotifier {
     final conv = await db.getImConversation(uid, peerUid);
     if (conv == null) return;
     await db.upsertImConversation(conv.copyWith(pinned: pinned));
+    _conversations = await db.getImConversations(uid);
+    _notify();
+  }
+
+  Future<void> setMuted(int peerUid, bool muted) async {
+    final uid = _accountUid;
+    final conv = await db.getImConversation(uid, peerUid);
+    if (conv == null) return;
+    await db.upsertImConversation(conv.copyWith(muted: muted));
     _conversations = await db.getImConversations(uid);
     _notify();
   }

@@ -72,7 +72,8 @@ class FontTuning {
 
   static FontTuning fromJson(Object? json) {
     if (json is! Map) return const FontTuning();
-    final scale = (json['scale'] as num?)?.toDouble() ?? 1.0;
+    final rawScale = json['scale'];
+    final scale = rawScale is num ? rawScale.toDouble() : 1.0;
     return FontTuning(
       scale: stepFontTuning(scale, 0),
       weight: FontWeightChoice.byName(json['weight']?.toString()),
@@ -130,7 +131,7 @@ Map<FontCategory, FontTuning> decodeFontTuning(String? raw) {
       parsed[category] = FontTuning.fromJson(entry.value);
     }
     return normalizeFontTuning(parsed);
-  } on FormatException {
+  } on Object {
     return defaultFontTuning;
   }
 }

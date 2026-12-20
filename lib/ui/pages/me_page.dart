@@ -376,6 +376,19 @@ class _MePageState extends State<MePage> {
                                     ),
                                     FrostedListRow(
                                       leading: const GlyphIcon(
+                                        FrostedGlyphs.draft,
+                                        size: 19,
+                                      ),
+                                      title: const Text('草稿箱'),
+                                      subtitle: const Text('发帖、回帖与私信自动暂存'),
+                                      trailing: const GlyphIcon(
+                                        Glyphs.chevronForward,
+                                        size: 16,
+                                      ),
+                                      onPressed: () => openDrafts(context),
+                                    ),
+                                    FrostedListRow(
+                                      leading: const GlyphIcon(
                                         FrostedGlyphs.calendarCheck,
                                         size: 19,
                                       ),

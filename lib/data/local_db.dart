@@ -6,6 +6,7 @@ import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart' as ffi;
 
 import 'im_models.dart';
+import 'im_proto.dart';
 
 export 'im_models.dart';
 
@@ -117,6 +118,7 @@ class BlockRule {
     this.id = 0,
     required this.type,
     required this.value,
+    this.label = '',
     this.isRegex = false,
     this.isWhitelist = false,
     this.createdAt = 0,
@@ -125,14 +127,39 @@ class BlockRule {
   final int id;
   final BlockRuleType type;
   final String value;
+
+  /// 规则展示别名（例如按 UID 屏蔽用户时记录当时昵称，便于在屏蔽列表里认出是谁）。
+  final String label;
   final bool isRegex;
   final bool isWhitelist;
   final int createdAt;
+
+  /// 列表中给用户看的主标题：带别名时优先显示别名，否则显示原匹配值。
+  String get displayTitle => label.isNotEmpty ? label : value;
+
+  BlockRule copyWith({
+    int? id,
+    BlockRuleType? type,
+    String? value,
+    String? label,
+    bool? isRegex,
+    bool? isWhitelist,
+    int? createdAt,
+  }) => BlockRule(
+    id: id ?? this.id,
+    type: type ?? this.type,
+    value: value ?? this.value,
+    label: label ?? this.label,
+    isRegex: isRegex ?? this.isRegex,
+    isWhitelist: isWhitelist ?? this.isWhitelist,
+    createdAt: createdAt ?? this.createdAt,
+  );
 
   Map<String, Object?> toMap() => {
     if (id > 0) 'id': id,
     'type': type.index,
     'value': value,
+    'label': label,
     'is_regex': isRegex ? 1 : 0,
     'is_whitelist': isWhitelist ? 1 : 0,
     'created_at': createdAt,
@@ -144,6 +171,7 @@ class BlockRule {
       id: (m['id'] as num?)?.toInt() ?? 0,
       type: BlockRuleType.values[idx.clamp(0, BlockRuleType.values.length - 1)],
       value: (m['value'] ?? '').toString(),
+      label: (m['label'] ?? '').toString(),
       isRegex: ((m['is_regex'] as num?)?.toInt() ?? 0) != 0,
       isWhitelist: ((m['is_whitelist'] as num?)?.toInt() ?? 0) != 0,
       createdAt: (m['created_at'] as num?)?.toInt() ?? 0,
@@ -202,18 +230,23 @@ class DraftRecord {
     required this.key,
     required this.content,
     this.title = '',
+    this.extra = '',
     required this.updatedAt,
   });
 
   final String key;
   final String content;
   final String title;
+
+  /// 结构化上下文（JSON）：记录来源贴吧、帖子标题、引用楼层或私信对象，供草稿箱展示与续写。
+  final String extra;
   final int updatedAt;
 
   Map<String, Object?> toMap() => {
     'draft_key': key,
     'content': content,
     'title': title,
+    'extra': extra,
     'updated_at': updatedAt,
   };
 
@@ -221,8 +254,43 @@ class DraftRecord {
     key: (m['draft_key'] ?? '').toString(),
     content: (m['content'] ?? '').toString(),
     title: (m['title'] ?? '').toString(),
+    extra: (m['extra'] ?? '').toString(),
     updatedAt: (m['updated_at'] as num?)?.toInt() ?? 0,
   );
+}
+
+/// 单帖阅读进度（用于长帖重新进入时一键续看到上次楼层）。
+class ThreadProgressRecord {
+  const ThreadProgressRecord({
+    required this.threadId,
+    required this.floor,
+    this.postId = 0,
+    this.page = 1,
+    required this.updatedAt,
+  });
+
+  final int threadId;
+  final int floor;
+  final int postId;
+  final int page;
+  final int updatedAt;
+
+  Map<String, Object?> toMap() => {
+    'thread_id': threadId,
+    'floor': floor,
+    'post_id': postId,
+    'page': page,
+    'updated_at': updatedAt,
+  };
+
+  factory ThreadProgressRecord.fromMap(Map<String, Object?> m) =>
+      ThreadProgressRecord(
+        threadId: (m['thread_id'] as num?)?.toInt() ?? 0,
+        floor: (m['floor'] as num?)?.toInt() ?? 0,
+        postId: (m['post_id'] as num?)?.toInt() ?? 0,
+        page: (m['page'] as num?)?.toInt() ?? 1,
+        updatedAt: (m['updated_at'] as num?)?.toInt() ?? 0,
+      );
 }
 
 /// 本地 SQLite 数据库（附带纯内存模式用于 Dart 单测）。
@@ -242,6 +310,7 @@ class LocalDb {
   final Map<String, ImSyncStateRecord> _memImSync = {};
   final Map<String, ImConversationRecord> _memImConversations = {};
   final List<ImMessageRecord> _memImMessages = [];
+  final Map<int, ThreadProgressRecord> _memThreadProgress = {};
   int _memImMsgSeq = 1;
 
   static Future<void> _createImTables(Database db) async {
@@ -270,6 +339,7 @@ class LocalDb {
         my_reported_read_msg_id INTEGER NOT NULL DEFAULT 0,
         pinned INTEGER NOT NULL DEFAULT 0,
         hidden INTEGER NOT NULL DEFAULT 0,
+        muted INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY (account_uid, peer_uid)
       )
     ''');
@@ -330,11 +400,31 @@ class LocalDb {
     return p.join(dir, 'tieba_frosted.db');
   }
 
+  static Future<void> _createThreadProgressTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS thread_progress (
+        thread_id INTEGER PRIMARY KEY,
+        floor INTEGER NOT NULL DEFAULT 0,
+        post_id INTEGER NOT NULL DEFAULT 0,
+        page INTEGER NOT NULL DEFAULT 1,
+        updated_at INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+  }
+
+  static Future<void> _tryAlter(Database db, String sql) async {
+    try {
+      await db.execute(sql);
+    } on Object {
+      // 列已存在时忽略（例如从 v1 升 v3 时新表已含该列）。
+    }
+  }
+
   static Future<LocalDb> open() async {
     final path = await databasePath();
     final db = await openDatabase(
       path,
-      version: 2,
+      version: 3,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE accounts (
@@ -356,6 +446,7 @@ class LocalDb {
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             type INTEGER NOT NULL,
             value TEXT NOT NULL,
+            label TEXT NOT NULL DEFAULT '',
             is_regex INTEGER NOT NULL DEFAULT 0,
             is_whitelist INTEGER NOT NULL DEFAULT 0,
             created_at INTEGER NOT NULL DEFAULT 0
@@ -366,6 +457,7 @@ class LocalDb {
             draft_key TEXT PRIMARY KEY,
             content TEXT NOT NULL,
             title TEXT NOT NULL DEFAULT '',
+            extra TEXT NOT NULL DEFAULT '',
             updated_at INTEGER NOT NULL DEFAULT 0
           )
         ''');
@@ -394,10 +486,26 @@ class LocalDb {
           )
         ''');
         await _createImTables(db);
+        await _createThreadProgressTable(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
           await _createImTables(db);
+        }
+        if (oldVersion < 3) {
+          await _tryAlter(
+            db,
+            "ALTER TABLE blocks ADD COLUMN label TEXT NOT NULL DEFAULT ''",
+          );
+          await _tryAlter(
+            db,
+            "ALTER TABLE drafts ADD COLUMN extra TEXT NOT NULL DEFAULT ''",
+          );
+          await _tryAlter(
+            db,
+            'ALTER TABLE im_conversations ADD COLUMN muted INTEGER NOT NULL DEFAULT 0',
+          );
+          await _createThreadProgressTable(db);
         }
       },
     );
@@ -450,18 +558,26 @@ class LocalDb {
       final id = _memBlockSeq++;
       _memBlocks.insert(
         0,
-        BlockRule(
-          id: id,
-          type: rule.type,
-          value: rule.value,
-          isRegex: rule.isRegex,
-          isWhitelist: rule.isWhitelist,
-          createdAt: rule.createdAt,
-        ),
+        rule.copyWith(id: id),
       );
       return id;
     }
     return _db!.insert('blocks', rule.toMap());
+  }
+
+  Future<void> updateBlock(BlockRule rule) async {
+    if (rule.id <= 0) return;
+    if (_isMemory) {
+      final idx = _memBlocks.indexWhere((b) => b.id == rule.id);
+      if (idx >= 0) _memBlocks[idx] = rule;
+      return;
+    }
+    await _db!.update(
+      'blocks',
+      rule.toMap(),
+      where: 'id = ?',
+      whereArgs: [rule.id],
+    );
   }
 
   Future<void> deleteBlock(int id) async {
@@ -473,6 +589,20 @@ class LocalDb {
   }
 
   // ---- Drafts ----
+
+  Future<List<DraftRecord>> getAllDrafts({int limit = 200}) async {
+    if (_isMemory) {
+      final list = _memDrafts.values.toList()
+        ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      return list.take(limit).toList();
+    }
+    final rows = await _db!.query(
+      'drafts',
+      orderBy: 'updated_at DESC',
+      limit: limit,
+    );
+    return rows.map(DraftRecord.fromMap).toList();
+  }
 
   Future<DraftRecord?> getDraft(String key) async {
     if (_isMemory) return _memDrafts[key];
@@ -504,6 +634,55 @@ class LocalDb {
       return;
     }
     await _db!.delete('drafts', where: 'draft_key = ?', whereArgs: [key]);
+  }
+
+  Future<void> clearDrafts() async {
+    if (_isMemory) {
+      _memDrafts.clear();
+      return;
+    }
+    await _db!.delete('drafts');
+  }
+
+  // ---- Thread Reading Progress ----
+
+  Future<ThreadProgressRecord?> getThreadProgress(int threadId) async {
+    if (threadId <= 0) return null;
+    if (_isMemory) return _memThreadProgress[threadId];
+    final rows = await _db!.query(
+      'thread_progress',
+      where: 'thread_id = ?',
+      whereArgs: [threadId],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return ThreadProgressRecord.fromMap(rows.first);
+  }
+
+  Future<void> saveThreadProgress(ThreadProgressRecord record) async {
+    if (record.threadId <= 0) return;
+    if (_isMemory) {
+      _memThreadProgress[record.threadId] = record;
+      return;
+    }
+    await _db!.insert(
+      'thread_progress',
+      record.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<void> deleteThreadProgress(int threadId) async {
+    if (threadId <= 0) return;
+    if (_isMemory) {
+      _memThreadProgress.remove(threadId);
+      return;
+    }
+    await _db!.delete(
+      'thread_progress',
+      where: 'thread_id = ?',
+      whereArgs: [threadId],
+    );
   }
 
   // ---- History ----
@@ -879,6 +1058,45 @@ class LocalDb {
       where: 'local_id = ?',
       whereArgs: [localId],
     );
+  }
+
+  /// 在指定私信会话的本地记录里按关键词检索文本消息（最新在前）。
+  Future<List<ImMessageRecord>> searchImMessages(
+    String accountUid,
+    int peerUid,
+    String keyword, {
+    int limit = 50,
+  }) async {
+    final q = keyword.trim().toLowerCase();
+    if (q.isEmpty) return const [];
+    if (_isMemory) {
+      final list = _memImMessages
+          .where(
+            (m) =>
+                m.accountUid == accountUid &&
+                m.peerUid == peerUid &&
+                m.isPlainText &&
+                m.content.toLowerCase().contains(q),
+          )
+          .toList();
+      list.sort((a, b) {
+        final t = b.createTime.compareTo(a.createTime);
+        if (t != 0) return t;
+        return b.localId.compareTo(a.localId);
+      });
+      return list.take(limit).toList();
+    }
+    final like = '%${_escapeLike(q)}%';
+    final rows = await _db!.query(
+      'im_messages',
+      where:
+          "account_uid = ? AND peer_uid = ? AND msg_type = ? "
+          "AND LOWER(content) LIKE ? ESCAPE '\\'",
+      whereArgs: [accountUid, peerUid, TiebaImMsgType.text, like],
+      orderBy: 'create_time DESC, local_id DESC',
+      limit: limit,
+    );
+    return rows.map(ImMessageRecord.fromMap).toList();
   }
 
   Future<void> clearImConversationMessages(

@@ -269,6 +269,11 @@ class PrivateMessageListView extends StatelessWidget {
           label: conv.pinned ? '取消置顶' : '置顶会话',
           leading: const GlyphIcon(FrostedGlyphs.pin, size: 18),
         ),
+        FrostedChoice(
+          value: 'mute',
+          label: conv.muted ? '取消免打扰' : '消息免打扰',
+          leading: const GlyphIcon(FrostedGlyphs.bellOff, size: 18),
+        ),
         if (conv.unreadCount > 0)
           const FrostedChoice(
             value: 'read',
@@ -292,6 +297,14 @@ class PrivateMessageListView extends StatelessWidget {
     switch (picked) {
       case 'pin':
         await im.setPinned(conv.peerUid, !conv.pinned);
+      case 'mute':
+        await im.setMuted(conv.peerUid, !conv.muted);
+        if (context.mounted) {
+          showFrostedToast(
+            context,
+            conv.muted ? '已取消免打扰' : '已设为消息免打扰',
+          );
+        }
       case 'read':
         await im.markConversationRead(conv.peerUid);
       case 'profile':
@@ -398,6 +411,14 @@ class _ConversationTile extends StatelessWidget {
                         ),
                       ),
                     ),
+                    if (conversation.muted) ...[
+                      const SizedBox(width: 6),
+                      GlyphIcon(
+                        FrostedGlyphs.bellOff,
+                        size: 13,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ],
                     if (conversation.unreadCount > 0) ...[
                       const SizedBox(width: 8),
                       Container(
@@ -406,7 +427,9 @@ class _ConversationTile extends StatelessWidget {
                           vertical: 2,
                         ),
                         decoration: ShapeDecoration(
-                          color: scheme.primary,
+                          color: conversation.muted
+                              ? scheme.outlineVariant
+                              : scheme.primary,
                           shape: AppShape.full,
                         ),
                         child: Text(
@@ -414,7 +437,9 @@ class _ConversationTile extends StatelessWidget {
                               ? '99+'
                               : '${conversation.unreadCount}',
                           style: AppTextStyle.caption2.of(context).copyWith(
-                            color: scheme.onPrimary,
+                            color: conversation.muted
+                                ? scheme.onSurfaceVariant
+                                : scheme.onPrimary,
                             fontWeight: FontWeight.w700,
                           ),
                         ),

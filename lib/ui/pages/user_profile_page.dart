@@ -6,7 +6,6 @@ import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../../data/local_db.dart';
 import '../../data/models.dart';
 import '../../data/repo.dart';
 import '../../data/store.dart';
@@ -212,9 +211,9 @@ class _UserProfilePageState extends State<UserProfilePage> {
                           return;
                         }
                         if (picked == 'block') {
-                          await context.read<FrostedStore>().addBlockRule(
-                            type: BlockRuleType.user,
-                            value: _user.displayName,
+                          await context.read<FrostedStore>().blockUser(
+                            uid: profileUid,
+                            displayName: _user.displayName,
                           );
                           if (context.mounted) {
                             showFrostedToast(

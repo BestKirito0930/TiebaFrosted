@@ -73,6 +73,16 @@ abstract final class TiebaEmoticons {
     '狗头': 'image_emoticon86',
     '捂脸': 'image_emoticon87',
     '酸了': 'image_emoticon88',
+    '噗': 'image_emoticon89',
+    '困成狗': 'image_emoticon90',
+    '微微一笑': 'image_emoticon91',
+    '托腮': 'image_emoticon92',
+    '摊手': 'image_emoticon93',
+    '柯基暗中观察': 'image_emoticon94',
+    '欢呼': 'image_emoticon95',
+    '炸药': 'image_emoticon96',
+    '突然兴奋': 'image_emoticon97',
+    '紧张': 'image_emoticon98',
   };
 
   static final Map<String, String> idToName = {
@@ -82,6 +92,12 @@ abstract final class TiebaEmoticons {
   static final List<TiebaEmoticon> all = [
     for (final e in nameToId.entries) TiebaEmoticon(id: e.value, name: e.key),
   ];
+
+  static final Map<String, TiebaEmoticon> _byName = {
+    for (final emo in all) emo.name: emo,
+  };
+
+  static TiebaEmoticon? byName(String name) => _byName[name];
 
   static String? idForName(String name) => nameToId[name];
 

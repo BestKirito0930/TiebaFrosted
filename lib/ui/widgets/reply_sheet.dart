@@ -12,14 +12,18 @@ import 'package:provider/provider.dart';
 
 import '../../core/emoticons.dart';
 import '../../core/platform.dart';
+import '../../data/draft_meta.dart';
 import '../../data/local_db.dart';
+import '../../data/models.dart';
 import '../../data/repo.dart';
+import '../../data/settings.dart';
 import '../routes.dart';
+import 'at_mention_picker.dart';
 import 'common.dart';
+import 'emoji_panel.dart';
 import 'frosted_half_sheet.dart';
 import 'glyphs.dart';
 import 'press_scale.dart';
-import 'remote_image.dart';
 
 /// 按贴吧协议整理最终提交正文：回复指定楼中楼评论时自动补齐「回复 昵称 :」前缀。
 String formatReplySubmitContent({
@@ -59,6 +63,7 @@ class ReplySheet extends StatefulWidget {
     this.replyUserName,
     this.tbs = '',
     this.autoFocus = true,
+    this.mentionCandidates = const [],
   });
 
   final int forumId;
@@ -72,6 +77,7 @@ class ReplySheet extends StatefulWidget {
   final String? replyUserName;
   final String tbs;
   final bool autoFocus;
+  final List<TiebaUser> mentionCandidates;
 
   @override
   State<ReplySheet> createState() => _ReplySheetState();
@@ -101,6 +107,8 @@ class _ReplySheetState extends State<ReplySheet>
   bool _submitting = false;
   bool _submitted = false;
   bool _hasText = false;
+  bool _sendOrigin = false;
+  bool _originSeeded = false;
   String _statusText = '';
 
   bool get _isSubPostTarget => widget.subPostId != null && widget.subPostId! > 0;
@@ -130,6 +138,14 @@ class _ReplySheetState extends State<ReplySheet>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _db = context.read<LocalDb>();
+    if (!_originSeeded) {
+      _originSeeded = true;
+      try {
+        _sendOrigin = context.read<FrostedSettings>().loadOriginImage;
+      } on Object {
+        _sendOrigin = false;
+      }
+    }
     final nextAnim = HalfSheetScope.maybeOf(context)?.routeAnimation;
     if (!identical(nextAnim, _routeAnim)) {
       _routeAnim?.removeListener(_maybeAutoFocus);
@@ -216,6 +232,17 @@ class _ReplySheetState extends State<ReplySheet>
             key: _draftKey,
             title: '',
             content: content,
+            extra: DraftMeta(
+              kind: DraftKind.reply,
+              forumId: widget.forumId,
+              forumName: widget.forumName,
+              threadId: widget.threadId,
+              quotePostId: widget.quotePostId ?? 0,
+              quoteFloor: widget.quoteFloor ?? 0,
+              subPostId: widget.subPostId ?? 0,
+              replyUid: widget.replyUid ?? 0,
+              replyUserName: widget.replyUserName ?? '',
+            ).encode(),
             updatedAt: DateTime.now().millisecondsSinceEpoch,
           ),
         ),
@@ -284,11 +311,9 @@ class _ReplySheetState extends State<ReplySheet>
     }
   }
 
-  void _insertEmoji(TiebaEmoticon emo) {
-    Haptics.selectionClick();
+  void _insertTextAtCursor(String insert) {
     final text = _content.text;
     final sel = _content.selection;
-    final insert = emo.insertText;
     if (sel.isValid && sel.start >= 0 && sel.end >= 0) {
       final start = sel.start.clamp(0, text.length);
       final end = sel.end.clamp(start, text.length);
@@ -304,6 +329,30 @@ class _ReplySheetState extends State<ReplySheet>
         selection: TextSelection.collapsed(offset: next.length),
       );
     }
+  }
+
+  void _insertEmoji(TiebaEmoticon emo) {
+    Haptics.selectionClick();
+    _insertTextAtCursor(emo.insertText);
+  }
+
+  Future<void> _pickAtMention() async {
+    final name = await showAtMentionPicker(
+      context,
+      candidates: widget.mentionCandidates,
+    );
+    if (name == null || name.trim().isEmpty || !mounted) return;
+    _insertTextAtCursor('@${name.trim()} ');
+  }
+
+  void _moveImage(int index, int delta) {
+    final target = index + delta;
+    if (target < 0 || target >= _images.length) return;
+    Haptics.selectionClick();
+    setState(() {
+      final item = _images.removeAt(index);
+      _images.insert(target, item);
+    });
   }
 
   Future<void> _submit() async {
@@ -338,6 +387,7 @@ class _ReplySheetState extends State<ReplySheet>
           forumName: widget.forumName,
           width: size.width,
           height: size.height,
+          saveOrigin: _sendOrigin,
           onProgress: (p) {
             if (mounted) {
               setState(
@@ -623,6 +673,10 @@ class _ReplySheetState extends State<ReplySheet>
                           key: ValueKey(_images[idx].path),
                           file: _images[idx],
                           disabled: disabled,
+                          canMoveLeft: !_submitting && idx > 0,
+                          canMoveRight: !_submitting && idx < _images.length - 1,
+                          onMoveLeft: () => _moveImage(idx, -1),
+                          onMoveRight: () => _moveImage(idx, 1),
                           onRemove: _submitting
                               ? null
                               : () => setState(() => _images.removeAt(idx)),
@@ -692,6 +746,57 @@ class _ReplySheetState extends State<ReplySheet>
                         ),
                       ),
                     ),
+                    const SizedBox(width: 4),
+                    PressScale(
+                      scale: 0.9,
+                      child: FrostedTapSurface(
+                        key: const ValueKey('reply-sheet-at-pick'),
+                        onPressed: _submitting
+                            ? null
+                            : () => unawaited(_pickAtMention()),
+                        pill: true,
+                        fill: const Color(0x00000000),
+                        child: Padding(
+                          padding: const EdgeInsets.all(8),
+                          child: GlyphIcon(
+                            FrostedGlyphs.at,
+                            size: 21,
+                            color: scheme.onSurface,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (_images.isNotEmpty) ...[
+                      const SizedBox(width: 4),
+                      PressScale(
+                        scale: 0.94,
+                        child: FrostedTapSurface(
+                          key: const ValueKey('reply-sheet-origin-toggle'),
+                          onPressed: _submitting
+                              ? null
+                              : () => setState(() => _sendOrigin = !_sendOrigin),
+                          pill: true,
+                          fill: _sendOrigin
+                              ? scheme.primary.withValues(alpha: 0.14)
+                              : SurfaceLevel.card.colorOf(scheme),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 5,
+                            ),
+                            child: Text(
+                              _sendOrigin ? '原图 ✓' : '原图',
+                              style: AppTextStyle.caption2.of(context).copyWith(
+                                color: _sendOrigin
+                                    ? scheme.primary
+                                    : scheme.onSurfaceVariant,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                     const Spacer(),
                     if (_statusText.isNotEmpty) ...[
                       const ActivityIndicator(size: 13),
@@ -729,51 +834,12 @@ class _ReplySheetState extends State<ReplySheet>
                         begin: const Offset(0, 0.08),
                         end: Offset.zero,
                       ).animate(_emojiCurve),
-                      child: Container(
+                      child: TiebaEmojiPanel(
                         key: const ValueKey('reply-sheet-emoji-panel'),
-                        height: emojiHeight + bottom,
-                        color: inputFill,
-                        padding: EdgeInsets.fromLTRB(12, 10, 12, bottom + 10),
-                        child: LayoutBuilder(
-                          builder: (context, panelConstraints) {
-                            final columns = gridColumnsFor(
-                              panelConstraints.maxWidth,
-                              minTile: 44,
-                              max: 10,
-                            );
-                            return GridView.builder(
-                              padding: EdgeInsets.zero,
-                              gridDelegate:
-                                  SliverGridDelegateWithFixedCrossAxisCount(
-                                    crossAxisCount: columns,
-                                    mainAxisSpacing: 8,
-                                    crossAxisSpacing: 8,
-                                  ),
-                              itemCount: TiebaEmoticons.all.length,
-                              itemBuilder: (context, idx) {
-                                final emo = TiebaEmoticons.all[idx];
-                                return PressScale(
-                                  scale: 0.88,
-                                  child: FrostedTapSurface(
-                                    onPressed: () => _insertEmoji(emo),
-                                    radius: context.corner(AppCorner.sm),
-                                    child: Center(
-                                      child: RemoteImage(
-                                        url: emo.imageUrl,
-                                        width: 28,
-                                        height: 28,
-                                        cacheWidth: 160,
-                                        fit: BoxFit.contain,
-                                        transparentPlaceholder: true,
-                                        fadeIn: false,
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              },
-                            );
-                          },
-                        ),
+                        height: emojiHeight,
+                        bottomPadding: bottom,
+                        backgroundColor: inputFill,
+                        onSelect: _insertEmoji,
                       ),
                     ),
                   ),
@@ -861,11 +927,19 @@ class _ReplyImageThumb extends StatelessWidget {
     required this.file,
     required this.disabled,
     required this.onRemove,
+    this.canMoveLeft = false,
+    this.canMoveRight = false,
+    this.onMoveLeft,
+    this.onMoveRight,
   });
 
   final File file;
   final bool disabled;
   final VoidCallback? onRemove;
+  final bool canMoveLeft;
+  final bool canMoveRight;
+  final VoidCallback? onMoveLeft;
+  final VoidCallback? onMoveRight;
 
   @override
   Widget build(BuildContext context) {
@@ -904,6 +978,57 @@ class _ReplyImageThumb extends StatelessWidget {
             ),
           ),
         ),
+        if (canMoveLeft || canMoveRight)
+          Positioned(
+            left: 3,
+            right: 3,
+            bottom: 3,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                if (canMoveLeft)
+                  GestureDetector(
+                    onTap: onMoveLeft,
+                    child: Container(
+                      width: 20,
+                      height: 20,
+                      alignment: Alignment.center,
+                      decoration: const ShapeDecoration(
+                        color: Color(0x99000000),
+                        shape: AppShape.full,
+                      ),
+                      child: const GlyphIcon(
+                        Glyphs.chevronBack,
+                        size: 12,
+                        color: Color(0xFFFFFFFF),
+                      ),
+                    ),
+                  )
+                else
+                  const SizedBox(width: 20),
+                if (canMoveRight)
+                  GestureDetector(
+                    onTap: onMoveRight,
+                    child: Container(
+                      width: 20,
+                      height: 20,
+                      alignment: Alignment.center,
+                      decoration: const ShapeDecoration(
+                        color: Color(0x99000000),
+                        shape: AppShape.full,
+                      ),
+                      child: const GlyphIcon(
+                        Glyphs.chevronForward,
+                        size: 12,
+                        color: Color(0xFFFFFFFF),
+                      ),
+                    ),
+                  )
+                else
+                  const SizedBox(width: 20),
+              ],
+            ),
+          ),
       ],
     );
 

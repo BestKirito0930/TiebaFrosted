@@ -40,6 +40,8 @@ class _HomePageState extends State<HomePage> {
   bool _forumsInitialized = false;
   bool _forumsLoading = false;
   String? _forumsError;
+  final TextEditingController _filterCtrl = TextEditingController();
+  String _filterKeyword = '';
 
   @override
   void initState() {
@@ -87,6 +89,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     _chrome?.removeListener(_onChromeChange);
+    _filterCtrl.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -154,13 +157,24 @@ class _HomePageState extends State<HomePage> {
             visitedVersion: s.visitedForumsVersion,
           ),
         );
-    final (:forumListSingle, :homeShowHistoryForum, :chromeHides) = context
+    final (
+      :forumListSingle,
+      :forumSortMode,
+      :homeShowHistoryForum,
+      :chromeHides,
+    ) = context
         .select<
           FrostedSettings,
-          ({bool forumListSingle, bool homeShowHistoryForum, bool chromeHides})
+          ({
+            bool forumListSingle,
+            ForumSortMode forumSortMode,
+            bool homeShowHistoryForum,
+            bool chromeHides,
+          })
         >(
           (s) => (
             forumListSingle: s.forumListSingle,
+            forumSortMode: s.forumSortMode,
             homeShowHistoryForum: s.homeShowHistoryForum,
             chromeHides: s.chromeHidesOnScroll,
           ),
@@ -230,8 +244,10 @@ class _HomePageState extends State<HomePage> {
           child: _buildForums(
             context,
             store: store,
+            settings: settings,
             isLoggedIn: isLoggedIn,
             forumListSingle: forumListSingle,
+            forumSortMode: forumSortMode,
             homeShowHistoryForum: homeShowHistoryForum,
           ),
         ),
@@ -242,8 +258,10 @@ class _HomePageState extends State<HomePage> {
   Widget _buildForums(
     BuildContext context, {
     required FrostedStore store,
+    required FrostedSettings settings,
     required bool isLoggedIn,
     required bool forumListSingle,
+    required ForumSortMode forumSortMode,
     required bool homeShowHistoryForum,
   }) {
     final top = pageTopInset(context);
@@ -304,8 +322,13 @@ class _HomePageState extends State<HomePage> {
           )
         : null;
 
-    // 每次构建按最新置顶集合做稳定重排，确保从吧内页置顶/取消置顶返回首页后立即生效。
-    final orderedForums = sortFollowedForums(_forums, store.topForums);
+    // 每次构建按置顶、排序方式与页内筛选实时整理，保证从吧内页置顶或签到回来立刻生效。
+    final orderedForums = sortAndFilterFollowedForums(
+      _forums,
+      topForums: store.topForums,
+      mode: forumSortMode,
+      keyword: _filterKeyword,
+    );
     final pinnedForums = <FollowedForum>[
       for (final f in orderedForums)
         if (store.isTopForum(f.forumName)) f,
@@ -314,6 +337,29 @@ class _HomePageState extends State<HomePage> {
       for (final f in orderedForums)
         if (!store.isTopForum(f.forumName)) f,
     ];
+
+    Future<void> pickForumSort() async {
+      final picked = await showFrostedChoices<ForumSortMode>(
+        context,
+        title: '关注贴吧排序',
+        choices: [
+          for (final mode in ForumSortMode.values)
+            FrostedChoice(
+              value: mode,
+              label: mode.label,
+              subtitle: switch (mode) {
+                ForumSortMode.level => '按吧等级与经验降序排列',
+                ForumSortMode.unsignedFirst => '今日未签到的吧排在前面',
+                ForumSortMode.name => '按贴吧名称升序排列',
+              },
+              selected: mode == forumSortMode,
+            ),
+        ],
+      );
+      if (picked != null && context.mounted) {
+        await settings.setForumSortMode(picked);
+      }
+    }
 
     Future<void> showForumActions(FollowedForum f, bool pinned) async {
       Haptics.mediumImpact();
@@ -452,6 +498,92 @@ class _HomePageState extends State<HomePage> {
     final compact = !forumListSingle;
     final hasPinned = pinnedForums.isNotEmpty;
     final hasNormal = normalForums.isNotEmpty;
+    final scheme = context.colorScheme;
+    final unsignedCount = _forums.where((f) => !f.isSign).length;
+    final filterToolbar = Row(
+      children: [
+        Expanded(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+            decoration: ShapeDecoration(
+              color: SurfaceLevel.card.colorOf(scheme),
+              shape: AppShape.full,
+            ),
+            child: Row(
+              children: [
+                GlyphIcon(
+                  FrostedGlyphs.search,
+                  size: 15,
+                  color: scheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: TextField(
+                    controller: _filterCtrl,
+                    style: AppTextStyle.footnote
+                        .of(context)
+                        .copyWith(color: scheme.onSurface),
+                    decoration: InputDecoration.collapsed(
+                      hintText: unsignedCount > 0
+                          ? '筛选关注的吧（共 ${_forums.length} 个 · $unsignedCount 未签）'
+                          : '筛选关注的吧（共 ${_forums.length} 个）',
+                    ),
+                    onChanged: (v) => setState(() => _filterKeyword = v),
+                    onSubmitted: (_) =>
+                        setState(() => _filterKeyword = _filterCtrl.text),
+                  ),
+                ),
+                if (_filterKeyword.isNotEmpty)
+                  GestureDetector(
+                    onTap: () {
+                      _filterCtrl.clear();
+                      setState(() => _filterKeyword = '');
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 4),
+                      child: GlyphIcon(
+                        Glyphs.close,
+                        size: 14,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        PressScale(
+          scale: 0.95,
+          child: FrostedTapSurface(
+            onPressed: () => unawaited(pickForumSort()),
+            pill: true,
+            fill: SurfaceLevel.card.colorOf(scheme),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  GlyphIcon(
+                    FrostedGlyphs.sort,
+                    size: 14,
+                    color: scheme.primary,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    forumSortMode.label,
+                    style: AppTextStyle.caption1.of(context).copyWith(
+                      color: scheme.onSurface,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
     final slivers = <Widget>[
       if (header != null)
         SliverToBoxAdapter(
@@ -460,11 +592,32 @@ class _HomePageState extends State<HomePage> {
             child: header,
           ),
         ),
-      if (hasPinned) ...[
-        buildSectionHeader(
-          '置顶贴吧 (${pinnedForums.length})',
-          topPad: header != null ? 10 : top + 8,
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(14, header != null ? 8 : top + 8, 14, 6),
+          child: filterToolbar,
         ),
+      ),
+      if (!hasPinned && !hasNormal && _filterKeyword.trim().isNotEmpty)
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 42),
+            child: FrostedEmpty(
+              title: '没有匹配的贴吧',
+              message: '未找到包含「${_filterKeyword.trim()}」的已关注贴吧',
+              icon: FrostedGlyphs.search,
+              action: TextButton(
+                onPressed: () {
+                  _filterCtrl.clear();
+                  setState(() => _filterKeyword = '');
+                },
+                child: const Text('清空筛选'),
+              ),
+            ),
+          ),
+        ),
+      if (hasPinned) ...[
+        buildSectionHeader('置顶贴吧 (${pinnedForums.length})', topPad: 4),
         buildForumSliver(
           pinnedForums,
           compact: compact,
@@ -476,12 +629,7 @@ class _HomePageState extends State<HomePage> {
         buildForumSliver(
           normalForums,
           compact: compact,
-          padding: EdgeInsets.fromLTRB(
-            14,
-            hasPinned ? 0 : (header != null ? 8 : top + 8),
-            14,
-            bottom,
-          ),
+          padding: EdgeInsets.fromLTRB(14, hasPinned ? 0 : 2, 14, bottom),
         ),
       ],
     ];

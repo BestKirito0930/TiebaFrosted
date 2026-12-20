@@ -74,6 +74,9 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
   final Set<int> _originIndexes = {};
   final ValueNotifier<double> _backdropAlpha = ValueNotifier<double>(1.0);
   bool _saving = false;
+  bool _savingAll = false;
+  int _saveAllDone = 0;
+  int _saveAllTotal = 0;
   bool _sharing = false;
 
   /// 当前屏幕上按下的手指。
@@ -102,6 +105,7 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
   void initState() {
     super.initState();
     _images.addAll(widget.images);
+    HardwareKeyboard.instance.addHandler(_onKey);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _images.isEmpty) return;
       if (context.read<FrostedSettings>().loadOriginImage) {
@@ -123,9 +127,26 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
     _page.dispose();
     _backdropAlpha.dispose();
     super.dispose();
+  }
+
+  bool _onKey(KeyEvent event) {
+    if (event is! KeyDownEvent || !mounted) return false;
+    final key = event.logicalKey;
+    final maxPage = _hasMore ? _images.length : _images.length - 1;
+    if (maxPage <= 0) return false;
+    if (key == LogicalKeyboardKey.arrowRight && _index < maxPage) {
+      _animateToPage(_index + 1);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.arrowLeft && _index > 0) {
+      _animateToPage(_index - 1);
+      return true;
+    }
+    return false;
   }
 
   RichImageNode? get _current =>
@@ -326,6 +347,53 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
     }
   }
 
+  Future<void> _saveAll() async {
+    if (_savingAll || _images.isEmpty) return;
+    final urls = <String>[];
+    final seen = <String>{};
+    for (final img in _images) {
+      final url = img.originUrl.isNotEmpty ? img.originUrl : img.url;
+      if (url.isNotEmpty && seen.add(url)) urls.add(url);
+    }
+    if (urls.isEmpty) return;
+    setState(() {
+      _savingAll = true;
+      _saveAllDone = 0;
+      _saveAllTotal = urls.length;
+    });
+    final saver = context.read<MediaSaver>();
+    var okCount = 0;
+    var failCount = 0;
+    try {
+      for (final url in urls) {
+        try {
+          await saver.saveImageFromUrl(url);
+          okCount++;
+        } on Object {
+          failCount++;
+        }
+        if (mounted) {
+          setState(() => _saveAllDone = okCount + failCount);
+        }
+      }
+      if (mounted) {
+        Haptics.lightImpact();
+        final msg = failCount == 0
+            ? '已保存全部 $okCount 张图片'
+            : '已保存 $okCount/${urls.length} 张，$failCount 张失败';
+        showFrostedToast(
+          context,
+          msg,
+          level: failCount == urls.length
+              ? BannerLevel.error
+              : BannerLevel.info,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _savingAll = false);
+    }
+  }
+
   Future<void> _shareCurrent() async {
     final current = _current;
     if (_sharing || current == null) return;
@@ -354,17 +422,24 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
     final picked = await showFrostedChoices<String>(
       context,
       title: '图片操作',
-      choices: const [
-        FrostedChoice(value: 'save', label: '保存到相册'),
-        FrostedChoice(value: 'share', label: '分享图片'),
-        FrostedChoice(value: 'origin', label: '查看原图'),
-        FrostedChoice(value: 'copy', label: '复制图片链接'),
+      choices: [
+        const FrostedChoice(value: 'save', label: '保存到相册'),
+        if (_images.length > 1)
+          FrostedChoice(
+            value: 'save_all',
+            label: '保存全部图片（${_images.length} 张）',
+          ),
+        const FrostedChoice(value: 'share', label: '分享图片'),
+        const FrostedChoice(value: 'origin', label: '查看原图'),
+        const FrostedChoice(value: 'copy', label: '复制图片链接'),
       ],
     );
     if (picked == null || !mounted) return;
     switch (picked) {
       case 'save':
         await _saveCurrent();
+      case 'save_all':
+        await _saveAll();
       case 'share':
         await _shareCurrent();
       case 'origin':
@@ -539,6 +614,45 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
                           ),
                         ),
                       const Spacer(),
+                      if (_images.length > 1) ...[
+                        PressScale(
+                          scale: 0.94,
+                          enabled: !_savingAll,
+                          child: FrostedTapSurface(
+                            key: const ValueKey('viewer-save-all-button'),
+                            onPressed: _savingAll ? null : _saveAll,
+                            pill: true,
+                            fill: const Color(0x77000000),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (_savingAll) ...[
+                                    const ActivityIndicator(size: 14),
+                                    const SizedBox(width: 6),
+                                  ],
+                                  Text(
+                                    _savingAll
+                                        ? '保存中 $_saveAllDone/$_saveAllTotal'
+                                        : '保存全部 (${_images.length})',
+                                    style: AppTextStyle.footnote
+                                        .of(context)
+                                        .toTabular
+                                        .copyWith(
+                                          color: const Color(0xFFFFFFFF),
+                                        ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
                       PressScale(
                         scale: 0.94,
                         enabled: !_saving && current != null,

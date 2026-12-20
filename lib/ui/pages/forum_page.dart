@@ -595,28 +595,31 @@ class _ForumPageState extends State<ForumPage> {
                     onPressed: () =>
                         openSearch(context, forumName: _forum.name),
                   ),
-                  (
-                    glyph: FrostedGlyphs.add,
-                    tooltip: '发帖',
-                    onPressed: () async {
-                      if (!await ensureLoggedIn(
-                        context,
-                        reason: '登录后即可发帖',
-                      )) {
-                        return;
-                      }
-                      if (!context.mounted || _forum.id <= 0) return;
-                      final ok = await openComposeThread(
-                        context,
-                        forumId: _forum.id,
-                        forumName: _forum.name,
-                        tbs: _tbs,
-                      );
-                      if (ok == true && mounted) {
-                        unawaited(_refreshCurrent());
-                      }
-                    },
-                  ),
+                  if (!context.select<FrostedSettings, bool>(
+                    (s) => s.hideReplyComposer,
+                  ))
+                    (
+                      glyph: FrostedGlyphs.edit,
+                      tooltip: '发新帖',
+                      onPressed: () async {
+                        if (!await ensureLoggedIn(
+                          context,
+                          reason: '登录后即可发帖',
+                        )) {
+                          return;
+                        }
+                        if (!context.mounted || _forum.id <= 0) return;
+                        final ok = await openComposeThread(
+                          context,
+                          forumId: _forum.id,
+                          forumName: _forum.name,
+                          tbs: _tbs,
+                        );
+                        if (ok == true && mounted) {
+                          unawaited(_refreshCurrent());
+                        }
+                      },
+                    ),
                   (
                     glyph: FrostedGlyphs.more,
                     tooltip: '更多',

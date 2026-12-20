@@ -6,10 +6,12 @@ import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'core/platform.dart';
+import 'data/custom_images.dart';
 import 'data/im_center.dart';
 import 'data/im_socket.dart';
 import 'data/local_db.dart';
 import 'data/media_saver.dart';
+import 'data/monet_color.dart';
 import 'data/notice_center.dart';
 import 'data/repo.dart';
 import 'data/settings.dart';
@@ -23,6 +25,7 @@ import 'ui/right_click_long_press.dart';
 import 'ui/scroll_activity.dart';
 import 'ui/shell.dart';
 import 'ui/theme.dart';
+import 'ui/widgets/app_background.dart';
 
 /// 桌面形态判定见 `core/platform.dart`；这里转出，页面侧照旧只 import app.dart。
 export 'core/platform.dart' show frostedIsAndroid, frostedIsDesktop;
@@ -88,13 +91,20 @@ class _TiebaFrostedAppState extends State<TiebaFrostedApp> {
   Color? _monetLight;
   Color? _monetDark;
 
+  /// 从自定义背景图取出的浅 / 深两档 Monet 种子色；种子变化时重算。
+  ({int light, int dark})? _imageMonetSeeds;
+  int _imageMonetBase = 0;
+  String _seedTriedPath = '';
+
   @override
   void initState() {
     super.initState();
     _hue = HueCycleDriver(paused: _huePaused, recover: _scrollGate.reset);
     _hue.addListener(_onHueTick);
-    widget.settings.addListener(_syncHueCycle);
+    widget.settings.addListener(_onSettingsChanged);
+    _refreshImageMonet();
     _syncHueCycle();
+    _ensureBackgroundSeed();
     unawaited(_loadMonet());
   }
 
@@ -117,7 +127,7 @@ class _TiebaFrostedAppState extends State<TiebaFrostedApp> {
 
   @override
   void dispose() {
-    widget.settings.removeListener(_syncHueCycle);
+    widget.settings.removeListener(_onSettingsChanged);
     _hue
       ..removeListener(_onHueTick)
       ..dispose();
@@ -135,8 +145,52 @@ class _TiebaFrostedAppState extends State<TiebaFrostedApp> {
     return _scrollGate.isScrolling;
   }
 
+  void _onSettingsChanged() {
+    _refreshImageMonet();
+    _syncHueCycle();
+    if (!widget.settings.backgroundMonet) _seedTriedPath = '';
+    _ensureBackgroundSeed();
+  }
+
+  void _refreshImageMonet() {
+    final settings = widget.settings;
+    final base = settings.backgroundImagePath.isEmpty
+        ? 0
+        : settings.backgroundSeed;
+    if (base == _imageMonetBase) return;
+    _imageMonetBase = base;
+    _imageMonetSeeds = base == 0 ? null : monetSeedsFromArgb(base);
+  }
+
+  void _ensureBackgroundSeed() {
+    final settings = widget.settings;
+    final path = settings.backgroundImagePath;
+    if (!settings.backgroundMonet ||
+        settings.backgroundSeed != 0 ||
+        !storedImageExists(path) ||
+        _seedTriedPath == path) {
+      return;
+    }
+    _seedTriedPath = path;
+    unawaited(() async {
+      final seed = await extractMonetSeedFromFile(path);
+      if (!mounted || widget.settings.backgroundImagePath != path) return;
+      if (seed != 0 && widget.settings.backgroundSeed == 0) {
+        await widget.settings.setBackgroundSeed(seed);
+      } else if (seed == 0 && widget.settings.backgroundMonet) {
+        widget.settings.markBackgroundSeedFailed();
+      }
+    }());
+  }
+
+  bool _imageMonetActive(FrostedSettings settings) =>
+      settings.backgroundMonet &&
+      storedImageExists(settings.backgroundImagePath) &&
+      _imageMonetSeeds != null;
+
   void _syncHueCycle() {
-    if (widget.settings.accentColor == accentHueCycle) {
+    if (widget.settings.accentColor == accentHueCycle &&
+        !_imageMonetActive(widget.settings)) {
       _hue.start();
     } else {
       _hue.stop();
@@ -145,35 +199,64 @@ class _TiebaFrostedAppState extends State<TiebaFrostedApp> {
 
   ThemeData _themeFor(Brightness brightness) {
     final dark = brightness == Brightness.dark;
-    final configured = widget.settings.accentColor;
-    final style = widget.settings.colorStyle;
-    if (configured == accentHueCycle) {
-      return _cycleTheme(brightness, _hue.ticks % hueCycleSteps, style);
+    final settings = widget.settings;
+    final configured = settings.accentColor;
+    final style = settings.colorStyle;
+    final backdrop = storedImageExists(settings.backgroundImagePath);
+    final imageMonetActive = _imageMonetActive(settings);
+    if (!imageMonetActive && configured == accentHueCycle) {
+      return _cycleTheme(
+        brightness,
+        _hue.ticks % hueCycleSteps,
+        style,
+        backdrop: backdrop,
+      );
     }
-    final monet = dark ? _monetDark : _monetLight;
-    final argb = configured == 0 && monet != null
-        ? monet.toARGB32()
-        : accentArgbAt(configured, dark: dark);
+    Color? exactAccent;
+    int argb;
+    if (imageMonetActive) {
+      final seeds = _imageMonetSeeds!;
+      argb = dark ? seeds.dark : seeds.light;
+      exactAccent = Color(argb);
+    } else {
+      final monet = dark ? _monetDark : _monetLight;
+      argb = configured == 0 && monet != null
+          ? monet.toARGB32()
+          : accentArgbAt(configured, dark: dark);
+      exactAccent = configured == 0 ? monet : null;
+    }
     // 字体缩放由 PrismApp.textScale 独立驱动，不放进 ThemeData 缓存键，
     // 避免拖动字号滑块时触发全屏 ThemeCrossFade 截屏重绘。
-    final key = '${brightness.name}-$argb-${style.index}';
+    final key =
+        '${brightness.name}-$argb-${style.index}-${backdrop ? 1 : 0}-${exactAccent?.toARGB32() ?? 0}';
     if (_themes.length > 16) _themes.clear();
     return _themes.putIfAbsent(
       key,
-      () =>
-          frostedTheme(brightness: brightness, accentArgb: argb, style: style),
+      () => frostedTheme(
+        brightness: brightness,
+        accentArgb: argb,
+        style: style,
+        exactAccent: exactAccent,
+        backdrop: backdrop,
+      ),
     );
   }
 
   /// 色相循环的 ThemeData：同一格内永远返回同一个对象。
-  ThemeData _cycleTheme(Brightness brightness, int step, ColorStyle style) {
-    final key = '${brightness.name}-${style.index}';
+  ThemeData _cycleTheme(
+    Brightness brightness,
+    int step,
+    ColorStyle style, {
+    bool backdrop = false,
+  }) {
+    final key = '${brightness.name}-${style.index}-${backdrop ? 1 : 0}';
     final cached = _cycleThemes[key];
     if (cached != null && cached.step == step) return cached.theme;
     final theme = frostedTheme(
       brightness: brightness,
       accentArgb: hueCycleArgb(step, dark: brightness == Brightness.dark),
       style: style,
+      backdrop: backdrop,
     );
     if (_cycleThemes.length > 8) _cycleThemes.clear();
     _cycleThemes[key] = (step: step, theme: theme);
@@ -225,6 +308,9 @@ class _TiebaFrostedAppState extends State<TiebaFrostedApp> {
               TabletLayout tabletLayout,
               double cornerScale,
               bool reduceMotion,
+              String backgroundImagePath,
+              bool backgroundMonet,
+              int backgroundSeed,
             })
           >(
             selector: (_, s) => (
@@ -239,6 +325,9 @@ class _TiebaFrostedAppState extends State<TiebaFrostedApp> {
               cornerScale: s.cornerScale,
               // 动效开关要传进 MediaQuery，整棵树按它决定动画时长。
               reduceMotion: s.reduceMotion,
+              backgroundImagePath: s.backgroundImagePath,
+              backgroundMonet: s.backgroundMonet,
+              backgroundSeed: s.backgroundSeed,
             ),
             child: const FrostedShell(),
             builder: (context, slice, shell) {
@@ -252,6 +341,7 @@ class _TiebaFrostedAppState extends State<TiebaFrostedApp> {
                 LiquidGlassLevel.standard => LiquidGlassQuality.standard,
                 LiquidGlassLevel.ultra => LiquidGlassQuality.ultra,
               };
+              final imageMonetActive = _imageMonetActive(widget.settings);
               return AppCorners(
                 scale: slice.cornerScale,
                 child: PrismApp(
@@ -264,7 +354,8 @@ class _TiebaFrostedAppState extends State<TiebaFrostedApp> {
                   // 色相循环每 600ms 换一次主题：这时不能让主题过渡把上一帧截图
                   // 叠在新主题上淡出——那层全屏快照正好压在滚动内容上，就是拖影。
                   // 一次性的换肤（换强调色、切深浅色）仍然走完整过渡。
-                  themeCrossFade: slice.accentColor != accentHueCycle,
+                  themeCrossFade:
+                      slice.accentColor != accentHueCycle || imageMonetActive,
                   textScale: slice.fontScale,
                   minTextScale: 0.85,
                   maxTextScale: 1.3,
@@ -306,7 +397,14 @@ class _TiebaFrostedAppState extends State<TiebaFrostedApp> {
                           child: ViewScope(
                             size: size,
                             isMobile: mobile,
-                            child: child ?? const SizedBox.shrink(),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              alignment: Alignment.topLeft,
+                              children: [
+                                const FrostedAppBackground(),
+                                child ?? const SizedBox.shrink(),
+                              ],
+                            ),
                           ),
                         ),
                       ),

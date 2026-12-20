@@ -8,6 +8,7 @@ import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/html_text.dart';
+import '../../data/local_db.dart';
 import '../../data/models.dart';
 import '../../data/repo.dart';
 import '../../data/settings.dart';
@@ -26,6 +27,39 @@ import '../widgets/refresh.dart';
 import '../widgets/remote_image.dart';
 import '../widgets/segmented_capsule.dart';
 import '../widgets/skeleton.dart';
+
+/// 按指定作者 UID 与关键词筛选已加载楼层（匹配标题、正文、作者名及楼中楼预览）。
+List<TiebaPost> filterThreadPosts(
+  List<TiebaPost> posts, {
+  int? authorId,
+  String keyword = '',
+}) {
+  final q = keyword.trim().toLowerCase();
+  if (authorId == null && q.isEmpty) return posts;
+  return [
+    for (final p in posts)
+      if ((authorId == null ||
+              p.authorId == authorId ||
+              p.author.id == authorId) &&
+          (q.isEmpty || _postMatchesKeyword(p, q)))
+        p,
+  ];
+}
+
+bool _postMatchesKeyword(TiebaPost p, String lowerQuery) {
+  if (p.title.toLowerCase().contains(lowerQuery)) return true;
+  if (p.author.displayName.toLowerCase().contains(lowerQuery)) return true;
+  if (richTextToPlainText(p.content).toLowerCase().contains(lowerQuery)) {
+    return true;
+  }
+  for (final sp in p.subPosts) {
+    if (sp.author.displayName.toLowerCase().contains(lowerQuery)) return true;
+    if (richTextToPlainText(sp.content).toLowerCase().contains(lowerQuery)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /// 帖子详情页（核心）：主楼 + 楼层列表 + 只看楼主 + 排序切换 + 投票 + 收藏/点赞 + 底部回复栏。
 class ThreadPage extends StatefulWidget {
@@ -103,6 +137,28 @@ class _ThreadPageState extends State<ThreadPage> {
   /// 加载下一页失败时的原因：给底部一个「点击重试」，别让用户以为楼层到底了。
   String? _loadMoreError;
 
+  /// 上次阅读该帖时保存的本地楼层进度（无显式跳楼进入时展示续看横幅）。
+  ThreadProgressRecord? _savedProgress;
+  bool _progressBannerDismissed = false;
+  Timer? _progressSaveTimer;
+  LocalDb? _db;
+
+  /// 帖内按人筛选与关键词查找（作用于已加载楼层，支持随时一键加载更多页）。
+  int? _filterAuthorId;
+  String _filterAuthorName = '';
+  bool _searchingInThread = false;
+  String _inThreadKeyword = '';
+  final TextEditingController _inThreadSearchCtrl = TextEditingController();
+
+  List<TiebaPost> get _visiblePosts => filterThreadPosts(
+    _posts,
+    authorId: _filterAuthorId,
+    keyword: _inThreadKeyword,
+  );
+
+  bool get _hasActiveLocalFilter =>
+      _filterAuthorId != null || _inThreadKeyword.trim().isNotEmpty;
+
   @override
   void initState() {
     super.initState();
@@ -116,6 +172,16 @@ class _ThreadPageState extends State<ThreadPage> {
     _forum = TiebaForum(id: widget.forumId, name: widget.forumName);
     _scroll.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      try {
+        _db = context.read<LocalDb>();
+      } on Object {
+        try {
+          _db = context.read<TiebaRepo>().db;
+        } on Object {
+          _db = null;
+        }
+      }
       unawaited(_initialLoad());
     });
   }
@@ -128,6 +194,7 @@ class _ThreadPageState extends State<ThreadPage> {
     _seedCommentSort();
     final postId = widget.initialPostId ?? 0;
     if (postId <= 0) {
+      unawaited(_loadSavedProgress());
       // 倒序：先把主楼与总页数取回来，再落到末页（最新回复）。
       // 主楼留在列表最上面、滚动停在顶部，进贴永远从主帖开始看。
       final page = _isDesc ? await _primeDescStart() : 1;
@@ -327,8 +394,149 @@ class _ThreadPageState extends State<ThreadPage> {
     _scroll.jumpTo(target.clamp(0.0, _scroll.position.maxScrollExtent));
   }
 
+  Future<void> _loadSavedProgress() async {
+    final db = _db;
+    if (db == null) return;
+    final record = await db.getThreadProgress(widget.threadId);
+    if (!mounted || record == null) return;
+    if (record.floor <= 4 && record.page <= 1) return;
+    setState(() => _savedProgress = record);
+  }
+
+  void _scheduleSaveProgress() {
+    if (_sortType != 0 || _seeLz || _posts.isEmpty) return;
+    _progressSaveTimer?.cancel();
+    _progressSaveTimer = Timer(
+      const Duration(milliseconds: 900),
+      _saveReadingProgressNow,
+    );
+  }
+
+  void _saveReadingProgressNow() {
+    final db = _db;
+    if (db == null || _sortType != 0 || _seeLz || _posts.isEmpty) return;
+    final last = _posts.last;
+    if (last.floor < 5 && _currentPage <= 1) return;
+    // 估算当前滚动位置对应的楼层：按已加载列表比例折算，不触发额外布局量测。
+    var target = _posts.first;
+    if (_scroll.hasClients && _scroll.position.maxScrollExtent > 0) {
+      final ratio = (_scroll.offset / _scroll.position.maxScrollExtent).clamp(
+        0.0,
+        1.0,
+      );
+      final idx = (ratio * (_posts.length - 1)).round().clamp(
+        0,
+        _posts.length - 1,
+      );
+      target = _posts[idx];
+    }
+    if (target.floor < 5 && _currentPage <= 1) return;
+    unawaited(
+      db.saveThreadProgress(
+        ThreadProgressRecord(
+          threadId: widget.threadId,
+          floor: target.floor,
+          postId: target.id,
+          page: _currentPage,
+          updatedAt: DateTime.now().millisecondsSinceEpoch,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _jumpToFloor(int floor) async {
+    if (floor <= 1) {
+      if (_scroll.hasClients) {
+        await _scroll.animateTo(
+          0,
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeOutCubic,
+        );
+      }
+      return;
+    }
+    // 目标楼层已经在当前已加载列表里时直接滚动过去，省掉网络请求。
+    for (final p in _posts) {
+      if (p.floor == floor) {
+        setState(() => _jumpPostId = p.id);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) unawaited(_revealJumpPost());
+        });
+        return;
+      }
+    }
+    if (_seeLz || _sortType != 0) {
+      setState(() {
+        _seeLz = false;
+        _sortType = 0;
+        _posts = [];
+      });
+    }
+    showFrostedToast(context, '正在定位第 $floor 楼…');
+    final page = await _locatePageForFloor(floor);
+    if (!mounted) return;
+    setState(() {
+      _posts = [];
+      _jumpPostId = 0;
+    });
+    await _load(page: page, jumpFloorNum: floor, reset: true);
+    if (!mounted || _posts.isEmpty) return;
+    TiebaPost? matched;
+    for (final p in _posts) {
+      if (p.floor == floor) {
+        matched = p;
+        break;
+      }
+      if (matched == null && p.floor > floor) {
+        matched = p;
+      }
+    }
+    matched ??= _posts.last;
+    setState(() => _jumpPostId = matched!.id);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_revealJumpPost());
+    });
+  }
+
+  Future<void> _resumeSavedProgress() async {
+    final saved = _savedProgress;
+    if (saved == null) return;
+    setState(() => _progressBannerDismissed = true);
+    if (saved.floor > 1) {
+      await _jumpToFloor(saved.floor);
+    } else if (saved.page > 1) {
+      setState(() => _posts = []);
+      await _load(page: saved.page, reset: true, scrollToReplies: true);
+    }
+  }
+
+  Future<void> _bookmarkFloor(TiebaPost post) async {
+    if (!await ensureLoggedIn(context, reason: '登录后即可更新收藏书签')) return;
+    if (!mounted) return;
+    try {
+      await context.read<TiebaRepo>().toggleThreadStore(
+        threadId: widget.threadId,
+        postId: post.id,
+        forumId: _effectiveForumId,
+        collect: true,
+      );
+      if (!mounted) return;
+      setState(() {
+        _thread = _thread.copyWith(collectStatus: 1);
+      });
+      Haptics.lightImpact();
+      showFrostedToast(context, '已将收藏书签更新至 ${post.floor}楼');
+    } on Object catch (e) {
+      if (!mounted) return;
+      unawaited(handleWriteFailure(context, e));
+    }
+  }
+
   @override
   void dispose() {
+    _progressSaveTimer?.cancel();
+    _saveReadingProgressNow();
+    _inThreadSearchCtrl.dispose();
     _barHidden.dispose();
     _scroll.dispose();
     super.dispose();
@@ -344,6 +552,7 @@ class _ThreadPageState extends State<ThreadPage> {
   bool _loadMoreQueued = false;
 
   void _onScroll() {
+    _scheduleSaveProgress();
     if (!_scroll.hasClients || _loadMoreQueued) return;
     if (_scroll.offset < _scroll.position.maxScrollExtent - 360) return;
     if (_loading || _loadingMore || _loadMoreError != null) return;
@@ -723,6 +932,12 @@ class _ThreadPageState extends State<ThreadPage> {
     final preview = quotePost == null
         ? null
         : richTextToPlainText(quotePost.content).trim();
+    final candidates = <TiebaUser>[];
+    final seenUids = <int>{};
+    for (final p in [?_firstFloor, ..._posts]) {
+      final u = p.author;
+      if (u.id > 0 && seenUids.add(u.id)) candidates.add(u);
+    }
     final ok = await openReply(
       context,
       forumId: _effectiveForumId,
@@ -734,6 +949,7 @@ class _ThreadPageState extends State<ThreadPage> {
       replyUid: quotePost?.author.id,
       replyUserName: quotePost?.author.displayName,
       tbs: _tbs,
+      mentionCandidates: candidates,
     );
     if (ok == true && mounted) {
       unawaited(_load(page: _currentPage, reset: true));
@@ -750,7 +966,12 @@ class _ThreadPageState extends State<ThreadPage> {
           label: _seeLz ? '查看全部楼层' : '只看楼主',
           selected: _seeLz,
         ),
-        const FrostedChoice(value: 'jump', label: '跳页'),
+        const FrostedChoice(value: 'jump', label: '跳页 / 跳楼层'),
+        FrostedChoice(
+          value: 'search_in_thread',
+          label: _searchingInThread ? '关闭帖内查找' : '帖内查找楼层',
+          selected: _searchingInThread,
+        ),
         if (_effectiveForumName.isNotEmpty)
           FrostedChoice(value: 'forum', label: '进入 $_effectiveForumName吧'),
         const FrostedChoice(value: 'copy_text', label: '复制'),
@@ -782,17 +1003,33 @@ class _ThreadPageState extends State<ThreadPage> {
         unawaited(_load(page: 1, reset: true));
       case 'jump':
         final total = _pageInfo.effectiveTotalPage;
-        final raw = await showFrostedInputDialog(
-          context,
-          title: '跳转到指定页 (1 - $total)',
-          initial: '$_currentPage',
-          hint: '输入页码',
+        final maxFloor = _posts.isEmpty
+            ? 0
+            : _posts.map((p) => p.floor).reduce((a, b) => a > b ? a : b);
+        final res = await showFloatingDialog<({bool byFloor, int target})>(
+          context: context,
+          child: _JumpTargetDialog(
+            currentPage: _currentPage,
+            totalPages: total,
+            maxKnownFloor: maxFloor,
+          ),
         );
-        final target = int.tryParse(raw ?? '');
-        if (target != null && target >= 1 && target <= total && mounted) {
+        if (res == null || !mounted) return;
+        if (res.byFloor) {
+          await _jumpToFloor(res.target);
+        } else {
+          final target = res.target.clamp(1, total > 0 ? total : res.target);
           setState(() => _posts = []);
           unawaited(_load(page: target, reset: true));
         }
+      case 'search_in_thread':
+        setState(() {
+          _searchingInThread = !_searchingInThread;
+          if (!_searchingInThread) {
+            _inThreadKeyword = '';
+            _inThreadSearchCtrl.clear();
+          }
+        });
       case 'forum':
         await openForum(context, _effectiveForumName);
       case 'copy_text':
@@ -845,6 +1082,19 @@ class _ThreadPageState extends State<ThreadPage> {
         // 主楼没有楼中楼，别给一个点进去空空如也的入口。
         if (!isOp) const FrostedChoice(value: 'subposts', label: '查看楼中楼'),
         const FrostedChoice(value: 'author', label: '查看作者主页'),
+        if (post.author.id > 0)
+          FrostedChoice(
+            value: 'only_author',
+            label: _filterAuthorId == post.author.id
+                ? '取消只看 TA'
+                : '只看 TA 在本帖发言',
+            selected: _filterAuthorId == post.author.id,
+          ),
+        if (!isOp)
+          const FrostedChoice(
+            value: 'bookmark_floor',
+            label: '更新收藏书签到此楼',
+          ),
         if (!mine)
           FrostedChoice(
             value: 'remark',
@@ -854,6 +1104,12 @@ class _ThreadPageState extends State<ThreadPage> {
         const FrostedChoice(value: 'copy_text', label: '复制'),
         const FrostedChoice(value: 'copy', label: '复制楼层链接'),
         const FrostedChoice(value: 'report', label: '举报此楼'),
+        if (!mine && (post.author.id > 0 || post.author.displayName.isNotEmpty))
+          const FrostedChoice(
+            value: 'block_user',
+            label: '屏蔽该用户',
+            destructive: true,
+          ),
         if (mine && !isOp)
           const FrostedChoice(
             value: 'delete',
@@ -908,6 +1164,18 @@ class _ThreadPageState extends State<ThreadPage> {
             initialName: post.author.displayName,
           );
         }
+      case 'only_author':
+        setState(() {
+          if (_filterAuthorId == post.author.id) {
+            _filterAuthorId = null;
+            _filterAuthorName = '';
+          } else {
+            _filterAuthorId = post.author.id;
+            _filterAuthorName = authorName;
+          }
+        });
+      case 'bookmark_floor':
+        await _bookmarkFloor(post);
       case 'copy_text':
         // 首楼的标题并进了正文首行，复制时按「标题 + 正文」拼回去。
         await _copyPost(post);
@@ -918,6 +1186,18 @@ class _ThreadPageState extends State<ThreadPage> {
         if (mounted) showFrostedToast(context, '已复制楼层链接');
       case 'report':
         await _report(postId: post.id);
+      case 'block_user':
+        final store = context.read<FrostedStore>();
+        await store.blockUser(
+          uid: post.author.id,
+          displayName: post.author.displayName,
+        );
+        if (!mounted) return;
+        final repo = context.read<TiebaRepo>();
+        setState(() {
+          _posts = repo.filterPosts(_posts);
+        });
+        showFrostedToast(context, '已屏蔽 $authorName');
       case 'delete':
         await _deletePost(post, mine: true);
       case 'delete_as_lz':
@@ -943,6 +1223,122 @@ class _ThreadPageState extends State<ThreadPage> {
   /// 打开「复制」面板：正文可长按框选，也可以一键复制全部。
   Future<void> _copyPost(TiebaPost post) =>
       showCopyTextDialog(context, _copyTextOf(post));
+
+  Widget _buildProgressBanner(
+    BuildContext context,
+    ColorScheme scheme,
+    ThreadProgressRecord saved,
+  ) {
+    final where = saved.floor > 1
+        ? '上次看到第 ${saved.floor} 楼'
+        : '上次看到第 ${saved.page} 页';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: FrostedCard(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        onPressed: _resumeSavedProgress,
+        child: Row(
+          children: [
+            GlyphIcon(FrostedGlyphs.clock, size: 16, color: scheme.primary),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                '$where · 点击继续阅读',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTextStyle.footnote
+                    .of(context)
+                    .copyWith(color: scheme.primary, fontWeight: FontWeight.w600),
+              ),
+            ),
+            TextButton(
+              onPressed: () => setState(() => _progressBannerDismissed = true),
+              child: const Text('忽略'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLocalFilterBar(BuildContext context, ColorScheme scheme) {
+    final visibleCount = _visiblePosts.length;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: FrostedCard(
+        padding: const EdgeInsets.all(10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (_searchingInThread) ...[
+              Row(
+                children: [
+                  Expanded(
+                    child: SearchField(
+                      controller: _inThreadSearchCtrl,
+                      autofocus: true,
+                      hintText: '在已加载楼层中搜索内容或作者',
+                      onChanged: (v) => setState(() => _inThreadKeyword = v),
+                      onSubmitted: () => setState(
+                        () => _inThreadKeyword = _inThreadSearchCtrl.text,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  TextButton(
+                    onPressed: () {
+                      _inThreadSearchCtrl.clear();
+                      setState(() {
+                        _inThreadKeyword = '';
+                        _searchingInThread = false;
+                      });
+                    },
+                    child: const Text('关闭'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+            ],
+            Row(
+              children: [
+                if (_filterAuthorId != null) ...[
+                  FrostedTag(
+                    label: '只看 $_filterAuthorName',
+                    color: scheme.primary,
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                Expanded(
+                  child: Text(
+                    '已加载 ${_posts.length} 楼 · 命中 $visibleCount 楼',
+                    style: AppTextStyle.caption1
+                        .of(context)
+                        .copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                ),
+                if (_hasMoreInDirection && !_loadingMore)
+                  TextButton(
+                    onPressed: () {
+                      final next = _isDesc ? _currentPage - 1 : _currentPage + 1;
+                      if (next >= 1) unawaited(_load(page: next, reset: false));
+                    },
+                    child: const Text('加载更多'),
+                  ),
+                if (_filterAuthorId != null)
+                  TextButton(
+                    onPressed: () => setState(() {
+                      _filterAuthorId = null;
+                      _filterAuthorName = '';
+                    }),
+                    child: const Text('取消只看'),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   /// 下一页没加载出来时给一个可点的胶囊，别让用户以为楼层就到这里。
   Widget _buildLoadMoreRetry(BuildContext context, ColorScheme scheme) {
@@ -1307,6 +1703,13 @@ class _ThreadPageState extends State<ThreadPage> {
                 // 只看楼主 / 收藏 / 更多 与 正序/倒序/热门 已下移到底栏，
                 // 这里只留一个锚点，滚动定位「回复区顶部」还靠它。
                 if (!hideReply) SizedBox(height: 0, key: _repliesKey),
+                if (!hideReply &&
+                    _savedProgress != null &&
+                    !_progressBannerDismissed)
+                  _buildProgressBanner(context, scheme, _savedProgress!),
+                if (!hideReply &&
+                    (_searchingInThread || _filterAuthorId != null))
+                  _buildLocalFilterBar(context, scheme),
               ],
             ),
           ),
@@ -1348,18 +1751,65 @@ class _ThreadPageState extends State<ThreadPage> {
                       ),
               ),
             )
+          else if (_visiblePosts.isEmpty && _hasActiveLocalFilter)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 28,
+                ),
+                child: FrostedEmpty(
+                  title: '已加载楼层里没有匹配结果',
+                  message: _hasMoreInDirection
+                      ? '可以继续加载后面的楼层，或清除当前筛选条件'
+                      : '尝试换个关键词或清除筛选条件',
+                  icon: FrostedGlyphs.filter,
+                  action: Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      if (_hasMoreInDirection && !_loadingMore)
+                        FilledButton(
+                          onPressed: () {
+                            final next = _isDesc
+                                ? _currentPage - 1
+                                : _currentPage + 1;
+                            if (next >= 1) {
+                              unawaited(_load(page: next, reset: false));
+                            }
+                          },
+                          child: const Text('加载下一页'),
+                        ),
+                      TextButton(
+                        onPressed: () {
+                          _inThreadSearchCtrl.clear();
+                          setState(() {
+                            _filterAuthorId = null;
+                            _filterAuthorName = '';
+                            _inThreadKeyword = '';
+                            _searchingInThread = false;
+                          });
+                        },
+                        child: const Text('清除筛选'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            )
           else
             SliverPadding(
               padding: const EdgeInsets.symmetric(horizontal: 14),
               sliver: SliverList.separated(
-                itemCount: _posts.length,
+                itemCount: _visiblePosts.length,
                 // 楼层之间的竖直间隙：卡片是一张张卡面，缝隙窄；融合靠留白分层，
                 // 松一点。基准值再乘上设置里的「行距与留白」。
                 separatorBuilder: (_, _) => SizedBox(
                   height: floorGapFor(commentStyle, commentSpacing),
                 ),
                 itemBuilder: (context, i) {
-                  final post = _posts[i];
+                  final post = _visiblePosts[i];
                   final tile = PostTile(
                     key: ValueKey('post-${post.id}'),
                     post: post,
@@ -1864,6 +2314,108 @@ class _ForumTitlePill extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// 跳页 / 跳楼层弹窗：支持按楼层号二分定位或直接按页码跳转。
+class _JumpTargetDialog extends StatefulWidget {
+  const _JumpTargetDialog({
+    required this.currentPage,
+    required this.totalPages,
+    required this.maxKnownFloor,
+  });
+
+  final int currentPage;
+  final int totalPages;
+  final int maxKnownFloor;
+
+  @override
+  State<_JumpTargetDialog> createState() => _JumpTargetDialogState();
+}
+
+class _JumpTargetDialogState extends State<_JumpTargetDialog> {
+  bool _byFloor = true;
+  late final TextEditingController _input = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _input.dispose();
+    super.dispose();
+  }
+
+  void _switchMode(bool byFloor) {
+    if (_byFloor == byFloor) return;
+    setState(() {
+      _byFloor = byFloor;
+      _error = null;
+      _input.text = byFloor ? '' : '${widget.currentPage}';
+    });
+  }
+
+  void _submit() {
+    final parsed = int.tryParse(_input.text.trim());
+    if (parsed == null || parsed < 1) {
+      setState(() => _error = _byFloor ? '请输入有效楼层号（≥ 1）' : '请输入有效页码');
+      return;
+    }
+    if (!_byFloor && widget.totalPages > 0 && parsed > widget.totalPages) {
+      setState(() => _error = '页码范围 1 - ${widget.totalPages}');
+      return;
+    }
+    Navigator.of(context).pop((byFloor: _byFloor, target: parsed));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    final hint = _byFloor
+        ? (widget.maxKnownFloor > 0
+              ? '目标楼层（已加载至 ${widget.maxKnownFloor} 楼）'
+              : '目标楼层号，例如 50')
+        : '页码（1 - ${widget.totalPages > 0 ? widget.totalPages : 1}）';
+    return AlertDialog(
+      title: '快速跳转',
+      hasFields: true,
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        TextButton(onPressed: _submit, child: const Text('跳转')),
+      ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FrostedSegmentedControl<bool>(
+            value: _byFloor,
+            onChanged: _switchMode,
+            segments: const [(true, '按楼层'), (false, '按页码')],
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _input,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(hintText: hint),
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
+            onSubmitted: (_) => _submit(),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              _error!,
+              style: AppTextStyle.caption1
+                  .of(context)
+                  .copyWith(color: scheme.error),
+            ),
+          ],
+        ],
       ),
     );
   }

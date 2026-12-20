@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import '../core/html_text.dart';
 import 'api.dart';
 import 'cookie_vault.dart';
 import 'local_db.dart';
@@ -57,14 +58,39 @@ class TiebaRepo {
 
   List<TiebaPost> filterPosts(List<TiebaPost> list) {
     if (!settings.enableBlock) return list;
+    final out = <TiebaPost>[];
+    for (final p in list) {
+      final bodyText = richTextToPlainText(p.content);
+      final combined = p.title.isEmpty ? bodyText : '${p.title} $bodyText';
+      if (store.shouldBlock(
+        text: combined,
+        userName: p.author.displayName,
+        userUid: p.author.id > 0 ? '${p.author.id}' : '',
+      )) {
+        continue;
+      }
+      if (p.subPosts.isNotEmpty) {
+        final filteredSubs = filterSubPosts(p.subPosts);
+        if (filteredSubs.length != p.subPosts.length) {
+          out.add(p.copyWith(subPosts: filteredSubs));
+          continue;
+        }
+      }
+      out.add(p);
+    }
+    return out;
+  }
+
+  List<TiebaSubPost> filterSubPosts(List<TiebaSubPost> list) {
+    if (!settings.enableBlock || list.isEmpty) return list;
     return [
-      for (final p in list)
+      for (final sp in list)
         if (!store.shouldBlock(
-          text: p.title,
-          userName: p.author.displayName,
-          userUid: p.author.id > 0 ? '${p.author.id}' : '',
+          text: richTextToPlainText(sp.content),
+          userName: sp.author.displayName,
+          userUid: sp.author.id > 0 ? '${sp.author.id}' : '',
         ))
-          p,
+          sp,
     ];
   }
 
@@ -82,6 +108,19 @@ class TiebaRepo {
     final res = await api.personalized(loadType: loadType, page: page);
     return filterThreads(res.threads);
   }
+
+  /// 上报推荐流「不感兴趣」负反馈；未登录时由调用方直接本地隐藏即可。
+  Future<void> submitDislike({
+    required int threadId,
+    int? forumId,
+    required List<TiebaDislikeReason> reasons,
+    int? clickTimeMs,
+  }) => api.submitDislike(
+    threadId: threadId,
+    forumId: forumId,
+    reasons: reasons,
+    clickTimeMs: clickTimeMs,
+  );
 
   Future<ConcernPageResult> getConcernFeed({
     String pageTag = '',
@@ -375,13 +414,22 @@ class TiebaRepo {
     int subPostId = 0,
     int page = 1,
     int forumId = 0,
-  }) => api.pbFloor(
-    threadId: threadId,
-    postId: postId,
-    subPostId: subPostId,
-    page: page,
-    forumId: forumId,
-  );
+  }) async {
+    final res = await api.pbFloor(
+      threadId: threadId,
+      postId: postId,
+      subPostId: subPostId,
+      page: page,
+      forumId: forumId,
+    );
+    return SubPostsPageResult(
+      post: res.post,
+      subPosts: filterSubPosts(res.subPosts),
+      page: res.page,
+      forum: res.forum,
+      thread: res.thread,
+    );
+  }
 
   // ---- Likes / Store / Reply / Post / Vote ----
 
@@ -686,13 +734,14 @@ class TiebaRepo {
     required String forumName,
     int width = 1080,
     int height = 1080,
+    bool? saveOrigin,
     void Function(double progress)? onProgress,
   }) => api.uploadPicture(
     file: file,
     forumName: forumName,
     width: width,
     height: height,
-    saveOrigin: settings.loadOriginImage,
+    saveOrigin: saveOrigin ?? settings.loadOriginImage,
     onProgress: onProgress,
   );
 

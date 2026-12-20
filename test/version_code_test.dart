@@ -13,8 +13,8 @@ import 'package:flutter_test/flutter_test.dart';
 ///
 /// 发版后记得把本版的构建号写进来（见 `docs/版本号与发布规则.md`）。
 ///
-/// 1.5.1 首发用掉的是 2036（`1.5.1+2036`），重发包从 2037 起。
-const int highestShippedBuildNumber = 2036;
+/// 1.5.1 重发包用掉的是 2037（`1.5.1+2037`），1.6.0 从 2038 起。
+const int highestShippedBuildNumber = 2037;
 
 RegExp _versionLine = RegExp(r'^version:\s*(\d+)\.(\d+)\.(\d+)\+(\d+)\s*$',
     multiLine: true);

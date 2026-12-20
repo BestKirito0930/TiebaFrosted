@@ -12,21 +12,24 @@ import 'package:provider/provider.dart';
 
 import '../../core/emoticons.dart';
 import '../../core/html_text.dart';
+import '../../data/draft_meta.dart';
 import '../../data/im_center.dart';
 import '../../data/im_proto.dart';
 import '../../data/im_socket.dart';
 import '../../data/local_db.dart';
 import '../../data/repo.dart';
 import '../../data/store.dart';
+import '../../data/voice_player.dart';
 import '../official_client.dart';
 import '../routes.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/copy_dialog.dart';
+import '../widgets/emoji_panel.dart';
 import '../widgets/glyphs.dart';
-import '../widgets/press_scale.dart';
 import '../widgets/remote_image.dart';
 import '../widgets/rich_text.dart';
+import '../widgets/voice_bubble.dart';
 
 /// 本地私信聊天页（直连贴吧 IM WebSocket + 本地 SQLite 持久化）。
 ///
@@ -60,6 +63,11 @@ class _ChatPageState extends State<ChatPage> {
   bool _showEmojis = false;
   bool _sending = false;
   bool _peerChatBlocked = false;
+  bool _searchingLocal = false;
+  String _searchKeyword = '';
+  List<ImMessageRecord> _searchResults = const [];
+  final TextEditingController _searchCtrl = TextEditingController();
+  Timer? _searchDebounce;
   ImCenter? _im;
   LocalDb? _db;
   String _draftAccountUid = '';
@@ -98,6 +106,8 @@ class _ChatPageState extends State<ChatPage> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
+    _searchCtrl.dispose();
     _focusNode.removeListener(_onFocusChange);
     _saveDraftSync(widget.peerUid);
     _im?.setActiveChatPeer(null);
@@ -157,11 +167,25 @@ class _ChatPageState extends State<ChatPage> {
     if (text.isEmpty) {
       unawaited(db.deleteDraft(key));
     } else {
+      final conv = _im?.conversationOf(peerUid);
+      final peerName = conv?.displayName ??
+          (widget.initialNameShow.isNotEmpty
+              ? widget.initialNameShow
+              : widget.initialName);
+      final peerPortrait = conv?.peerPortrait.isNotEmpty == true
+          ? conv!.peerPortrait
+          : widget.initialPortrait;
       unawaited(
         db.saveDraft(
           DraftRecord(
             key: key,
             content: text,
+            extra: DraftMeta(
+              kind: DraftKind.privateMessage,
+              peerUid: peerUid,
+              peerName: peerName,
+              peerPortrait: peerPortrait,
+            ).encode(),
             updatedAt: DateTime.now().millisecondsSinceEpoch,
           ),
         ),
@@ -284,31 +308,47 @@ class _ChatPageState extends State<ChatPage> {
       peerUid: widget.peerUid,
     );
     if (warning != WriteWarningChoice.stay || !mounted) return;
-    final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
-    if (picked == null || !mounted) return;
-    final file = File(picked.path);
-    final dims = await _imageSize(file);
-    if (!mounted) return;
+    final picked = await ImagePicker().pickMultiImage(limit: 9);
+    if (picked.isEmpty || !mounted) return;
     final im = context.read<ImCenter>();
     final conv = im.conversationOf(widget.peerUid);
     setState(() {
       _sending = true;
       _showEmojis = false;
     });
+    var failCount = 0;
+    String lastFail = '';
     try {
-      final result = await im.sendImage(
-        peerUid: widget.peerUid,
-        file: file,
-        width: dims.width,
-        height: dims.height,
-        peerName: conv?.peerName ?? widget.initialName,
-        peerNameShow: conv?.peerNameShow ?? widget.initialNameShow,
-        peerPortrait: conv?.peerPortrait ?? widget.initialPortrait,
-      );
+      for (final x in picked) {
+        if (!mounted) break;
+        final file = File(x.path);
+        final dims = await _imageSize(file);
+        if (!mounted) break;
+        final result = await im.sendImage(
+          peerUid: widget.peerUid,
+          file: file,
+          width: dims.width,
+          height: dims.height,
+          peerName: conv?.peerName ?? widget.initialName,
+          peerNameShow: conv?.peerNameShow ?? widget.initialNameShow,
+          peerPortrait: conv?.peerPortrait ?? widget.initialPortrait,
+        );
+        if (result.status == ImMessageStatus.failed) {
+          failCount++;
+          if (result.failReason.isNotEmpty) lastFail = result.failReason;
+        }
+      }
       if (!mounted) return;
-      if (result.status == ImMessageStatus.failed &&
-          result.failReason.isNotEmpty) {
-        showFrostedToast(context, result.failReason, level: BannerLevel.error);
+      if (failCount > 0) {
+        showFrostedToast(
+          context,
+          picked.length == 1 && lastFail.isNotEmpty
+              ? lastFail
+              : '有 $failCount/${picked.length} 张图片发送失败',
+          level: BannerLevel.error,
+        );
+      } else if (picked.length > 1) {
+        showFrostedToast(context, '已发送 ${picked.length} 张图片');
       }
     } on Object catch (e) {
       if (mounted) {
@@ -317,6 +357,40 @@ class _ChatPageState extends State<ChatPage> {
     } finally {
       if (mounted) setState(() => _sending = false);
     }
+  }
+
+  void _onSearchQueryChanged(String raw) {
+    final q = raw.trim();
+    setState(() => _searchKeyword = q);
+    _searchDebounce?.cancel();
+    if (q.isEmpty) {
+      setState(() => _searchResults = const []);
+      return;
+    }
+    _searchDebounce = Timer(const Duration(milliseconds: 220), () {
+      if (mounted) unawaited(_runLocalSearch(q));
+    });
+  }
+
+  Future<void> _runLocalSearch(String keyword) async {
+    final db = _db ?? context.read<LocalDb>();
+    final uid = _draftAccountUid.isNotEmpty
+        ? _draftAccountUid
+        : context.read<FrostedStore>().uid;
+    if (uid.isEmpty || keyword.isEmpty) return;
+    final hits = await db.searchImMessages(uid, widget.peerUid, keyword);
+    if (!mounted || _searchKeyword != keyword) return;
+    setState(() => _searchResults = hits);
+  }
+
+  void _closeLocalSearch() {
+    _searchDebounce?.cancel();
+    _searchCtrl.clear();
+    setState(() {
+      _searchingLocal = false;
+      _searchKeyword = '';
+      _searchResults = const [];
+    });
   }
 
   /// 收集当前会话所有带远端链接的图片，点击任意一张可直接在看图器中连翻与保存原图。
@@ -360,6 +434,18 @@ class _ChatPageState extends State<ChatPage> {
           label: '查看对方主页',
           leading: GlyphIcon(FrostedGlyphs.person, size: 18),
         ),
+        if (conv != null)
+          FrostedChoice(
+            value: 'mute',
+            label: conv.muted ? '取消消息免打扰' : '消息免打扰',
+            subtitle: conv.muted ? '恢复前台横幅与新消息提醒' : '静默接收此人的私信',
+            leading: const GlyphIcon(FrostedGlyphs.bellOff, size: 18),
+          ),
+        const FrostedChoice(
+          value: 'search',
+          label: '搜索本地聊天记录',
+          leading: GlyphIcon(FrostedGlyphs.search, size: 18),
+        ),
         FrostedChoice(
           value: 'block_chat',
           label: _peerChatBlocked ? '恢复对方私信权限' : '禁止对方给我发私信',
@@ -391,6 +477,18 @@ class _ChatPageState extends State<ChatPage> {
             initialName: _peerTitle(conv),
           ),
         );
+      case 'mute':
+        if (conv != null) {
+          await context.read<ImCenter>().setMuted(widget.peerUid, !conv.muted);
+          if (mounted) {
+            showFrostedToast(
+              context,
+              conv.muted ? '已取消免打扰' : '已设为消息免打扰',
+            );
+          }
+        }
+      case 'search':
+        setState(() => _searchingLocal = true);
       case 'block_chat':
         await _toggleBlockChat();
       case 'web':
@@ -563,14 +661,29 @@ class _ChatPageState extends State<ChatPage> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTextStyle.subheadline.of(context).copyWith(
-                      color: scheme.onSurface,
-                      fontWeight: FontWeight.w600,
-                    ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyle.subheadline.of(context).copyWith(
+                            color: scheme.onSurface,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      if (conv?.muted == true) ...[
+                        const SizedBox(width: 4),
+                        GlyphIcon(
+                          FrostedGlyphs.bellOff,
+                          size: 13,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ],
+                    ],
                   ),
                   if (subtitle != null)
                     Text(
@@ -589,21 +702,46 @@ class _ChatPageState extends State<ChatPage> {
           ],
         ),
       ),
-      actions: [
-        IconButton(
-          onPressed: () => unawaited(im.syncNow(announce: false)),
-          tooltip: '同步消息',
-          icon: const GlyphIcon(FrostedGlyphs.refresh, size: 20),
-        ),
-        IconButton(
-          onPressed: () => unawaited(_showMoreMenu(conv)),
-          tooltip: '更多',
-          icon: const GlyphIcon(FrostedGlyphs.more, size: 20),
-        ),
-      ],
+      actions: _searchingLocal
+          ? [
+              TextButton(
+                onPressed: _closeLocalSearch,
+                child: const Text('取消'),
+              ),
+            ]
+          : [
+              IconButton(
+                key: const ValueKey('chat-search-button'),
+                onPressed: () => setState(() => _searchingLocal = true),
+                tooltip: '搜索记录',
+                icon: const GlyphIcon(FrostedGlyphs.search, size: 19),
+              ),
+              IconButton(
+                onPressed: () => unawaited(im.syncNow(announce: false)),
+                tooltip: '同步消息',
+                icon: const GlyphIcon(FrostedGlyphs.refresh, size: 20),
+              ),
+              IconButton(
+                onPressed: () => unawaited(_showMoreMenu(conv)),
+                tooltip: '更多',
+                icon: const GlyphIcon(FrostedGlyphs.more, size: 20),
+              ),
+            ],
       body: Column(
         children: [
-          if (im.connectionState == ImConnectionState.disconnected &&
+          if (_searchingLocal)
+            Padding(
+              padding: EdgeInsets.fromLTRB(14, pageTopInset(context) + 6, 14, 6),
+              child: SearchField(
+                controller: _searchCtrl,
+                autofocus: true,
+                hintText: '搜索与 $title 的本地聊天记录',
+                onChanged: _onSearchQueryChanged,
+                onSubmitted: () => unawaited(_runLocalSearch(_searchCtrl.text.trim())),
+              ),
+            ),
+          if (!_searchingLocal &&
+              im.connectionState == ImConnectionState.disconnected &&
               im.lastError != null)
             Padding(
               padding: EdgeInsets.fromLTRB(14, pageTopInset(context) + 4, 14, 0),
@@ -638,21 +776,92 @@ class _ChatPageState extends State<ChatPage> {
               ),
             ),
           Expanded(
-            child: _buildMessages(
-              context,
-              messages: messages,
-              peerPortrait: portrait,
-              ownPortrait: ownPortrait,
-              ownUid: ownUid,
-              peerReadMsgId: conv?.peerReadMsgId ?? 0,
-              hasTopBanner:
-                  im.connectionState == ImConnectionState.disconnected &&
-                  im.lastError != null,
-            ),
+            child: _searchingLocal
+                ? _buildSearchResults(context, scheme, title)
+                : _buildMessages(
+                    context,
+                    messages: messages,
+                    peerPortrait: portrait,
+                    ownPortrait: ownPortrait,
+                    ownUid: ownUid,
+                    peerReadMsgId: conv?.peerReadMsgId ?? 0,
+                    hasTopBanner:
+                        im.connectionState == ImConnectionState.disconnected &&
+                        im.lastError != null,
+                  ),
           ),
-          _buildComposer(context),
+          if (!_searchingLocal) _buildComposer(context),
         ],
       ),
+    );
+  }
+
+  Widget _buildSearchResults(
+    BuildContext context,
+    ColorScheme scheme,
+    String peerTitle,
+  ) {
+    if (_searchKeyword.isEmpty) {
+      return const FrostedEmpty(
+        title: '搜索本地聊天记录',
+        message: '输入关键词检索已保存在本机的文本私信',
+        icon: FrostedGlyphs.search,
+      );
+    }
+    if (_searchResults.isEmpty) {
+      return FrostedEmpty(
+        title: '没有找到相关消息',
+        message: '本机记录中不包含「$_searchKeyword」',
+        icon: FrostedGlyphs.search,
+      );
+    }
+    return ListView.separated(
+      padding: EdgeInsets.fromLTRB(
+        14,
+        4,
+        14,
+        MediaQuery.paddingOf(context).bottom + 24,
+      ),
+      itemCount: _searchResults.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 8),
+      itemBuilder: (context, idx) {
+        final m = _searchResults[idx];
+        return FrostedCard(
+          onPressed: () => unawaited(showCopyTextDialog(context, m.content)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Text(
+                    m.isMine ? '我' : peerTitle,
+                    style: AppTextStyle.caption1.of(context).copyWith(
+                      color: scheme.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    formatTiebaTime(m.createTime),
+                    style: AppTextStyle.caption2
+                        .of(context)
+                        .copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                m.content,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: AppTextStyle.body
+                    .of(context)
+                    .copyWith(color: scheme.onSurface),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -861,40 +1070,10 @@ class _ChatPageState extends State<ChatPage> {
           duration: const Duration(milliseconds: 180),
           curve: Curves.easeOutCubic,
           child: _showEmojis
-              ? Container(
-                  height: 210 + bottom,
-                  color: SurfaceLevel.card.colorOf(scheme),
-                  padding: EdgeInsets.fromLTRB(10, 8, 10, 8 + bottom),
-                  child: GridView.builder(
-                    padding: EdgeInsets.zero,
-                    gridDelegate:
-                        const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 7,
-                          mainAxisSpacing: 6,
-                          crossAxisSpacing: 6,
-                        ),
-                    itemCount: TiebaEmoticons.all.length,
-                    itemBuilder: (_, idx) {
-                      final emo = TiebaEmoticons.all[idx];
-                      return PressScale(
-                        scale: 0.9,
-                        child: FrostedTapSurface(
-                          onPressed: () => _insertEmoji(emo),
-                          radius: context.corner(AppCorner.sm),
-                          fill: SurfaceLevel.card.next.colorOf(scheme),
-                          child: Padding(
-                            padding: const EdgeInsets.all(6),
-                            child: RemoteImage(
-                              url: emo.imageUrl,
-                              fit: BoxFit.contain,
-                              transparentPlaceholder: true,
-                              fadeIn: false,
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
+              ? TiebaEmojiPanel(
+                  height: 210,
+                  bottomPadding: bottom,
+                  onSelect: _insertEmoji,
                 )
               : const SizedBox(width: double.infinity),
         ),
@@ -969,9 +1148,26 @@ class _ChatBubble extends StatelessWidget {
     final images = message.isImage
         ? parseImImagePayloads(message.content)
         : const <ImImagePayload>[];
+    final voice = message.isVoice
+        ? parseImVoicePayload(message.content)
+        : null;
     final Widget bubbleSurface;
     if (images.isNotEmpty) {
       bubbleSurface = _buildImageBubble(context, scheme, images.first);
+    } else if (voice != null && voice.isPlayable) {
+      final voiceUrl = voice.url.isNotEmpty
+          ? voice.url
+          : tiebaVoiceUrl(voice.voiceMd5);
+      bubbleSurface = GestureDetector(
+        onLongPress: onLongPress,
+        child: VoiceMessageBubble(
+          url: voiceUrl,
+          durationMs: voice.durationMs,
+          compact: true,
+          foregroundColor: mine ? scheme.onPrimary : scheme.primary,
+          backgroundColor: bubbleFill,
+        ),
+      );
     } else {
       final Widget body;
       if (message.isPlainText) {

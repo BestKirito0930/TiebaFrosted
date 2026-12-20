@@ -254,20 +254,63 @@ class FrostedStore extends ChangeNotifier {
   Future<void> addBlockRule({
     required BlockRuleType type,
     required String value,
+    String label = '',
     bool isRegex = false,
     bool isWhitelist = false,
   }) async {
     final clean = value.trim();
     if (clean.isEmpty) return;
+    final cleanLabel = label.trim();
+    // 同一类型、同一匹配值且同属黑/白名单时不重复插入。
+    final dup = _blocks.any(
+      (b) =>
+          b.type == type &&
+          b.isWhitelist == isWhitelist &&
+          b.isRegex == isRegex &&
+          b.value.toLowerCase() == clean.toLowerCase(),
+    );
+    if (dup) return;
     await db.addBlock(
       BlockRule(
         type: type,
         value: clean,
+        label: cleanLabel,
         isRegex: isRegex,
         isWhitelist: isWhitelist,
         createdAt: DateTime.now().millisecondsSinceEpoch,
       ),
     );
+    _blocks = await db.getBlocks();
+    _regexCache.clear();
+    notifyListeners();
+  }
+
+  /// 按 UID 优先屏蔽用户（记录当时昵称作别名，防止对方改名后失效）；无 UID 时退回昵称。
+  Future<void> blockUser({
+    required int uid,
+    required String displayName,
+    bool isWhitelist = false,
+  }) {
+    final cleanName = displayName.trim();
+    if (uid > 0) {
+      return addBlockRule(
+        type: BlockRuleType.user,
+        value: '$uid',
+        label: cleanName,
+        isWhitelist: isWhitelist,
+      );
+    }
+    return addBlockRule(
+      type: BlockRuleType.user,
+      value: cleanName,
+      isWhitelist: isWhitelist,
+    );
+  }
+
+  Future<void> updateBlockRule(BlockRule rule) async {
+    final clean = rule.value.trim();
+    if (rule.id <= 0 || clean.isEmpty) return;
+    await db.updateBlock(rule.copyWith(value: clean, label: rule.label.trim()));
     _blocks = await db.getBlocks();
     _regexCache.clear();
     notifyListeners();

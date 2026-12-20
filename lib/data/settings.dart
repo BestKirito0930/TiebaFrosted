@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'dock_tabs.dart';
 import 'font_scale.dart';
+import 'models.dart' show ForumSortMode;
 
 /// 特殊强调色值：跟随色相缓慢循环。
 const int accentHueCycle = -1;
@@ -34,6 +35,14 @@ enum LiquidGlassLevel { off, standard, ultra }
 /// 评论区「行距与留白」的松紧范围：1.0 是默认那套间距。
 const double minCommentSpacing = 0.7;
 const double maxCommentSpacing = 1.6;
+
+/// 自定义全局背景图的模糊度范围（高斯 sigma 整数档）。
+const int minBackgroundBlur = 0;
+const int maxBackgroundBlur = 30;
+const int defaultBackgroundBlur = 12;
+
+int normalizeBackgroundBlur(int value) =>
+    value.clamp(minBackgroundBlur, maxBackgroundBlur);
 
 /// 帖子详情页评论区的楼层排版：卡片（每层一张卡）或融合（铺在页面上）。
 enum CommentStyle { card, merged }
@@ -177,6 +186,21 @@ class FrostedSettings extends ChangeNotifier {
   /// 了算，所以换色不会把收藏洗掉，收藏也不会偷偷改变当前主题。
   List<int> accentPalette = const [];
 
+  /// 自定义全局背景图本地路径（存在 App 私有目录，不随账号同步；空串表示未设置）。
+  String backgroundImagePath = '';
+
+  /// 自定义背景图模糊度（0 = 原图清晰，30 = 最模糊）。
+  int backgroundBlur = defaultBackgroundBlur;
+
+  /// 是否从自定义背景图提取 Monet 主题主色。
+  bool backgroundMonet = false;
+
+  /// 已从当前背景图取出的种子色（ARGB，0 表示尚未取色或已清除）。
+  int backgroundSeed = 0;
+
+  /// 本次从当前背景图取色是否失败（仅内存态，换图或关闭开关自动重置）。
+  bool backgroundSeedFailed = false;
+
   /// 全局界面圆角比例：0 = 全直角，1 = 设计默认，最高 1.5。
   ///
   /// 卡片、弹窗、面板、按钮、输入框、标签与固定底栏的上沿都按它缩放；
@@ -242,6 +266,12 @@ class FrostedSettings extends ChangeNotifier {
 
   /// 「进吧」页排列：false 为多列网格（原版默认），true 为单列列表。
   bool forumListSingle = false;
+
+  /// 「进吧」关注贴吧排序方式：按等级（默认）/ 未签优先 / 按名称。
+  ForumSortMode forumSortMode = ForumSortMode.level;
+
+  /// 常用表情记录（按最近使用倒序存放表情名，最多 16 个）。
+  List<String> recentEmoticons = const [];
 
   /// 评论区（帖子楼层）排版，默认沿用卡片。
   CommentStyle commentStyle = CommentStyle.card;
@@ -341,37 +371,90 @@ class FrostedSettings extends ChangeNotifier {
     DockLayout.fixed => NavigationDockStyle.fixed,
   };
 
+  bool _readBool(String key, bool fallback) {
+    try {
+      return _prefs.getBool(key) ?? fallback;
+    } on Object {
+      return fallback;
+    }
+  }
+
+  int _readInt(String key, int fallback) => _readIntOrNull(key) ?? fallback;
+
+  int? _readIntOrNull(String key) {
+    try {
+      return _prefs.getInt(key);
+    } on Object {
+      return null;
+    }
+  }
+
+  double _readDouble(String key, double fallback) {
+    try {
+      final raw = _prefs.getDouble(key);
+      if (raw == null || !raw.isFinite) return fallback;
+      return raw;
+    } on Object {
+      return fallback;
+    }
+  }
+
+  String _readString(String key, String fallback) =>
+      _readStringOrNull(key) ?? fallback;
+
+  String? _readStringOrNull(String key) {
+    try {
+      return _prefs.getString(key);
+    } on Object {
+      return null;
+    }
+  }
+
+  List<String>? _readStringList(String key) {
+    try {
+      return _prefs.getStringList(key);
+    } on Object {
+      return null;
+    }
+  }
+
   void _load() {
-    darkMode = _prefs.getInt('dark_mode') ?? 0;
-    accentColor = _prefs.getInt('accent_color') ?? 0;
-    final storedPalette = _prefs.getStringList('accent_palette');
+    darkMode = _readInt('dark_mode', 0).clamp(0, 2);
+    accentColor = _readInt('accent_color', 0);
+    final storedPalette = _readStringList('accent_palette');
     accentPalette = storedPalette == null
         ? const []
         : normalizeAccentPalette(storedPalette.map(int.tryParse).nonNulls);
-    final styleIdx = _prefs.getInt('color_style') ?? ColorStyle.soft.index;
+    backgroundImagePath = _readString('background_image_path', '');
+    backgroundBlur = normalizeBackgroundBlur(
+      _readInt('background_blur', defaultBackgroundBlur),
+    );
+    backgroundMonet = _readBool('background_monet', false);
+    backgroundSeed = _readInt('background_seed', 0);
+    backgroundSeedFailed = false;
+    final styleIdx = _readInt('color_style', ColorStyle.soft.index);
     colorStyle =
         ColorStyle.values[styleIdx.clamp(0, ColorStyle.values.length - 1)];
     final glassIdx =
-        _prefs.getInt('liquid_glass') ?? LiquidGlassLevel.standard.index;
+        _readInt('liquid_glass', LiquidGlassLevel.standard.index);
     liquidGlass = LiquidGlassLevel
         .values[glassIdx.clamp(0, LiquidGlassLevel.values.length - 1)];
-    cornerScale = (_prefs.getDouble('corner_scale') ?? 1.0).clamp(
+    cornerScale = _readDouble('corner_scale', 1.0).clamp(
       AppCorners.minScale,
       AppCorners.maxScale,
     );
-    reduceMotion = _prefs.getBool('reduce_motion') ?? false;
-    topBarGlassEdge = _prefs.getBool('top_bar_glass_edge') ?? false;
-    final dockIdx =
-        _prefs.getInt('dock_glass_style') ?? DockGlassPreset.prism.index;
+    reduceMotion = _readBool('reduce_motion', false);
+    topBarGlassEdge = _readBool('top_bar_glass_edge', false);
+    final dockIdx = _readInt('dock_glass_style', DockGlassPreset.prism.index);
     dockGlassStyle = DockGlassPreset
         .values[dockIdx.clamp(0, DockGlassPreset.values.length - 1)];
     dockFrostAmount = normalizeDockGlassAmount(
-      _prefs.getDouble('dock_frost_amount') ?? defaultDockFrostAmount,
+      _readDouble('dock_frost_amount', defaultDockFrostAmount),
     );
     dockRefractionAmount = normalizeDockGlassAmount(
-      _prefs.getDouble('dock_refraction_amount') ?? defaultDockRefractionAmount,
+      _readDouble('dock_refraction_amount', defaultDockRefractionAmount),
     );
-    final dockLayoutIdx = _prefs.getInt('dock_layout');
+    final dockLayoutIdx = _readIntOrNull('dock_layout');
     // 没存过、负数或越界（例如降级后读到未来版本的值）一律回到悬浮式，
     // 不用 clamp：越界值被夹到末项会悄悄变成「固定式」。
     dockLayout =
@@ -380,81 +463,84 @@ class FrostedSettings extends ChangeNotifier {
             dockLayoutIdx >= DockLayout.values.length
         ? DockLayout.floating
         : DockLayout.values[dockLayoutIdx];
-    blurEffects = _prefs.getBool('blur_effects') ?? true;
-    fontScale = (_prefs.getDouble('font_scale') ?? 1.0).clamp(0.85, 1.3);
-    fontTuning = decodeFontTuning(_prefs.getString('font_tuning'));
-    final layoutIdx = _prefs.getInt('tablet_layout') ?? TabletLayout.auto.index;
+    blurEffects = _readBool('blur_effects', true);
+    fontScale = _readDouble('font_scale', 1.0).clamp(0.85, 1.3);
+    fontTuning = decodeFontTuning(_readStringOrNull('font_tuning'));
+    final layoutIdx = _readInt('tablet_layout', TabletLayout.auto.index);
     tabletLayout =
         TabletLayout.values[layoutIdx.clamp(0, TabletLayout.values.length - 1)];
 
-    loadOriginImage = _prefs.getBool('load_origin_image') ?? false;
+    loadOriginImage = _readBool('load_origin_image', false);
     showBothUsernameAndNickname =
-        _prefs.getBool('show_both_username_and_nickname') ?? false;
-    showThreadAbstract = _prefs.getBool('show_thread_abstract') ?? true;
-    showSingleLineTitle = _prefs.getBool('show_single_line_title') ?? false;
-    hideForumSortTip = _prefs.getBool('hide_forum_sort_tip') ?? false;
-    confirmBeforeLike = _prefs.getBool('confirm_before_like') ?? false;
-    quickSwitchAccount = _prefs.getBool('quick_switch_account') ?? true;
-    postOrReplyWarning = _prefs.getBool('post_or_reply_warning') ?? true;
-    privateMessageWarning = _prefs.getBool('private_message_warning') ?? true;
-    profileTabAvatar = _prefs.getBool('profile_tab_avatar') ?? true;
-    hideReply = _prefs.getBool('hide_reply') ?? false;
-    hideMedia = _prefs.getBool('hide_media') ?? false;
-    hideFeedEntry = _prefs.getBool('hide_feed_entry') ?? false;
-    cardHeaderForumFirst = _prefs.getBool('card_header_forum_first') ?? false;
-    hideReplyComposer = _prefs.getBool('hide_reply_composer') ?? false;
-    forumListSingle = _prefs.getBool('forum_list_single') ?? false;
-    final commentIdx =
-        _prefs.getInt('comment_style') ?? CommentStyle.card.index;
+        _readBool('show_both_username_and_nickname', false);
+    showThreadAbstract = _readBool('show_thread_abstract', true);
+    showSingleLineTitle = _readBool('show_single_line_title', false);
+    hideForumSortTip = _readBool('hide_forum_sort_tip', false);
+    confirmBeforeLike = _readBool('confirm_before_like', false);
+    quickSwitchAccount = _readBool('quick_switch_account', true);
+    postOrReplyWarning = _readBool('post_or_reply_warning', true);
+    privateMessageWarning = _readBool('private_message_warning', true);
+    profileTabAvatar = _readBool('profile_tab_avatar', true);
+    hideReply = _readBool('hide_reply', false);
+    hideMedia = _readBool('hide_media', false);
+    hideFeedEntry = _readBool('hide_feed_entry', false);
+    cardHeaderForumFirst = _readBool('card_header_forum_first', false);
+    hideReplyComposer = _readBool('hide_reply_composer', false);
+    forumListSingle = _readBool('forum_list_single', false);
+    final forumSortIdx = _readInt('forum_sort_mode', ForumSortMode.level.index);
+    forumSortMode = ForumSortMode
+        .values[forumSortIdx.clamp(0, ForumSortMode.values.length - 1)];
+    final storedRecentEmos = _readStringList('recent_emoticons');
+    recentEmoticons = storedRecentEmos == null
+        ? const []
+        : storedRecentEmos.where((e) => e.trim().isNotEmpty).take(16).toList();
+    final commentIdx = _readInt('comment_style', CommentStyle.card.index);
     commentStyle = CommentStyle
         .values[commentIdx.clamp(0, CommentStyle.values.length - 1)];
-    commentSpacing = (_prefs.getDouble('comment_spacing') ?? 1.0).clamp(
+    commentSpacing = _readDouble('comment_spacing', 1.0).clamp(
       minCommentSpacing,
       maxCommentSpacing,
     );
-    swipeSwitchFeed = _prefs.getBool('swipe_switch_feed') ?? true;
-    autoHideBars = _prefs.getBool('auto_hide_bars') ?? true;
-    autoHideBottomBar = _prefs.getBool('auto_hide_bottom_bar') ?? false;
-    keepTopBar = _prefs.getBool('keep_top_bar') ?? false;
-    commentDefaultSort = (_prefs.getInt('comment_default_sort') ?? 0).clamp(
-      0,
-      2,
-    );
-    homeShowHistoryForum = _prefs.getBool('home_show_history_forum') ?? true;
-    useWebView = _prefs.getBool('use_webview') ?? true;
-    predictiveBack = _prefs.getBool('predictive_back') ?? true;
-    startTab = (_prefs.getInt('start_tab') ?? 0).clamp(0, 3);
-    final storedDockTabs = _prefs.getStringList('dock_tabs');
+    swipeSwitchFeed = _readBool('swipe_switch_feed', true);
+    autoHideBars = _readBool('auto_hide_bars', true);
+    autoHideBottomBar = _readBool('auto_hide_bottom_bar', false);
+    keepTopBar = _readBool('keep_top_bar', false);
+    commentDefaultSort = _readInt('comment_default_sort', 0).clamp(0, 2);
+    homeShowHistoryForum = _readBool('home_show_history_forum', true);
+    useWebView = _readBool('use_webview', true);
+    predictiveBack = _readBool('predictive_back', true);
+    startTab = _readInt('start_tab', 0).clamp(0, 3);
+    final storedDockTabs = _readStringList('dock_tabs');
     dockTabs = storedDockTabs == null
         ? defaultDockTabOrder
         : normalizeDockTabOrder(storedDockTabs.map(DockTab.byName).nonNulls);
-    defaultFeedTab = (_prefs.getInt('default_feed_tab') ?? 0).clamp(0, 2);
+    defaultFeedTab = _readInt('default_feed_tab', 0).clamp(0, 2);
     feedAutoRefresh = FeedAutoRefresh.fromMinutes(
-      _prefs.getInt('feed_auto_refresh_minutes'),
+      _readIntOrNull('feed_auto_refresh_minutes'),
     );
 
-    enableBlock = _prefs.getBool('enable_block') ?? true;
-    blockVideoThread = _prefs.getBool('block_video_thread') ?? false;
+    enableBlock = _readBool('enable_block', true);
+    blockVideoThread = _readBool('block_video_thread', false);
 
-    autoSign = _prefs.getBool('auto_sign') ?? false;
-    autoSignHour = (_prefs.getInt('auto_sign_hour') ?? 9).clamp(0, 23);
-    autoSignMinute = (_prefs.getInt('auto_sign_minute') ?? 0).clamp(0, 59);
-    okSignUseOfficial = _prefs.getBool('oksign_use_official') ?? true;
-    autoSignLastDate = _prefs.getString('auto_sign_last_date') ?? '';
-    autoSignLastSummary = _prefs.getString('auto_sign_last_summary') ?? '';
+    autoSign = _readBool('auto_sign', false);
+    autoSignHour = _readInt('auto_sign_hour', 9).clamp(0, 23);
+    autoSignMinute = _readInt('auto_sign_minute', 0).clamp(0, 59);
+    okSignUseOfficial = _readBool('oksign_use_official', true);
+    autoSignLastDate = _readString('auto_sign_last_date', '');
+    autoSignLastSummary = _readString('auto_sign_last_summary', '');
 
-    notifyReplies = _prefs.getBool('notify_replies') ?? true;
-    notifyLikes = _prefs.getBool('notify_likes') ?? true;
-    notifyAt = _prefs.getBool('notify_at') ?? true;
-    notifyBanner = _prefs.getBool('notify_banner') ?? true;
-    notifySystem = _prefs.getBool('notify_system') ?? true;
+    notifyReplies = _readBool('notify_replies', true);
+    notifyLikes = _readBool('notify_likes', true);
+    notifyAt = _readBool('notify_at', true);
+    notifyBanner = _readBool('notify_banner', true);
+    notifySystem = _readBool('notify_system', true);
     notifyInterval = NotifyInterval.fromMinutes(
-      _prefs.getInt('notify_interval'),
+      _readIntOrNull('notify_interval'),
     );
 
-    defaultSortType = (_prefs.getInt('default_sort_type') ?? 0).clamp(0, 1);
-    feedAnchor = _prefs.getString('feed_anchor') ?? '';
-    useHttps = _prefs.getBool('use_https') ?? true;
+    defaultSortType = _readInt('default_sort_type', 0).clamp(0, 1);
+    feedAnchor = _readString('feed_anchor', '');
+    useHttps = _readBool('use_https', true);
   }
 
   Future<void> setDarkMode(int value) async {
@@ -503,6 +589,61 @@ class FrostedSettings extends ChangeNotifier {
   }
 
   Future<void> clearAccentPalette() => setAccentPalette(const []);
+
+  /// 设置或移除自定义背景图；换图时清掉旧的取色种子以便重新取色。
+  Future<void> setBackgroundImage(String path) async {
+    final clean = path.trim();
+    if (backgroundImagePath == clean &&
+        backgroundSeed == 0 &&
+        !backgroundSeedFailed) {
+      return;
+    }
+    backgroundImagePath = clean;
+    backgroundSeed = 0;
+    backgroundSeedFailed = false;
+    notifyListeners();
+    if (clean.isEmpty) {
+      await _prefs.remove('background_image_path');
+    } else {
+      await _prefs.setString('background_image_path', clean);
+    }
+    await _prefs.remove('background_seed');
+  }
+
+  Future<void> setBackgroundBlur(int value) async {
+    final next = normalizeBackgroundBlur(value);
+    if (backgroundBlur == next) return;
+    backgroundBlur = next;
+    notifyListeners();
+    await _prefs.setInt('background_blur', next);
+  }
+
+  Future<void> setBackgroundMonet(bool value) async {
+    if (backgroundMonet == value && (!value || !backgroundSeedFailed)) return;
+    backgroundMonet = value;
+    backgroundSeedFailed = false;
+    notifyListeners();
+    await _prefs.setBool('background_monet', value);
+  }
+
+  Future<void> setBackgroundSeed(int argb) async {
+    final next = argb == 0 ? 0 : (argb | 0xFF000000);
+    if (backgroundSeed == next && !backgroundSeedFailed) return;
+    backgroundSeed = next;
+    backgroundSeedFailed = false;
+    notifyListeners();
+    if (next == 0) {
+      await _prefs.remove('background_seed');
+    } else {
+      await _prefs.setInt('background_seed', next);
+    }
+  }
+
+  void markBackgroundSeedFailed() {
+    if (backgroundSeedFailed) return;
+    backgroundSeedFailed = true;
+    notifyListeners();
+  }
 
   Future<void> setColorStyle(ColorStyle value) async {
     if (colorStyle == value) return;
@@ -751,6 +892,28 @@ class FrostedSettings extends ChangeNotifier {
     forumListSingle = value;
     notifyListeners();
     await _prefs.setBool('forum_list_single', value);
+  }
+
+  Future<void> setForumSortMode(ForumSortMode value) async {
+    if (forumSortMode == value) return;
+    forumSortMode = value;
+    notifyListeners();
+    await _prefs.setInt('forum_sort_mode', value.index);
+  }
+
+  /// 记录刚点过的表情名，置顶到「最近常用」（去重，最多保留 16 个）。
+  Future<void> recordRecentEmoticon(String name) async {
+    final clean = name.trim();
+    if (clean.isEmpty) return;
+    final next = <String>[
+      clean,
+      for (final item in recentEmoticons)
+        if (item != clean) item,
+    ].take(16).toList();
+    if (listEquals(next, recentEmoticons)) return;
+    recentEmoticons = next;
+    notifyListeners();
+    await _prefs.setStringList('recent_emoticons', next);
   }
 
   Future<void> setCommentStyle(CommentStyle value) async {

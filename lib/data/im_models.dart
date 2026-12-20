@@ -78,6 +78,7 @@ class ImConversationRecord {
     this.myReportedReadMsgId = 0,
     this.pinned = false,
     this.hidden = false,
+    this.muted = false,
   });
 
   final String accountUid;
@@ -95,6 +96,7 @@ class ImConversationRecord {
   final int myReportedReadMsgId;
   final bool pinned;
   final bool hidden;
+  final bool muted;
 
   String get displayName => peerNameShow.isNotEmpty
       ? peerNameShow
@@ -116,6 +118,7 @@ class ImConversationRecord {
     int? myReportedReadMsgId,
     bool? pinned,
     bool? hidden,
+    bool? muted,
   }) => ImConversationRecord(
     accountUid: accountUid,
     peerUid: peerUid,
@@ -132,6 +135,7 @@ class ImConversationRecord {
     myReportedReadMsgId: myReportedReadMsgId ?? this.myReportedReadMsgId,
     pinned: pinned ?? this.pinned,
     hidden: hidden ?? this.hidden,
+    muted: muted ?? this.muted,
   );
 
   Map<String, Object?> toMap() => {
@@ -150,6 +154,7 @@ class ImConversationRecord {
     'my_reported_read_msg_id': myReportedReadMsgId,
     'pinned': pinned ? 1 : 0,
     'hidden': hidden ? 1 : 0,
+    'muted': muted ? 1 : 0,
   };
 
   factory ImConversationRecord.fromMap(Map<String, Object?> m) =>
@@ -169,6 +174,7 @@ class ImConversationRecord {
         myReportedReadMsgId: (m['my_reported_read_msg_id'] as num?)?.toInt() ?? 0,
         pinned: ((m['pinned'] as num?)?.toInt() ?? 0) != 0,
         hidden: ((m['hidden'] as num?)?.toInt() ?? 0) != 0,
+        muted: ((m['muted'] as num?)?.toInt() ?? 0) != 0,
       );
 }
 
@@ -202,6 +208,7 @@ class ImMessageRecord {
 
   bool get isPlainText => msgType == TiebaImMsgType.text;
   bool get isImage => msgType == TiebaImMsgType.image;
+  bool get isVoice => msgType == 3;
   bool get isSystemNotice => TiebaImMsgType.isSystemType(msgType);
 
   ImMessageRecord copyWith({
@@ -379,6 +386,64 @@ String _normalizeImImageUrl(String raw) {
   final w = int.tryParse(parts[0].trim()) ?? 0;
   final h = int.tryParse(parts[1].trim()) ?? 0;
   return (w, h);
+}
+
+/// 语音私信条目（对应贴吧 `msgType == 3` JSON）。
+class ImVoicePayload {
+  const ImVoicePayload({
+    this.voiceMd5 = '',
+    this.url = '',
+    this.durationMs = 0,
+  });
+
+  final String voiceMd5;
+  final String url;
+  final int durationMs;
+
+  bool get isPlayable => voiceMd5.isNotEmpty || url.isNotEmpty;
+}
+
+/// 解析私信语音载荷（容忍 JSON 对象或数组、秒或毫秒时长）。
+ImVoicePayload? parseImVoicePayload(String content) {
+  final trimmed = content.trim();
+  if (trimmed.isEmpty) return null;
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) {
+    return ImVoicePayload(voiceMd5: trimmed);
+  }
+  try {
+    final decoded = jsonDecode(trimmed);
+    Map? obj;
+    if (decoded is Map) {
+      obj = decoded;
+    } else if (decoded is List && decoded.isNotEmpty && decoded.first is Map) {
+      obj = decoded.first as Map;
+    }
+    if (obj == null) return null;
+    final md5 = (obj['voice_md5'] ?? obj['voiceMd5'] ?? obj['md5'] ?? '')
+        .toString()
+        .trim();
+    final rawUrl = (obj['url'] ?? obj['src'] ?? obj['voice_url'] ?? '')
+        .toString()
+        .trim();
+    final url = rawUrl.startsWith('//') ? 'https:$rawUrl' : rawUrl;
+    final rawDur =
+        obj['during_time'] ??
+        obj['duringTime'] ??
+        obj['duration'] ??
+        obj['voice_time'] ??
+        0;
+    var durNum = rawDur is num ? rawDur.toInt() : int.tryParse('$rawDur') ?? 0;
+    // 贴吧部分接口给秒（如 5），部分给毫秒（如 5000）。
+    if (durNum > 0 && durNum < 300) durNum *= 1000;
+    final payload = ImVoicePayload(
+      voiceMd5: md5,
+      url: url,
+      durationMs: durNum,
+    );
+    return payload.isPlayable ? payload : null;
+  } on Object {
+    return null;
+  }
 }
 
 /// 提取 `msgType == 11` 会话内系统提示的可读正文（JSON 含 `userMsg` / `text` / `msg`）。

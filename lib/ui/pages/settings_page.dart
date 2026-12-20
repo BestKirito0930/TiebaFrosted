@@ -3,6 +3,7 @@ import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../data/custom_images.dart';
 import '../../data/dock_tabs.dart';
 import '../../data/font_scale.dart';
 import '../../data/notice_center.dart';
@@ -57,6 +58,13 @@ class SettingsPage extends StatelessWidget {
                 ),
                 trailing: const GlyphIcon(Glyphs.chevronForward, size: 16),
                 onPressed: () => openSettingsTheme(context),
+              ),
+              FrostedListRow(
+                leading: const GlyphIcon(FrostedGlyphs.image, size: 19),
+                title: const Text('自定义背景'),
+                subtitle: Text(_backgroundSummary(settings)),
+                trailing: const GlyphIcon(Glyphs.chevronForward, size: 16),
+                onPressed: () => openBackgroundSettings(context),
               ),
               FrostedListRow(
                 leading: const GlyphIcon(FrostedGlyphs.dock, size: 19),
@@ -439,6 +447,16 @@ Future<void> _checkForUpdate(BuildContext context) async {
   if (go == true && context.mounted) {
     await openWeb(context, info.downloadUrl, title: '下载 v${info.version}');
   }
+}
+
+/// 自定义背景行的副标题摘要。
+String _backgroundSummary(FrostedSettings settings) {
+  if (!storedImageExists(settings.backgroundImagePath)) {
+    return '未设置 · 选图作为全局背景并支持 Monet 取色';
+  }
+  final blur = '已设置 · 模糊 ${settings.backgroundBlur}';
+  if (!settings.backgroundMonet) return blur;
+  return settings.backgroundSeed != 0 ? '$blur · Monet 取色' : '$blur · 取色中';
 }
 
 /// 赞赏码弹窗：微信扫一扫即可赞赏，并注明捐赠是自愿赠予。

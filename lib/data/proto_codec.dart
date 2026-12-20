@@ -740,15 +740,80 @@ abstract final class TiebaProtoCodec {
   static PersonalizedPageResult decodePersonalizedResponse(Uint8List rawBytes) {
     final data = unwrapResponse(rawBytes);
     final threads = <TiebaThread>[];
+    final reasonsByTid = <int, List<TiebaDislikeReason>>{};
     ProtoReader(data).forEachField((tag, wire, r) {
       if (tag == 2 && wire == WireType.lengthDelimited) {
         final t = _decodeThreadInfo(r.readSubReader());
         if (!t.isLive) threads.add(t);
         return true;
       }
+      if (tag == 7 && wire == WireType.lengthDelimited) {
+        final parsed = _decodeThreadPersonalized(r.readSubReader());
+        if (parsed.tid > 0 && parsed.reasons.isNotEmpty) {
+          reasonsByTid[parsed.tid] = parsed.reasons;
+        }
+        return true;
+      }
       return false;
     });
-    return PersonalizedPageResult(threads: threads);
+    if (reasonsByTid.isEmpty) {
+      return PersonalizedPageResult(threads: threads);
+    }
+    return PersonalizedPageResult(
+      threads: [
+        for (final t in threads)
+          if (reasonsByTid.containsKey(t.effectiveId))
+            t.copyWith(dislikeReasons: reasonsByTid[t.effectiveId])
+          else
+            t,
+      ],
+    );
+  }
+
+  static ({int tid, List<TiebaDislikeReason> reasons}) _decodeThreadPersonalized(
+    ProtoReader r,
+  ) {
+    var tid = 0;
+    final reasons = <TiebaDislikeReason>[];
+    r.forEachField((tag, wire, reader) {
+      switch (tag) {
+        case 1:
+          tid = reader.readInt64();
+          return true;
+        case 5:
+          if (wire == WireType.lengthDelimited) {
+            final item = _decodeDislikeReason(reader.readSubReader());
+            if (item.reason.isNotEmpty) reasons.add(item);
+            return true;
+          }
+          return false;
+        default:
+          return false;
+      }
+    });
+    return (tid: tid, reasons: reasons);
+  }
+
+  static TiebaDislikeReason _decodeDislikeReason(ProtoReader r) {
+    var reason = '';
+    var id = 0;
+    var extra = '';
+    r.forEachField((tag, wire, reader) {
+      switch (tag) {
+        case 1:
+          reason = reader.readString();
+          return true;
+        case 2:
+          id = reader.readInt32();
+          return true;
+        case 3:
+          extra = reader.readString();
+          return true;
+        default:
+          return false;
+      }
+    });
+    return TiebaDislikeReason(id: id, reason: reason, extra: extra);
   }
 
   // ===========================================================================

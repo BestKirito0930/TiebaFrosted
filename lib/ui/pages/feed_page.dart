@@ -635,6 +635,37 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _handleDislike(
+    TiebaThread thread,
+    List<TiebaDislikeReason> reasons,
+  ) async {
+    final tid = thread.effectiveId;
+    final clickTimeMs = DateTime.now().millisecondsSinceEpoch;
+    setState(() {
+      _recThreads = [
+        for (final t in _recThreads)
+          if (t.effectiveId != tid) t,
+      ];
+      if (_recMarkerId == '$tid') _recMarkerId = null;
+    });
+    unawaited(
+      TabSnapshotCache.instance.saveFeedRec(_accountKey, _recThreads),
+    );
+    showFrostedToast(context, '已减少此类推荐');
+    final repo = context.read<TiebaRepo>();
+    if (!repo.isLoggedIn) return;
+    try {
+      await repo.submitDislike(
+        threadId: tid,
+        forumId: thread.forumId,
+        reasons: reasons,
+        clickTimeMs: clickTimeMs,
+      );
+    } on Object {
+      // 上报失败不回滚已隐藏卡片，避免干扰刷流体验。
+    }
+  }
+
   Future<void> _toggleAgree(List<TiebaThread> list, int index) async {
     if (!await ensureLoggedIn(context, reason: '登录后即可给帖子点赞')) return;
     if (!mounted) return;
@@ -674,6 +705,7 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
       (s) => s.swipeSwitchFeed,
     );
 
+    final isTabActive = TickerMode.valuesOf(context).enabled;
     return PrismScaffold(
       bar: FrostedAppBar(
         bindChrome: true,
@@ -715,7 +747,14 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
         ],
       ),
       body: ChromeScrollListener(
-        onHiddenChanged: chrome.setHidden,
+        onHiddenChanged: (hidden) {
+          // 后台恢复续看锚点或当前不在「动态」分栏时，禁止改动共享顶栏显隐，
+          // 避免冷启动首屏把「首页」顶栏一起收起。
+          if (!isTabActive || _restoringRecScroll || _restoringConcernScroll) {
+            return;
+          }
+          chrome.setHidden(hidden);
+        },
         enabled: context.select<FrostedSettings, bool>(
           (s) => s.chromeHidesOnScroll,
         ),
@@ -809,7 +848,11 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
                 initialTitle: t.displayTitle,
               ),
               onLongPress: () async {
-                if (await showThreadContextMenu(context, t)) {
+                if (await showThreadContextMenu(
+                  context,
+                  t,
+                  onDislike: (reasons) => _handleDislike(t, reasons),
+                )) {
                   unawaited(_refreshCurrentTab());
                 }
               },
@@ -916,7 +959,11 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
                 initialTitle: t.displayTitle,
               ),
               onLongPress: () async {
-                if (await showThreadContextMenu(context, t)) {
+                if (await showThreadContextMenu(
+                  context,
+                  t,
+                  onDislike: (reasons) => _handleDislike(t, reasons),
+                )) {
                   unawaited(_refreshCurrentTab());
                 }
               },

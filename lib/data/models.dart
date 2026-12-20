@@ -462,6 +462,75 @@ List<FollowedForum> sortFollowedForums(
   return [for (final e in indexed) e.forum];
 }
 
+/// 关注贴吧排序方式。
+enum ForumSortMode {
+  level('按等级'),
+  unsignedFirst('未签优先'),
+  name('按名称');
+
+  const ForumSortMode(this.label);
+
+  final String label;
+}
+
+/// 在保留置顶分区的前提下按 [mode] 排序，并可选按吧名子串筛选。
+List<FollowedForum> sortAndFilterFollowedForums(
+  List<FollowedForum> list, {
+  Set<String> topForums = const {},
+  ForumSortMode mode = ForumSortMode.level,
+  String keyword = '',
+}) {
+  if (list.isEmpty) return const [];
+  final q = keyword.trim().toLowerCase();
+  final indexed = <({int index, FollowedForum forum})>[];
+  for (var i = 0; i < list.length; i++) {
+    final f = list[i];
+    if (q.isNotEmpty && !f.forumName.toLowerCase().contains(q)) continue;
+    indexed.add((index: i, forum: f));
+  }
+  indexed.sort((a, b) {
+    final at = topForums.contains(a.forum.forumName) ? 0 : 1;
+    final bt = topForums.contains(b.forum.forumName) ? 0 : 1;
+    if (at != bt) return at.compareTo(bt);
+    switch (mode) {
+      case ForumSortMode.level:
+        final lvl = b.forum.levelId.compareTo(a.forum.levelId);
+        if (lvl != 0) return lvl;
+        final score = b.forum.curScore.compareTo(a.forum.curScore);
+        if (score != 0) return score;
+      case ForumSortMode.unsignedFirst:
+        final sign = (a.forum.isSign ? 1 : 0).compareTo(
+          b.forum.isSign ? 1 : 0,
+        );
+        if (sign != 0) return sign;
+        final lvl = b.forum.levelId.compareTo(a.forum.levelId);
+        if (lvl != 0) return lvl;
+        final score = b.forum.curScore.compareTo(a.forum.curScore);
+        if (score != 0) return score;
+      case ForumSortMode.name:
+        final cmp = a.forum.forumName.toLowerCase().compareTo(
+          b.forum.forumName.toLowerCase(),
+        );
+        if (cmp != 0) return cmp;
+    }
+    return a.index.compareTo(b.index);
+  });
+  return [for (final e in indexed) e.forum];
+}
+
+/// 推荐流单条帖子附带的「不感兴趣」可选理由（来自 `PersonalizedResponse`）。
+class TiebaDislikeReason {
+  const TiebaDislikeReason({
+    required this.id,
+    required this.reason,
+    this.extra = '',
+  });
+
+  final int id;
+  final String reason;
+  final String extra;
+}
+
 class TiebaThread {
   const TiebaThread({
     required this.id,
@@ -495,6 +564,7 @@ class TiebaThread {
     this.collectStatus = 0,
     this.isLive = false,
     this.hotNum = 0,
+    this.dislikeReasons = const [],
   });
 
   final int id;
@@ -528,6 +598,7 @@ class TiebaThread {
   final int collectStatus;
   final bool isLive;
   final int hotNum;
+  final List<TiebaDislikeReason> dislikeReasons;
 
   int get effectiveId => threadId > 0 ? threadId : id;
   bool get isCollected => collectStatus != 0;
@@ -555,6 +626,7 @@ class TiebaThread {
     int? replyNum,
     int? tabId,
     String? tabName,
+    List<TiebaDislikeReason>? dislikeReasons,
   }) => TiebaThread(
     id: id,
     threadId: threadId,
@@ -587,6 +659,7 @@ class TiebaThread {
     collectStatus: collectStatus ?? this.collectStatus,
     isLive: isLive,
     hotNum: hotNum,
+    dislikeReasons: dislikeReasons ?? this.dislikeReasons,
   );
 }
 

@@ -6,6 +6,7 @@ import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../data/auto_sign_scheduler.dart';
+import '../data/custom_images.dart';
 import '../data/dock_tabs.dart';
 import '../data/im_center.dart';
 import '../data/native_channels.dart';
@@ -393,6 +394,7 @@ class _FrostedShellState extends State<FrostedShell>
       :dockRefractionAmount,
       :dockLayout,
       :autoHideBottomBar,
+      :hasBackground,
     ) = context
         .select<
           FrostedSettings,
@@ -405,6 +407,7 @@ class _FrostedShellState extends State<FrostedShell>
             double dockRefractionAmount,
             DockLayout dockLayout,
             bool autoHideBottomBar,
+            bool hasBackground,
           })
         >(
           (s) => (
@@ -416,6 +419,7 @@ class _FrostedShellState extends State<FrostedShell>
             dockRefractionAmount: s.dockRefractionAmount,
             dockLayout: s.dockLayout,
             autoHideBottomBar: s.autoHideBottomBar,
+            hasBackground: storedImageExists(s.backgroundImagePath),
           ),
         );
     final disabled = context.disableAnimations;
@@ -459,7 +463,9 @@ class _FrostedShellState extends State<FrostedShell>
         child: child!,
       ),
       child: Surface(
-        color: SurfaceLevel.page.colorOf(context.colorScheme),
+        color: hasBackground
+            ? const Color(0x00000000)
+            : SurfaceLevel.page.colorOf(context.colorScheme),
         child: AdaptiveShellScaffold(
           body: twoPane
               ? DetailPaneScope(

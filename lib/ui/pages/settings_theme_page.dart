@@ -3,6 +3,7 @@ import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../data/custom_images.dart';
 import '../../data/settings.dart';
 import '../palette.dart';
 import '../routes.dart';
@@ -45,6 +46,13 @@ class SettingsThemePage extends StatelessWidget {
       LiquidGlassLevel.standard => '标准',
       LiquidGlassLevel.ultra => '超高',
     };
+
+    String backgroundSummary(FrostedSettings s) {
+      if (!storedImageExists(s.backgroundImagePath)) return '未设置';
+      final blur = '已设置 · 模糊 ${s.backgroundBlur}';
+      if (!s.backgroundMonet) return blur;
+      return s.backgroundSeed != 0 ? '$blur · Monet 取色' : '$blur · 取色中';
+    }
 
     return FrostedPage(
       title: '外观与液态玻璃',
@@ -146,6 +154,13 @@ class SettingsThemePage extends StatelessWidget {
                 ),
                 trailing: const GlyphIcon(Glyphs.chevronForward, size: 16),
                 onPressed: () => openSettingsPalette(context),
+              ),
+              FrostedListRow(
+                leading: const GlyphIcon(FrostedGlyphs.image, size: 19),
+                title: const Text('自定义背景'),
+                subtitle: Text(backgroundSummary(settings)),
+                trailing: const GlyphIcon(Glyphs.chevronForward, size: 16),
+                onPressed: () => openBackgroundSettings(context),
               ),
               FrostedListRow(
                 title: const Text('配色风格 (ColorStyle)'),

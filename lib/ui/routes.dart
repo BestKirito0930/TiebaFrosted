@@ -19,8 +19,10 @@ import 'nav.dart';
 import 'official_client.dart';
 import 'share.dart';
 import 'pages/about_page.dart';
+import 'pages/background_settings_page.dart';
 import 'pages/chat_page.dart';
 import 'pages/dock_glass_settings_page.dart';
+import 'pages/drafts_page.dart';
 import 'pages/edit_profile_page.dart';
 import 'pages/follow_list_page.dart';
 import 'pages/forum_detail_page.dart';
@@ -166,6 +168,7 @@ Future<bool?> openReply(
   int? replyUid,
   String? replyUserName,
   String tbs = '',
+  List<TiebaUser> mentionCandidates = const [],
 }) async {
   if (context.read<FrostedSettings>().hideReplyComposer) {
     showFrostedToast(context, '回帖入口已隐藏，可在「设置 → 自定义显示」重新开启');
@@ -192,6 +195,7 @@ Future<bool?> openReply(
       replyUid: replyUid,
       replyUserName: replyUserName,
       tbs: tbs,
+      mentionCandidates: mentionCandidates,
     ),
   );
 }
@@ -370,6 +374,9 @@ Future<void> openHistory(BuildContext context) =>
 Future<void> openThreadStore(BuildContext context) =>
     pushPage(context, const ThreadStorePage());
 
+Future<void> openDrafts(BuildContext context) =>
+    pushPage(context, const DraftsPage());
+
 Future<void> openHotTopicList(BuildContext context) =>
     pushPage(context, const HotTopicListPage());
 
@@ -439,6 +446,10 @@ Future<void> openSettingsTheme(BuildContext context) =>
 /// 同样关掉整页侧滑返回：三根滑杆都是横向拖动。
 Future<void> openSettingsPalette(BuildContext context) =>
     pushPage(context, const SettingsPalettePage(), dragBack: false);
+
+/// 自定义全局背景图：选图、模糊度滑杆、背景图 Monet 取色。
+Future<void> openBackgroundSettings(BuildContext context) =>
+    pushPage(context, const BackgroundSettingsPage(), dragBack: false);
 
 Future<void> openDockGlassSettings(BuildContext context) =>
     pushPage(context, const DockGlassSettingsPage(), dragBack: false);
@@ -532,14 +543,21 @@ Future<void> openExternalUrl(BuildContext context, String url) async {
 /// 帖子卡片长按快捷操作菜单。返回 true 表示列表里的这条帖子已被删除。
 Future<bool> showThreadContextMenu(
   BuildContext context,
-  TiebaThread thread,
-) async {
+  TiebaThread thread, {
+  Future<void> Function(List<TiebaDislikeReason> reasons)? onDislike,
+}) async {
   final store = context.read<FrostedStore>();
   final repo = context.read<TiebaRepo>();
   final myUid = int.tryParse(store.uid) ?? 0;
   final mine =
       myUid > 0 && (thread.authorId == myUid || thread.author.id == myUid);
   final choices = <FrostedChoice<String>>[
+    if (onDislike != null)
+      const FrostedChoice(
+        value: 'dislike',
+        label: '不感兴趣',
+        subtitle: '减少此类帖子推荐并移出当前列表',
+      ),
     const FrostedChoice(value: 'copy_text', label: '复制'),
     const FrostedChoice(value: 'copy_link', label: '复制帖子链接'),
     const FrostedChoice(value: 'share', label: '分享帖子'),
@@ -573,6 +591,20 @@ Future<bool> showThreadContextMenu(
   if (picked == null || !context.mounted) return false;
   final url = 'https://tieba.baidu.com/p/${thread.effectiveId}';
   switch (picked) {
+    case 'dislike':
+      if (onDislike != null) {
+        List<TiebaDislikeReason>? chosen;
+        if (thread.dislikeReasons.isNotEmpty) {
+          chosen = await showFloatingDialog<List<TiebaDislikeReason>>(
+            context: context,
+            child: _DislikeReasonsDialog(reasons: thread.dislikeReasons),
+          );
+          if (chosen == null || !context.mounted) return false;
+        } else {
+          chosen = const [TiebaDislikeReason(id: 1, reason: '不感兴趣')];
+        }
+        await onDislike(chosen);
+      }
     case 'copy_text':
       await showCopyTextDialog(
         context,
@@ -636,9 +668,9 @@ Future<bool> showThreadContextMenu(
         }
       }
     case 'block_user':
-      await store.addBlockRule(
-        type: BlockRuleType.user,
-        value: thread.author.displayName,
+      await store.blockUser(
+        uid: thread.author.id,
+        displayName: thread.author.displayName,
       );
       if (context.mounted) {
         showFrostedToast(
@@ -803,5 +835,83 @@ Future<void> runOneClickOkSign(BuildContext context) async {
     }
   } finally {
     _okSignRunning = false;
+  }
+}
+
+/// 推荐流「不感兴趣」理由多选弹窗。
+class _DislikeReasonsDialog extends StatefulWidget {
+  const _DislikeReasonsDialog({required this.reasons});
+
+  final List<TiebaDislikeReason> reasons;
+
+  @override
+  State<_DislikeReasonsDialog> createState() => _DislikeReasonsDialogState();
+}
+
+class _DislikeReasonsDialogState extends State<_DislikeReasonsDialog> {
+  final Set<int> _selectedIds = {};
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    return AlertDialog(
+      title: '选择不感兴趣的原因',
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        TextButton(
+          onPressed: () {
+            final chosen = [
+              for (final r in widget.reasons)
+                if (_selectedIds.contains(r.id)) r,
+            ];
+            Navigator.of(context).pop(
+              chosen.isEmpty ? [widget.reasons.first] : chosen,
+            );
+          },
+          child: const Text('减少推荐'),
+        ),
+      ],
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final r in widget.reasons)
+            Builder(
+              builder: (inner) {
+                final active = _selectedIds.contains(r.id);
+                return FrostedTapSurface(
+                  onPressed: () => setState(() {
+                    if (active) {
+                      _selectedIds.remove(r.id);
+                    } else {
+                      _selectedIds.add(r.id);
+                    }
+                  }),
+                  pill: true,
+                  fill: active
+                      ? scheme.primary
+                      : inner.surfaceLevel.next.colorOf(scheme),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 7,
+                    ),
+                    child: Text(
+                      r.reason,
+                      style: AppTextStyle.footnote.of(inner).copyWith(
+                        color: active ? scheme.onPrimary : scheme.onSurface,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
+    );
   }
 }
