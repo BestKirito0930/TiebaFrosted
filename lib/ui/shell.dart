@@ -23,6 +23,8 @@ import 'pages/feed_page.dart';
 import 'pages/home_page.dart';
 import 'pages/me_page.dart';
 import 'pages/notifications_page.dart';
+import 'pages/onboarding_page.dart';
+import 'pages/star_request_page.dart';
 import 'routes.dart';
 import 'widgets/common.dart';
 import 'widgets/glyphs.dart';
@@ -58,11 +60,18 @@ class _FrostedShellState extends State<FrostedShell>
   ImCenter? _im;
   AutoSignScheduler? _autoSign;
 
+  /// 2.0「求 Star」页：第二次进入时整页盖在主壳前，看过后永不再弹。
+  ///
+  /// 判定来自 [FrostedSettings.registerLaunch]（进程入口只算一次）；这里留一个
+  /// 本地开关，好让用户点完按钮后当场收回，而不用等一次重建。
+  bool _showStarAsk = false;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     final settings = context.read<FrostedSettings>();
+    _showStarAsk = settings.starAskDue;
     final tabs = settings.visibleDockTabs;
     final startTab = settings.startTab;
     _currentTab = tabs.isEmpty
@@ -371,6 +380,12 @@ class _FrostedShellState extends State<FrostedShell>
     DockTab.me => MePage(key: ValueKey('me-$accountKey')),
   };
 
+  /// 收起「求 Star」页：一次性，之后由主壳接管。
+  void _dismissStarAsk() {
+    if (!_showStarAsk) return;
+    setState(() => _showStarAsk = false);
+  }
+
   @override
   Widget build(BuildContext context) {
     // 仅订阅主壳关心的最小字段集合，避免进吧历史写入、无关设置调整或顶/底栏显隐触发四栏整树重建。
@@ -388,6 +403,8 @@ class _FrostedShellState extends State<FrostedShell>
     final (
       :profileTabAvatar,
       :visibleTabsSig,
+      :uiStyle,
+      :v2WelcomeShown,
       :liquidGlass,
       :dockGlassStyle,
       :dockFrostAmount,
@@ -401,6 +418,8 @@ class _FrostedShellState extends State<FrostedShell>
           ({
             bool profileTabAvatar,
             String visibleTabsSig,
+            UiStyle uiStyle,
+            bool v2WelcomeShown,
             LiquidGlassLevel liquidGlass,
             DockGlassPreset dockGlassStyle,
             double dockFrostAmount,
@@ -413,6 +432,8 @@ class _FrostedShellState extends State<FrostedShell>
           (s) => (
             profileTabAvatar: s.profileTabAvatar,
             visibleTabsSig: s.visibleDockTabs.map((t) => t.name).join(','),
+            uiStyle: s.uiStyle,
+            v2WelcomeShown: s.v2WelcomeShown,
             liquidGlass: s.liquidGlass,
             dockGlassStyle: s.dockGlassStyle,
             dockFrostAmount: s.dockFrostAmount,
@@ -422,7 +443,17 @@ class _FrostedShellState extends State<FrostedShell>
             hasBackground: storedImageExists(s.backgroundImagePath),
           ),
         );
+    final isM3 = uiStyle == UiStyle.material3;
     final disabled = context.disableAnimations;
+
+    if (!v2WelcomeShown) {
+      return const OnboardingPage();
+    }
+
+    // 欢迎页看完以后才轮到「求 Star」页：第二次进入弹一次，之后永不再弹。
+    if (_showStarAsk) {
+      return StarRequestPage(onDone: _dismissStarAsk);
+    }
 
     final dockAvatar = profileTabAvatar && isLoggedIn ? portrait : '';
     final tabs = [
@@ -444,11 +475,19 @@ class _FrostedShellState extends State<FrostedShell>
       DockLayout.fixed => NavigationDockStyle.fixed,
     };
 
-    final tabs_ = IndexedStack(
+    final tabs_ = _TabCrossFadeHost(
+      isM3: isM3,
       index: selected < 0 ? 0 : selected,
       children: [for (final tab in tabs) _pageOf(tab, accountKey)],
     );
     final twoPane = context.canShowTwoPane;
+    final homeFab = isM3 && _currentTab == DockTab.home && isLoggedIn
+        ? FloatingActionButton.circular(
+            tooltip: '一键签到',
+            onPressed: () => unawaited(runOneClickOkSign(context)),
+            icon: const GlyphIcon(FrostedGlyphs.calendarCheck, size: 24),
+          )
+        : null;
 
     return ListenableBuilder(
       listenable: _detailPane,
@@ -465,7 +504,7 @@ class _FrostedShellState extends State<FrostedShell>
       child: Surface(
         color: hasBackground
             ? const Color(0x00000000)
-            : SurfaceLevel.page.colorOf(context.colorScheme),
+            : SurfaceLevel.page.colorOf(context.colorScheme, m3: isM3),
         child: AdaptiveShellScaffold(
           body: twoPane
               ? DetailPaneScope(
@@ -496,6 +535,7 @@ class _FrostedShellState extends State<FrostedShell>
           // 开双栏时不再收窄成内容列：左右两栏本来就各自够窄，
           // 再把整对框进 840 只会浪费平板给的空间。
           capped: !twoPane,
+          floatingActionButton: homeFab,
           tintSelection:
               liquidGlass != LiquidGlassLevel.off &&
               dockGlassStyle == DockGlassPreset.crystal,
@@ -517,13 +557,15 @@ class _FrostedShellState extends State<FrostedShell>
                       ? Duration.zero
                       : const Duration(milliseconds: 220),
                   curve: Curves.easeOutCubic,
-                  child: AnimatedLiquidGlassFade(
-                    opacity: hide ? 0 : 1,
-                    duration: disabled
-                        ? Duration.zero
-                        : const Duration(milliseconds: 160),
-                    child: child,
-                  ),
+                  child: isM3
+                      ? child!
+                      : AnimatedLiquidGlassFade(
+                          opacity: hide ? 0 : 1,
+                          duration: disabled
+                              ? Duration.zero
+                              : const Duration(milliseconds: 160),
+                          child: child,
+                        ),
                 ),
               );
             },
@@ -532,6 +574,63 @@ class _FrostedShellState extends State<FrostedShell>
           dockStyle: dockStyle,
         ),
       ),
+    );
+  }
+}
+
+/// 保留 [IndexedStack] 保活状态；M3 下切 Tab 触发 180ms 轻量 Fade-Through。
+class _TabCrossFadeHost extends StatefulWidget {
+  const _TabCrossFadeHost({
+    required this.isM3,
+    required this.index,
+    required this.children,
+  });
+
+  final bool isM3;
+  final int index;
+  final List<Widget> children;
+
+  @override
+  State<_TabCrossFadeHost> createState() => _TabCrossFadeHostState();
+}
+
+class _TabCrossFadeHostState extends State<_TabCrossFadeHost>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _fade = AnimationController(
+    vsync: this,
+    duration: M3Motion.fadeThroughDuration,
+    value: 1,
+  );
+
+  @override
+  void didUpdateWidget(covariant _TabCrossFadeHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isM3 &&
+        oldWidget.index != widget.index &&
+        !context.disableAnimations) {
+      _fade.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _fade.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final stack = IndexedStack(
+      index: widget.index,
+      children: widget.children,
+    );
+    if (!widget.isM3 || context.disableAnimations) return stack;
+    return FadeTransition(
+      opacity: CurvedAnimation(
+        parent: _fade,
+        curve: Easing.emphasizedDecelerate,
+      ),
+      child: stack,
     );
   }
 }

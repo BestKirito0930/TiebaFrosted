@@ -6,10 +6,12 @@ import android.content.ClipData
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebStorage
 import androidx.core.content.FileProvider
@@ -18,6 +20,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.util.Locale
 
 class MainActivity : FlutterActivity() {
     private val cookieChannel = "frosted/cookies"
@@ -27,7 +30,17 @@ class MainActivity : FlutterActivity() {
     private val officialChannel = "frosted/official"
     private val schedulerChannel = "frosted/scheduler"
     private val deepLinkChannel = "frosted/deeplink"
+    private val predictiveBackChannel = "frosted/predictive_back"
     private val storageRequestCode = 0x4d46
+
+    // ColorOS / HyperOS / OriginOS 等国产 ROM 默认可能不派发 onBackStarted /
+    // onBackProgressed；在未检测到真实原生进度前，仅在「可返回且开启手势」时
+    // 对左边缘 200dp 拇指区启用手势避让，把滑动交给 Flutter 页内跟手返回。
+    private val predictiveBackEdgeCompat: Boolean by lazy { isDomesticRom() }
+    private var predictiveBackEnabled = true
+    private var predictiveBackCanPop = false
+    private var nativeBackProgressDetected = false
+    private var exclusionLayoutListener: View.OnLayoutChangeListener? = null
 
     private var pendingSave: (() -> Unit)? = null
     private var pendingSaveFailure: ((String) -> Unit)? = null
@@ -211,6 +224,27 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, predictiveBackChannel)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "setState" -> {
+                        predictiveBackEnabled = call.argument<Boolean>("enabled") ?: true
+                        predictiveBackCanPop = call.argument<Boolean>("canPop") ?: false
+                        updatePredictiveBackExclusion()
+                        result.success(null)
+                    }
+                    "nativeProgressDetected" -> {
+                        if (!nativeBackProgressDetected) {
+                            nativeBackProgressDetected = true
+                            updatePredictiveBackExclusion()
+                        }
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        installPredictiveBackLayoutListener()
 
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, deepLinkChannel)
             .setStreamHandler(object : EventChannel.StreamHandler {
@@ -486,6 +520,67 @@ class MainActivity : FlutterActivity() {
             resolver.update(uri, values, null, null)
         }
         return uri.toString()
+    }
+
+    private fun isDomesticRom(): Boolean {
+        val manufacturer = Build.MANUFACTURER.lowercase(Locale.US)
+        val brand = Build.BRAND.lowercase(Locale.US)
+        val display = Build.DISPLAY.lowercase(Locale.US)
+        val tokens = listOf(
+            "oppo", "oneplus", "realme", "coloros", "oxygenos",
+            "xiaomi", "redmi", "poco", "hyperos", "miui",
+            "vivo", "iqoo", "originos", "funtouch",
+            "honor", "magicos", "huawei", "emui", "harmony",
+            "meizu", "flyme", "nubia", "zte",
+        )
+        return tokens.any { token ->
+            manufacturer.contains(token) || brand.contains(token) || display.contains(token)
+        }
+    }
+
+    private fun installPredictiveBackLayoutListener() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val decor = window?.decorView ?: return
+        if (exclusionLayoutListener == null) {
+            val listener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                updatePredictiveBackExclusion()
+            }
+            exclusionLayoutListener = listener
+            decor.addOnLayoutChangeListener(listener)
+        }
+        decor.post { updatePredictiveBackExclusion() }
+    }
+
+    private fun updatePredictiveBackExclusion() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val decor = window?.decorView ?: return
+        if (!predictiveBackEdgeCompat ||
+            !predictiveBackEnabled ||
+            !predictiveBackCanPop ||
+            nativeBackProgressDetected
+        ) {
+            decor.systemGestureExclusionRects = emptyList()
+            return
+        }
+        val width = decor.width
+        val height = decor.height
+        if (width <= 0 || height <= 0) return
+        val density = resources.displayMetrics.density
+        val stripWidth = (24f * density).toInt().coerceAtMost(width)
+        val maxExcludeHeight = (200f * density).toInt()
+        val rectHeight = maxExcludeHeight.coerceAtMost(height)
+        val centerY = (height * 0.62f).toInt()
+        val top = (centerY - rectHeight / 2).coerceIn(0, (height - rectHeight).coerceAtLeast(0))
+        decor.systemGestureExclusionRects = listOf(Rect(0, top, stripWidth, top + rectHeight))
+    }
+
+    override fun onDestroy() {
+        val listener = exclusionLayoutListener
+        if (listener != null) {
+            window?.decorView?.removeOnLayoutChangeListener(listener)
+            exclusionLayoutListener = null
+        }
+        super.onDestroy()
     }
 
     private fun defaultName(ext: String): String = "tiebafrosted_${System.currentTimeMillis()}.$ext"

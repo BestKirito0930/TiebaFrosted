@@ -9,6 +9,7 @@ import '../../data/updater.dart';
 import '../routes.dart';
 import '../widgets/common.dart';
 import '../widgets/glyphs.dart';
+import '../widgets/profile_header.dart';
 
 /// 关于页：版本信息、TiebaLite 致谢与 GPL-3.0 开源许可说明。
 class AboutPage extends StatefulWidget {
@@ -41,14 +42,8 @@ class _AboutPageState extends State<AboutPage> {
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
-    return FrostedPage(
-      title: '关于',
-      body: ListView(
-        padding: EdgeInsets.only(
-          top: pageTopInset(context) + 12,
-          bottom: MediaQuery.paddingOf(context).bottom + 24,
-        ),
-        children: [
+    final isM3 = context.isM3;
+    final items = <Widget>[
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14),
             child: FrostedCard(
@@ -61,7 +56,7 @@ class _AboutPageState extends State<AboutPage> {
                     alignment: Alignment.center,
                     decoration: ShapeDecoration(
                       color: scheme.primary,
-                      shape: AppShape.xl,
+                      shape: styleShape(context, isM3 ? M3Corner.lg : AppCorner.xl),
                     ),
                     child: GlyphIcon(
                       FrostedGlyphs.forum,
@@ -85,7 +80,7 @@ class _AboutPageState extends State<AboutPage> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    '贴吧的数据与容错 + prism_ui 液态玻璃设计语言',
+                    '贴吧的数据与容错 + MD Glass 设计体系（Prism 液态玻璃 × Material 3 Expressive）',
                     textAlign: TextAlign.center,
                     style: AppTextStyle.subheadline
                         .of(context)
@@ -95,6 +90,18 @@ class _AboutPageState extends State<AboutPage> {
                 ],
               ),
             ),
+          ),
+          const FrostedSectionTitle('MD Glass 2.0'),
+          FrostedSettingsGroup(
+            children: [
+              FrostedListRow(
+                leading: const GlyphIcon(Glyphs.sparkles, size: 19),
+                title: const Text('重温 2.0 欢迎页与使用指南'),
+                subtitle: const Text('双风格实时对比与首次使用效率贴士'),
+                trailing: const GlyphIcon(Glyphs.chevronForward, size: 16),
+                onPressed: () => openV2Onboarding(context),
+              ),
+            ],
           ),
           const FrostedSectionTitle('开源与致谢'),
           FrostedSettingsGroup(
@@ -117,8 +124,8 @@ class _AboutPageState extends State<AboutPage> {
                 ),
               ),
               FrostedListRow(
-                title: const Text('界面引擎 prism_ui'),
-                subtitle: const Text('GPL-3.0 · 来自 FlClash'),
+                title: const Text('界面引擎 MD Glass (prism_ui)'),
+                subtitle: const Text('GPL-3.0 · 来自 FlClash，升级为双设计语言引擎'),
                 trailing: const GlyphIcon(Glyphs.chevronForward, size: 16),
                 onPressed: () => openExternalUrl(
                   context,
@@ -131,7 +138,38 @@ class _AboutPageState extends State<AboutPage> {
               ),
             ],
           ),
-        ],
+        ];
+
+    if (isM3) {
+      return PrismScaffold(
+        bar: const ZeroAppBar(),
+        body: CustomScrollView(
+          slivers: [
+            const M3CollapsingAppBarSliver(
+              title: '关于',
+              leading: FrostedBackButton(),
+              size: M3AppBarSize.large,
+            ),
+            SliverPadding(
+              padding: EdgeInsets.only(
+                top: 12,
+                bottom: MediaQuery.paddingOf(context).bottom + 24,
+              ),
+              sliver: SliverList.list(children: items),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return FrostedPage(
+      title: '关于',
+      body: ListView(
+        padding: EdgeInsets.only(
+          top: pageTopInset(context) + 12,
+          bottom: MediaQuery.paddingOf(context).bottom + 24,
+        ),
+        children: items,
       ),
     );
   }

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:dynamic_color/dynamic_color.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
@@ -21,6 +22,7 @@ import 'ui/chrome.dart';
 import 'ui/desktop_shortcuts.dart';
 import 'ui/hue_cycle.dart';
 import 'ui/localizations.dart';
+import 'ui/predictive_back.dart';
 import 'ui/right_click_long_press.dart';
 import 'ui/scroll_activity.dart';
 import 'ui/shell.dart';
@@ -145,11 +147,33 @@ class _TiebaFrostedAppState extends State<TiebaFrostedApp> {
     return _scrollGate.isScrolling;
   }
 
+  /// 最近一次由路由通知上报的「框架能否自行响应返回」，供国产 ROM 边缘避让同步。
+  bool _canHandlePop = false;
+
   void _onSettingsChanged() {
     _refreshImageMonet();
     _syncHueCycle();
     if (!widget.settings.backgroundMonet) _seedTriedPath = '';
     _ensureBackgroundSeed();
+    PredictiveBackCompat.sync(
+      enabled: widget.settings.predictiveBack,
+      canPop: _canHandlePop,
+    );
+  }
+
+  bool _onNavigationNotification(NavigationNotification notification) {
+    _canHandlePop = notification.canHandlePop;
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (state != null && state != AppLifecycleState.detached) {
+      unawaited(
+        SystemNavigator.setFrameworkHandlesBack(notification.canHandlePop),
+      );
+    }
+    PredictiveBackCompat.sync(
+      enabled: widget.settings.predictiveBack,
+      canPop: notification.canHandlePop,
+    );
+    return true;
   }
 
   void _refreshImageMonet() {
@@ -200,8 +224,11 @@ class _TiebaFrostedAppState extends State<TiebaFrostedApp> {
   ThemeData _themeFor(Brightness brightness) {
     final dark = brightness == Brightness.dark;
     final settings = widget.settings;
+    final uiStyle = settings.uiStyle;
+    final pureBlack = settings.pureBlack;
+    final contrastLevel = settings.contrastLevel;
     final configured = settings.accentColor;
-    final style = settings.colorStyle;
+    final style = settings.activeColorStyle;
     final backdrop = storedImageExists(settings.backgroundImagePath);
     final imageMonetActive = _imageMonetActive(settings);
     if (!imageMonetActive && configured == accentHueCycle) {
@@ -209,6 +236,9 @@ class _TiebaFrostedAppState extends State<TiebaFrostedApp> {
         brightness,
         _hue.ticks % hueCycleSteps,
         style,
+        uiStyle: uiStyle,
+        contrastLevel: contrastLevel.value,
+        pureBlack: pureBlack,
         backdrop: backdrop,
       );
     }
@@ -228,7 +258,7 @@ class _TiebaFrostedAppState extends State<TiebaFrostedApp> {
     // 字体缩放由 PrismApp.textScale 独立驱动，不放进 ThemeData 缓存键，
     // 避免拖动字号滑块时触发全屏 ThemeCrossFade 截屏重绘。
     final key =
-        '${brightness.name}-$argb-${style.index}-${backdrop ? 1 : 0}-${exactAccent?.toARGB32() ?? 0}';
+        '${brightness.name}-${uiStyle.index}-$argb-${style.index}-${contrastLevel.index}-${pureBlack ? 1 : 0}-${backdrop ? 1 : 0}-${exactAccent?.toARGB32() ?? 0}';
     if (_themes.length > 16) _themes.clear();
     return _themes.putIfAbsent(
       key,
@@ -236,6 +266,9 @@ class _TiebaFrostedAppState extends State<TiebaFrostedApp> {
         brightness: brightness,
         accentArgb: argb,
         style: style,
+        uiStyle: uiStyle,
+        contrastLevel: contrastLevel.value,
+        pureBlack: pureBlack,
         exactAccent: exactAccent,
         backdrop: backdrop,
       ),
@@ -247,15 +280,22 @@ class _TiebaFrostedAppState extends State<TiebaFrostedApp> {
     Brightness brightness,
     int step,
     ColorStyle style, {
+    UiStyle uiStyle = UiStyle.prism,
+    double contrastLevel = 0.0,
+    bool pureBlack = false,
     bool backdrop = false,
   }) {
-    final key = '${brightness.name}-${style.index}-${backdrop ? 1 : 0}';
+    final key =
+        '${brightness.name}-${uiStyle.index}-${style.index}-${contrastLevel.toStringAsFixed(1)}-${pureBlack ? 1 : 0}-${backdrop ? 1 : 0}';
     final cached = _cycleThemes[key];
     if (cached != null && cached.step == step) return cached.theme;
     final theme = frostedTheme(
       brightness: brightness,
       accentArgb: hueCycleArgb(step, dark: brightness == Brightness.dark),
       style: style,
+      uiStyle: uiStyle,
+      contrastLevel: contrastLevel,
+      pureBlack: pureBlack,
       backdrop: backdrop,
     );
     if (_cycleThemes.length > 8) _cycleThemes.clear();
@@ -300,9 +340,13 @@ class _TiebaFrostedAppState extends State<TiebaFrostedApp> {
           Selector<
             FrostedSettings,
             ({
+              UiStyle uiStyle,
+              bool pureBlack,
+              M3ContrastLevel contrastLevel,
               int darkMode,
               int accentColor,
               ColorStyle colorStyle,
+              ColorStyle m3ColorStyle,
               double fontScale,
               LiquidGlassLevel liquidGlass,
               TabletLayout tabletLayout,
@@ -314,9 +358,13 @@ class _TiebaFrostedAppState extends State<TiebaFrostedApp> {
             })
           >(
             selector: (_, s) => (
+              uiStyle: s.uiStyle,
+              pureBlack: s.pureBlack,
+              contrastLevel: s.contrastLevel,
               darkMode: s.darkMode,
               accentColor: s.accentColor,
               colorStyle: s.colorStyle,
+              m3ColorStyle: s.m3ColorStyle,
               fontScale: s.fontScale,
               liquidGlass: s.liquidGlass,
               // 屏幕形态变了要整棵树换骨架，所以它得在订阅里。
@@ -347,10 +395,14 @@ class _TiebaFrostedAppState extends State<TiebaFrostedApp> {
                 child: PrismApp(
                   title: 'TiebaFrosted',
                   navigatorKey: _navigatorKey,
+                  onNavigationNotification: _onNavigationNotification,
                   debugShowCheckedModeBanner: false,
                   theme: _themeFor(Brightness.light),
                   darkTheme: _themeFor(Brightness.dark),
                   themeMode: themeMode,
+                  uiStyle: slice.uiStyle,
+                  pureBlack: slice.pureBlack,
+                  contrastLevel: slice.contrastLevel,
                   // 色相循环每 600ms 换一次主题：这时不能让主题过渡把上一帧截图
                   // 叠在新主题上淡出——那层全屏快照正好压在滚动内容上，就是拖影。
                   // 一次性的换肤（换强调色、切深浅色）仍然走完整过渡。
@@ -359,7 +411,9 @@ class _TiebaFrostedAppState extends State<TiebaFrostedApp> {
                   textScale: slice.fontScale,
                   minTextScale: 0.85,
                   maxTextScale: 1.3,
-                  liquidGlass: liquidGlass,
+                  liquidGlass: slice.uiStyle == UiStyle.material3
+                      ? null
+                      : liquidGlass,
                   localizationsDelegates: FrostedUiLocalizations.delegates,
                   supportedLocales: const [Locale('zh', 'CN')],
                   locale: const Locale('zh', 'CN'),

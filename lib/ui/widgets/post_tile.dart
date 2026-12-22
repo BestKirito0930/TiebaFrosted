@@ -526,7 +526,7 @@ class PostTile extends StatelessWidget {
     required bool showUsername,
   }) {
     final blockLevel = context.surfaceLevel.next;
-    final blockBg = monetSubPostSurface(scheme, blockLevel);
+    final blockBg = monetSubPostSurface(scheme, blockLevel, isM3: context.isM3);
     return FrostedTapSurface(
       onPressed: onSubPostsTap,
       radius: context.corner(AppCorner.md),

@@ -7,12 +7,14 @@ import 'package:prism_ui/focus.dart';
 import 'package:prism_ui/liquid_glass.dart';
 import 'package:prism_ui/measure.dart';
 import 'package:prism_ui/navigator.dart';
+import 'package:prism_ui/page_transition.dart';
 import 'package:prism_ui/scroll_behavior.dart';
 import 'package:prism_ui/text.dart';
 import 'package:prism_ui/text_selection_controls.dart';
 import 'package:prism_ui/theme_cross_fade.dart';
 import 'package:prism_ui/theme_data.dart';
 import 'package:prism_ui/typography.dart';
+import 'package:prism_ui/ui_style.dart';
 
 const _unstyledText = TextStyle(
   color: Color(0xD0FF0000),
@@ -53,6 +55,9 @@ class PrismApp extends StatefulWidget {
     this.remoteFocus = false,
     this.floatingKeyboard,
     this.themeCrossFade = true,
+    this.uiStyle,
+    this.contrastLevel = M3ContrastLevel.standard,
+    this.pureBlack = false,
     this.debugShowCheckedModeBanner = true,
   });
 
@@ -89,6 +94,11 @@ class PrismApp extends StatefulWidget {
   /// False swaps [theme] / [darkTheme] with no cross-fade; see
   /// [ThemeCrossFade.enabled]. Pass false while the theme changes on a timer.
   final bool themeCrossFade;
+
+  /// MD Glass 2.0 界面风格；为空时跟随 [theme]/[darkTheme] 的 [ThemeData.uiStyle]。
+  final UiStyle? uiStyle;
+  final M3ContrastLevel contrastLevel;
+  final bool pureBlack;
   final bool debugShowCheckedModeBanner;
 
   @override
@@ -130,13 +140,17 @@ class _PrismAppState extends State<PrismApp> {
 
   Widget _build(BuildContext context, Widget? child) {
     final theme = _themeOf(context);
+    final effectiveUiStyle = widget.uiStyle ?? theme.uiStyle;
     final builder = widget.builder;
     final navigator = RemoteFocusAdapter(
       enabled: widget.remoteFocus,
       floatingKeyboard: widget.floatingKeyboard,
       child: Overlay.wrap(child: child ?? const SizedBox.shrink()),
     );
-    final glass = widget.liquidGlass;
+    // Material 3 Expressive 模式下自动关闭液态玻璃引擎，原设置值由宿主原样保留。
+    final glass = effectiveUiStyle == UiStyle.material3
+        ? null
+        : widget.liquidGlass;
     final emojiFont = widget.emojiFont;
     Widget app = BannerHost(
       stacked: widget.stackedBanners,
@@ -152,23 +166,28 @@ class _PrismAppState extends State<PrismApp> {
         child: app,
       );
     }
-    return Theme(
-      data: theme,
-      child: DefaultSelectionStyle(
-        selectionColor: textSelectionColorOf(theme.colorScheme),
-        cursorColor: theme.colorScheme.primary,
-        child: ThemeCrossFade(
-          enabled: widget.themeCrossFade,
-          child: _TextScale(
-            scale: widget.textScale,
-            min: widget.minTextScale,
-            max: widget.maxTextScale,
-            child: FontWeightScope(
-              delta: widget.fontWeightDelta,
-              child: LiquidGlassScope(
-                enabled: glass != null,
-                quality: glass ?? LiquidGlassQuality.standard,
-                child: LiquidGlassHost(enabled: glass != null, child: app),
+    return UiStyleScope(
+      style: effectiveUiStyle,
+      contrastLevel: widget.contrastLevel,
+      pureBlack: widget.pureBlack,
+      child: Theme(
+        data: theme,
+        child: DefaultSelectionStyle(
+          selectionColor: textSelectionColorOf(theme.colorScheme),
+          cursorColor: theme.colorScheme.primary,
+          child: ThemeCrossFade(
+            enabled: widget.themeCrossFade,
+            child: _TextScale(
+              scale: widget.textScale,
+              min: widget.minTextScale,
+              max: widget.maxTextScale,
+              child: FontWeightScope(
+                delta: widget.fontWeightDelta,
+                child: LiquidGlassScope(
+                  enabled: glass != null,
+                  quality: glass ?? LiquidGlassQuality.standard,
+                  child: LiquidGlassHost(enabled: glass != null, child: app),
+                ),
               ),
             ),
           ),
@@ -191,8 +210,14 @@ class _PrismAppState extends State<PrismApp> {
           home: widget.home,
           onGenerateRoute: widget.onGenerateRoute,
           onNavigationNotification: widget.onNavigationNotification,
-          pageRouteBuilder: <T>(settings, builder) =>
-              CardPageRoute<T>(settings: settings, builder: builder),
+          pageRouteBuilder: <T>(settings, builder) {
+            final effectiveStyle =
+                widget.uiStyle ?? widget.theme?.uiStyle ?? UiStyle.prism;
+            if (effectiveStyle == UiStyle.material3) {
+              return SharedAxisPageRoute<T>(settings: settings, builder: builder);
+            }
+            return CardPageRoute<T>(settings: settings, builder: builder);
+          },
           builder: _build,
           title: widget.title,
           textStyle: _unstyledText,

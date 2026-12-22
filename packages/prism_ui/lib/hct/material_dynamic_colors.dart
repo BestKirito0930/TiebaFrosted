@@ -20,7 +20,8 @@ import 'dynamic_color.dart';
 import 'dynamic_scheme.dart';
 import 'hct.dart';
 
-bool _isContent(DynamicScheme scheme) => scheme.variant == Variant.content;
+bool _isContent(DynamicScheme scheme) =>
+    scheme.variant == Variant.content || scheme.variant == Variant.fidelity;
 
 bool _isMonochrome(DynamicScheme scheme) =>
     scheme.variant == Variant.monochrome;

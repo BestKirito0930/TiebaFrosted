@@ -3,14 +3,18 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/app_corners.dart';
 import 'package:prism_ui/button.dart';
 import 'package:prism_ui/common_button.dart';
+import 'package:prism_ui/card_surface.dart';
+import 'package:prism_ui/context.dart';
 import 'package:prism_ui/focus.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/l10n.dart';
+import 'package:prism_ui/press_surface.dart';
 import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/surface.dart';
 import 'package:prism_ui/text_field.dart';
 import 'package:prism_ui/theme_data.dart';
 import 'package:prism_ui/typography.dart';
+import 'package:prism_ui/ui_style.dart';
 
 /// Below this many items a sheet is short enough to scan without a search.
 const sheetSearchMinItemCount = 10;
@@ -150,6 +154,69 @@ class _SearchFieldState extends State<SearchField> {
           ),
         );
       },
+    );
+  }
+}
+
+/// Material 3 56dp 全胶囊搜索栏（`surfaceContainerHigh` 填充，点击触发搜索或容器变换）。
+class M3SearchBar extends StatelessWidget {
+  const M3SearchBar({
+    super.key,
+    required this.hintText,
+    this.onTap,
+    this.leading,
+    this.trailing = const [],
+    this.height = 56.0,
+  });
+
+  final String hintText;
+  final VoidCallback? onTap;
+  final Widget? leading;
+  final List<Widget> trailing;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    final bg = scheme.surfaceContainerHigh;
+    final side = bg.a < 0.999
+        ? BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.25))
+        : BorderSide.none;
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(M3Corner.full),
+      side: side,
+    );
+    return PressSurface(
+      fill: bg,
+      shape: shape,
+      side: side,
+      look: context.isM3 ? PressLook.ink : PressLook.tint,
+      inkColor: scheme.onSurface,
+      minimum: BoxConstraints(minHeight: height),
+      padding: const EdgeInsets.fromLTRB(16, 0, 8, 0),
+      onPressed: onTap,
+      child: Row(
+        children: [
+          leading ??
+              GlyphIcon(
+                Glyphs.search,
+                size: 20,
+                color: scheme.onSurfaceVariant,
+              ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              hintText,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyle.body
+                  .of(context)
+                  .copyWith(color: scheme.onSurfaceVariant),
+            ),
+          ),
+          ...trailing,
+        ],
+      ),
     );
   }
 }

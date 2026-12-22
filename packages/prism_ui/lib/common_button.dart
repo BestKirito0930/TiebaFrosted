@@ -10,6 +10,7 @@ import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/theme_data.dart';
 import 'package:prism_ui/tooltip.dart';
 import 'package:prism_ui/typography.dart';
+import 'package:prism_ui/ui_style.dart';
 
 /// Builds what stands behind a button's padded content and fills the button.
 typedef ButtonLayerBuilder =
@@ -138,25 +139,34 @@ class ButtonStyle {
 }
 
 /// A style for each kind of button: [IconButton], [TextButton],
-/// [FilledButton] and [OutlinedButton].
+/// [FilledButton], [FilledTonalButton] and [OutlinedButton].
 @immutable
 class ButtonThemeData {
-  const ButtonThemeData({this.icon, this.text, this.filled, this.outlined});
+  const ButtonThemeData({
+    this.icon,
+    this.text,
+    this.filled,
+    this.filledTonal,
+    this.outlined,
+  });
 
   final ButtonStyle? icon;
   final ButtonStyle? text;
   final ButtonStyle? filled;
+  final ButtonStyle? filledTonal;
   final ButtonStyle? outlined;
 
   ButtonThemeData copyWith({
     ButtonStyle? icon,
     ButtonStyle? text,
     ButtonStyle? filled,
+    ButtonStyle? filledTonal,
     ButtonStyle? outlined,
   }) => ButtonThemeData(
     icon: icon ?? this.icon,
     text: text ?? this.text,
     filled: filled ?? this.filled,
+    filledTonal: filledTonal ?? this.filledTonal,
     outlined: outlined ?? this.outlined,
   );
 
@@ -165,6 +175,7 @@ class ButtonThemeData {
     icon: icon?.merge(other.icon) ?? other.icon,
     text: text?.merge(other.text) ?? other.text,
     filled: filled?.merge(other.filled) ?? other.filled,
+    filledTonal: filledTonal?.merge(other.filledTonal) ?? other.filledTonal,
     outlined: outlined?.merge(other.outlined) ?? other.outlined,
   );
 }
@@ -203,8 +214,10 @@ class _MergedButtonTheme extends StatelessWidget {
 Color _faded(Color color, double opacity) =>
     color.withAlpha((255 * opacity).round());
 
-/// An icon button pressed as iOS 27 presses one: no ripple, a tint while
-/// held. See Press in `.agents/surfaces.md`.
+enum _IconButtonVariant { standard, filled, filledTonal, outlined }
+
+/// An icon button pressed as iOS 27 presses one under Prism, or with M3
+/// Expressive state layers and [InkSparkle] under Material 3.
 class IconButton extends StatelessWidget {
   const IconButton({
     super.key,
@@ -216,19 +229,43 @@ class IconButton extends StatelessWidget {
     this.iconSize,
     this.padding,
     this.style,
-  }) : _filled = false;
+  }) : _variant = _IconButtonVariant.standard;
 
   const IconButton.filled({
     super.key,
     required this.onPressed,
     required this.icon,
+    this.selectedIcon,
+    this.isSelected,
     this.tooltip,
     this.iconSize,
     this.padding,
     this.style,
-  }) : selectedIcon = null,
-       isSelected = null,
-       _filled = true;
+  }) : _variant = _IconButtonVariant.filled;
+
+  const IconButton.filledTonal({
+    super.key,
+    required this.onPressed,
+    required this.icon,
+    this.selectedIcon,
+    this.isSelected,
+    this.tooltip,
+    this.iconSize,
+    this.padding,
+    this.style,
+  }) : _variant = _IconButtonVariant.filledTonal;
+
+  const IconButton.outlined({
+    super.key,
+    required this.onPressed,
+    required this.icon,
+    this.selectedIcon,
+    this.isSelected,
+    this.tooltip,
+    this.iconSize,
+    this.padding,
+    this.style,
+  }) : _variant = _IconButtonVariant.outlined;
 
   final VoidCallback? onPressed;
   final Widget icon;
@@ -238,7 +275,7 @@ class IconButton extends StatelessWidget {
   final double? iconSize;
   final EdgeInsetsGeometry? padding;
   final ButtonStyle? style;
-  final bool _filled;
+  final _IconButtonVariant _variant;
 
   // As IconButton does, an icon theme around the button colors and sizes it
   // under the button theme.
@@ -259,37 +296,77 @@ class IconButton extends StatelessWidget {
     return ButtonTheme.of(context).icon?.merge(ambient) ?? ambient;
   }
 
-  // The Material 3 defaults of IconButton and IconButton.filled.
-  ButtonStyle _defaultsOf(ThemeData theme) {
+  // The Material 3 defaults of IconButton variants.
+  ButtonStyle _defaultsOf(ThemeData theme, {required bool isM3}) {
     final colors = theme.colorScheme;
     return ButtonStyle(
       foregroundColor: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.disabled)) {
           return _faded(colors.onSurface, 0.38);
         }
-        if (_filled) {
-          return colors.onPrimary;
-        }
-        return states.contains(WidgetState.selected)
-            ? colors.primary
-            : colors.onSurfaceVariant;
+        final selected = states.contains(WidgetState.selected);
+        return switch (_variant) {
+          _IconButtonVariant.standard =>
+            selected ? colors.primary : colors.onSurfaceVariant,
+          _IconButtonVariant.filled =>
+            isSelected == false ? colors.primary : colors.onPrimary,
+          _IconButtonVariant.filledTonal =>
+            selected ? colors.onSecondaryContainer : colors.onSurfaceVariant,
+          _IconButtonVariant.outlined =>
+            selected ? colors.onInverseSurface : colors.onSurfaceVariant,
+        };
       }),
       backgroundColor: WidgetStateProperty.resolveWith((states) {
-        if (!_filled) {
-          return Colors.transparent;
-        }
-        return states.contains(WidgetState.disabled)
-            ? _faded(colors.onSurface, 0.12)
-            : colors.primary;
+        final disabled = states.contains(WidgetState.disabled);
+        final selected = states.contains(WidgetState.selected);
+        return switch (_variant) {
+          _IconButtonVariant.standard => Colors.transparent,
+          _IconButtonVariant.filled =>
+            disabled
+                ? _faded(colors.onSurface, 0.12)
+                : (isSelected == false
+                      ? colors.surfaceContainerHighest
+                      : colors.primary),
+          _IconButtonVariant.filledTonal =>
+            disabled
+                ? _faded(colors.onSurface, 0.12)
+                : (isSelected == false
+                      ? colors.surfaceContainerHighest
+                      : colors.secondaryContainer),
+          _IconButtonVariant.outlined =>
+            selected
+                ? (disabled
+                      ? _faded(colors.onSurface, 0.12)
+                      : colors.inverseSurface)
+                : Colors.transparent,
+        };
       }),
-      shape: AppShape.full,
+      side: _variant == _IconButtonVariant.outlined
+          ? WidgetStateProperty.resolveWith((states) {
+              if (states.contains(WidgetState.selected)) return BorderSide.none;
+              return BorderSide(
+                color: states.contains(WidgetState.disabled)
+                    ? _faded(colors.onSurface, 0.12)
+                    : colors.outline,
+              );
+            })
+          : null,
+      shape: isM3
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(
+                isSelected == true && _variant != _IconButtonVariant.standard
+                    ? M3Corner.md
+                    : M3Corner.full,
+              ),
+            )
+          : AppShape.full,
       padding: const EdgeInsets.all(8),
       minimumSize: const Size.square(40),
       maximumSize: Size.infinite,
       iconSize: 24,
       visualDensity: VisualDensity.standard,
       tapTargetSize: theme.tapTargetSize,
-      pressLook: PressLook.tint,
+      pressLook: isM3 ? PressLook.ink : PressLook.tint,
       ringStandsOff: false,
     );
   }
@@ -305,7 +382,7 @@ class IconButton extends StatelessWidget {
     return _StyledButton(
       style: style,
       themeStyle: _themeStyleOf(context),
-      defaults: _defaultsOf(Theme.of(context)),
+      defaults: _defaultsOf(Theme.of(context), isM3: context.isM3),
       onPressed: onPressed,
       selected: isSelected ?? false,
       tooltip: tooltip,
@@ -352,7 +429,9 @@ abstract class _LabelButton extends StatelessWidget {
 
   ButtonStyle _defaultsOf(BuildContext context) {
     final theme = Theme.of(context);
-    final textStyle = AppTextStyle.subheadline.of(context, emphasized: true);
+    final isM3 = context.isM3;
+    final textStyle = (isM3 ? AppTextStyle.footnote : AppTextStyle.subheadline)
+        .of(context, emphasized: true);
     final textScale =
         MediaQuery.textScalerOf(context).scale(textStyle.fontSize ?? 14) / 14;
     final colors = _colorsOf(theme.colorScheme);
@@ -361,14 +440,18 @@ abstract class _LabelButton extends StatelessWidget {
       backgroundColor: colors.background,
       textStyle: textStyle,
       side: colors.side,
-      shape: AppShape.all(context.corner(AppCorner.full)),
+      shape: isM3
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(M3Corner.full),
+            )
+          : AppShape.all(context.corner(AppCorner.full)),
       padding: _paddingOf(textScale),
       minimumSize: const Size(64, 40),
       maximumSize: Size.infinite,
       iconSize: 18,
       visualDensity: theme.visualDensity,
       tapTargetSize: theme.tapTargetSize,
-      pressLook: PressLook.tint,
+      pressLook: isM3 ? PressLook.ink : PressLook.tint,
       ringStandsOff: colors.ringStandsOff,
     );
   }
@@ -522,8 +605,44 @@ class FilledButton extends _LabelButton {
       _filledPaddingOf(icon != null, textScale);
 }
 
-/// Laid out as a Material 3 outlined button, pressed as [IconButton]
-/// is.
+/// Material 3 Expressive FilledTonalButton（`secondaryContainer` / `onSecondaryContainer`）。
+class FilledTonalButton extends _LabelButton {
+  const FilledTonalButton({
+    super.key,
+    required super.onPressed,
+    super.style,
+    required super.child,
+  });
+
+  const FilledTonalButton.icon({
+    super.key,
+    required super.onPressed,
+    super.style,
+    required super.icon,
+    required super.label,
+  }) : super.icon();
+
+  @override
+  ButtonStyle? _themeStyleOf(ButtonThemeData theme) => theme.filledTonal;
+
+  @override
+  _LabelColors _colorsOf(ColorScheme colors) => (
+    foreground: _disabledOr(colors, colors.onSecondaryContainer),
+    background: WidgetStateProperty.resolveWith(
+      (states) => states.contains(WidgetState.disabled)
+          ? _faded(colors.onSurface, 0.12)
+          : colors.secondaryContainer,
+    ),
+    side: null,
+    ringStandsOff: true,
+  );
+
+  @override
+  EdgeInsetsGeometry _paddingOf(double textScale) =>
+      _filledPaddingOf(icon != null, textScale);
+}
+
+/// Laid out as a Material 3 outlined button, pressed as [IconButton] is.
 class OutlinedButton extends _LabelButton {
   const OutlinedButton({
     super.key,

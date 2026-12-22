@@ -773,7 +773,7 @@ void main() {
       // 设置页比默认测试画布高，拉高画布让「通知」分组整块落到视野里，免去滚动遮挡。
       await tester.binding.setSurfaceSize(const Size(500, 2400));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      SharedPreferences.setMockInitialValues({});
+      SharedPreferences.setMockInitialValues({'v2_welcome_shown': true});
       final prefs = await SharedPreferences.getInstance();
       final settings = FrostedSettings(prefs);
       final db = LocalDb.inMemory();

@@ -14,6 +14,7 @@ import '../../data/updater.dart';
 import '../routes.dart';
 import '../widgets/common.dart';
 import '../widgets/glyphs.dart';
+import '../widgets/profile_header.dart';
 import '../widgets/update_dialog.dart';
 
 /// 设置总入口页（prism 分组列表）。
@@ -38,22 +39,17 @@ class SettingsPage extends StatelessWidget {
       LiquidGlassLevel.ultra => '超高',
     };
 
-    return FrostedPage(
-      title: '设置',
-      body: ListView(
-        padding: EdgeInsets.only(
-          top: pageTopInset(context) + 4,
-          bottom: MediaQuery.paddingOf(context).bottom + 24,
-        ),
-        children: [
+    final isM3 = context.isM3;
+    final bodyChildren = <Widget>[
           const FrostedSectionTitle('界面与外观'),
           FrostedSettingsGroup(
             children: [
               FrostedListRow(
                 leading: const GlyphIcon(FrostedGlyphs.palette, size: 19),
-                title: const Text('外观与液态玻璃'),
+                title: const Text('外观与 MD Glass'),
                 subtitle: Text(
-                  '$themeSummary · 玻璃$glassSummary · '
+                  '${isM3 ? 'M3 Expressive' : 'Prism 液态玻璃'} · $themeSummary · '
+                  '${isM3 ? (settings.pureBlack ? '纯黑' : '标准色阶') : '玻璃$glassSummary'} · '
                   '圆角 ${(settings.cornerScale * 100).round()}%',
                 ),
                 trailing: const GlyphIcon(Glyphs.chevronForward, size: 16),
@@ -66,23 +62,24 @@ class SettingsPage extends StatelessWidget {
                 trailing: const GlyphIcon(Glyphs.chevronForward, size: 16),
                 onPressed: () => openBackgroundSettings(context),
               ),
-              FrostedListRow(
-                leading: const GlyphIcon(FrostedGlyphs.dock, size: 19),
-                title: const Text('底栏样式'),
-                subtitle: Text(
-                  settings.dockLayout == DockLayout.fixed
-                      ? '固定式 · 通栏贴底，选中格戴强调色'
-                      : '悬浮式 · 胶囊浮在内容上，四周留白',
-                ),
-                // 开关直接钉住形态；点整行进预览页，可以先看再换。
-                trailing: Switch(
-                  value: settings.dockLayout == DockLayout.fixed,
-                  onChanged: (fixed) => settings.setDockLayout(
-                    fixed ? DockLayout.fixed : DockLayout.floating,
+              if (!isM3)
+                FrostedListRow(
+                  leading: const GlyphIcon(FrostedGlyphs.dock, size: 19),
+                  title: const Text('底栏样式'),
+                  subtitle: Text(
+                    settings.dockLayout == DockLayout.fixed
+                        ? '固定式 · 通栏贴底，选中格戴强调色'
+                        : '悬浮式 · 胶囊浮在内容上，四周留白',
                   ),
+                  // 开关直接钉住形态；点整行进预览页，可以先看再换。
+                  trailing: Switch(
+                    value: settings.dockLayout == DockLayout.fixed,
+                    onChanged: (fixed) => settings.setDockLayout(
+                      fixed ? DockLayout.fixed : DockLayout.floating,
+                    ),
+                  ),
+                  onPressed: () => openSettingsDockStyle(context),
                 ),
-                onPressed: () => openSettingsDockStyle(context),
-              ),
               FrostedListRow(
                 leading: const GlyphIcon(FrostedGlyphs.edit, size: 19),
                 title: const Text('自定义显示'),
@@ -344,7 +341,38 @@ class SettingsPage extends StatelessWidget {
               ),
             ],
           ),
-        ],
+        ];
+
+    if (isM3) {
+      return PrismScaffold(
+        bar: const ZeroAppBar(),
+        body: CustomScrollView(
+          slivers: [
+            const M3CollapsingAppBarSliver(
+              title: '设置',
+              leading: FrostedBackButton(),
+              size: M3AppBarSize.medium,
+            ),
+            SliverPadding(
+              padding: EdgeInsets.only(
+                top: 4,
+                bottom: MediaQuery.paddingOf(context).bottom + 24,
+              ),
+              sliver: SliverList.list(children: bodyChildren),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return FrostedPage(
+      title: '设置',
+      body: ListView(
+        padding: EdgeInsets.only(
+          top: pageTopInset(context) + 4,
+          bottom: MediaQuery.paddingOf(context).bottom + 24,
+        ),
+        children: bodyChildren,
       ),
     );
   }

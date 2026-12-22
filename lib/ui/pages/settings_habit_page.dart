@@ -213,7 +213,7 @@ class SettingsHabitPage extends StatelessWidget {
               if (frostedIsAndroid)
                 FrostedListRow(
                   title: const Text('预测性返回手势'),
-                  subtitle: const Text('从左边缘滑动时先预览上一页，松手才返回（Android 13+）'),
+                  subtitle: const Text('滑出页面时实时预览上一页，松手才返回（兼容 Android 13+ 与国产 ROM）'),
                   trailing: Switch(
                     value: settings.predictiveBack,
                     onChanged: settings.setPredictiveBack,

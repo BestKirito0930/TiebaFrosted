@@ -132,6 +132,7 @@ class _ThreadPageState extends State<ThreadPage> {
   bool _focusedReplies = false;
   bool _loading = true;
   bool _loadingMore = false;
+  bool _fabExtended = true;
   String? _error;
 
   /// 加载下一页失败时的原因：给底部一个「点击重试」，别让用户以为楼层到底了。
@@ -553,6 +554,12 @@ class _ThreadPageState extends State<ThreadPage> {
 
   void _onScroll() {
     _scheduleSaveProgress();
+    if (_scroll.hasClients) {
+      final nextExtended = _scroll.offset < 120;
+      if (nextExtended != _fabExtended && mounted) {
+        setState(() => _fabExtended = nextExtended);
+      }
+    }
     if (!_scroll.hasClients || _loadMoreQueued) return;
     if (_scroll.offset < _scroll.position.maxScrollExtent - 360) return;
     if (_loading || _loadingMore || _loadMoreError != null) return;
@@ -1520,56 +1527,73 @@ class _ThreadPageState extends State<ThreadPage> {
         ? '$_effectiveForumName吧'
         : '帖子详情';
 
-    return FrostedPage(
-      title: title,
-      centerTitle: true,
-      hiddenListenable: _barHidden,
-      titleWidget: _ForumTitlePill(
-        forumName: _effectiveForumName,
-        avatar: _effectiveForumAvatar,
-        fallback: title,
-        onTap: _effectiveForumName.isEmpty
-            ? null
-            : () => openForum(
+    final isM3 = context.isM3;
+    return Stack(
+      children: [
+        FrostedPage(
+          title: title,
+          centerTitle: true,
+          hiddenListenable: _barHidden,
+          titleWidget: _ForumTitlePill(
+            forumName: _effectiveForumName,
+            avatar: _effectiveForumAvatar,
+            fallback: title,
+            onTap: _effectiveForumName.isEmpty
+                ? null
+                : () => openForum(
+                    context,
+                    _effectiveForumName,
+                    initialAvatar: _effectiveForumAvatar,
+                  ),
+          ),
+          // 收藏 / 只看楼主 / 更多 已下移到底栏；「隐藏回复」时回复区整块不渲染，
+          // 动作仍留在顶栏，否则帖内就没有入口了。
+          actions: hideReply ? _threadActions(scheme) : const [],
+          foot: _BottomReplyBar(
+            replyEnabled: replyEnabled && !hideReply && !isM3,
+            onReplyTap: () => _openReplyEditor(),
+            actions: hideReply ? const [] : _threadActions(scheme),
+            sortValue: hideReply ? null : _sortType,
+            sortOptions: _sortOptions,
+            onSortChanged: _changeSort,
+          ),
+          body: ChromeScrollListener(
+            // 底栏不参与滚动隐藏，这里只管顶栏。
+            enabled: topBarHidesOnScroll,
+            onHiddenChanged: (hidden) {
+              if (mounted && hidden != _barHidden.value) {
+                _barHidden.value = hidden;
+              }
+            },
+            child: FrostedRefresh(
+              topInset: pageTopInset(context),
+              onRefresh: _refresh,
+              child: _buildBody(
                 context,
-                _effectiveForumName,
-                initialAvatar: _effectiveForumAvatar,
+                scheme,
+                hideReply: hideReply,
+                replyEnabled: replyEnabled,
+                commentStyle: commentStyle,
+                commentSpacing: commentSpacing,
+                showUsername: showUsername,
+                hideMedia: hideMedia,
               ),
-      ),
-      // 收藏 / 只看楼主 / 更多 已下移到底栏；「隐藏回复」时回复区整块不渲染，
-      // 动作仍留在顶栏，否则帖内就没有入口了。
-      actions: hideReply ? _threadActions(scheme) : const [],
-      foot: _BottomReplyBar(
-        replyEnabled: replyEnabled && !hideReply,
-        onReplyTap: () => _openReplyEditor(),
-        actions: hideReply ? const [] : _threadActions(scheme),
-        sortValue: hideReply ? null : _sortType,
-        sortOptions: _sortOptions,
-        onSortChanged: _changeSort,
-      ),
-      body: ChromeScrollListener(
-        // 底栏不参与滚动隐藏，这里只管顶栏。
-        enabled: topBarHidesOnScroll,
-        onHiddenChanged: (hidden) {
-          if (mounted && hidden != _barHidden.value) {
-            _barHidden.value = hidden;
-          }
-        },
-        child: FrostedRefresh(
-          topInset: pageTopInset(context),
-          onRefresh: _refresh,
-          child: _buildBody(
-            context,
-            scheme,
-            hideReply: hideReply,
-            replyEnabled: replyEnabled,
-            commentStyle: commentStyle,
-            commentSpacing: commentSpacing,
-            showUsername: showUsername,
-            hideMedia: hideMedia,
+            ),
           ),
         ),
-      ),
+        if (isM3 && replyEnabled && !hideReply)
+          PositionedDirectional(
+            end: 16,
+            bottom: MediaQuery.paddingOf(context).bottom + 76,
+            child: FloatingActionButton.extended(
+              extended: _fabExtended,
+              tooltip: '回复',
+              icon: const GlyphIcon(FrostedGlyphs.edit, size: 22),
+              label: const Text('回复'),
+              onPressed: () => _openReplyEditor(),
+            ),
+          ),
+      ],
     );
   }
 
@@ -1951,7 +1975,7 @@ class _BottomReplyBar extends StatelessWidget {
                 child: FrostedTapSurface(
                   onPressed: onReplyTap,
                   pill: true,
-                  fill: SurfaceLevel.card.colorOf(scheme),
+                  fill: SurfaceLevel.card.colorOf(scheme, m3: context.isM3),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 16,
@@ -2054,7 +2078,7 @@ class _SortMenuButton extends StatelessWidget {
       targetBuilder: (open) => FrostedTapSurface(
         onPressed: open,
         pill: true,
-        fill: SurfaceLevel.card.colorOf(scheme),
+        fill: SurfaceLevel.card.colorOf(scheme, m3: context.isM3),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
           child: Row(

@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/theme_data.dart';
+import 'package:prism_ui/ui_style.dart';
 
 /// Shifts [base] by [delta] weight steps (1 step = 100 in CSS weight units),
 /// clamped to `FontWeight.w100`..`FontWeight.w900`. Zero returns [base] as-is.
@@ -65,6 +66,22 @@ enum AppTextStyle {
   TextStyle of(BuildContext context, {bool emphasized = false}) {
     final theme = Theme.of(context);
     final delta = FontWeightScope.of(context);
+    final isM3 = UiStyleScope.of(context) == UiStyle.material3;
+    if (isM3) {
+      final spec = _m3Spec(this);
+      final base = spec.size < 18
+          ? theme.bodyTextStyle
+          : theme.displayTextStyle;
+      return base.copyWith(
+        fontSize: spec.size,
+        height: spec.leading / spec.size,
+        fontWeight: shiftFontWeight(
+          emphasized ? spec.emphasizedWeight : spec.weight,
+          delta,
+        ),
+        letterSpacing: spec.letterSpacing,
+      );
+    }
     return _apply(
       size < title3.size ? theme.bodyTextStyle : theme.displayTextStyle,
       emphasized: emphasized,
@@ -106,3 +123,105 @@ enum AppTextStyle {
     letterSpacing: 0,
   );
 }
+
+/// M3 Expressive CJK 强调型排版标尺（§3.3）。
+({
+  double size,
+  double leading,
+  FontWeight weight,
+  FontWeight emphasizedWeight,
+  double letterSpacing,
+})
+_m3Spec(AppTextStyle style) => switch (style) {
+  AppTextStyle.display => (
+    size: 36,
+    leading: 44,
+    weight: FontWeight.w500,
+    emphasizedWeight: FontWeight.w700,
+    letterSpacing: 0,
+  ),
+  AppTextStyle.largeTitle => (
+    size: 32,
+    leading: 40,
+    weight: FontWeight.w500,
+    emphasizedWeight: FontWeight.w700,
+    letterSpacing: 0,
+  ),
+  AppTextStyle.title1 => (
+    size: 28,
+    leading: 36,
+    weight: FontWeight.w500,
+    emphasizedWeight: FontWeight.w600,
+    letterSpacing: 0,
+  ),
+  AppTextStyle.pageTitle => (
+    size: 22,
+    leading: 28,
+    weight: FontWeight.w500,
+    emphasizedWeight: FontWeight.w600,
+    letterSpacing: 0,
+  ),
+  AppTextStyle.title2 => (
+    size: 24,
+    leading: 32,
+    weight: FontWeight.w500,
+    emphasizedWeight: FontWeight.w600,
+    letterSpacing: 0,
+  ),
+  AppTextStyle.title3 => (
+    size: 18,
+    leading: 26,
+    weight: FontWeight.w500,
+    emphasizedWeight: FontWeight.w600,
+    letterSpacing: 0,
+  ),
+  AppTextStyle.headline => (
+    size: 16,
+    leading: 24,
+    weight: FontWeight.w500,
+    emphasizedWeight: FontWeight.w600,
+    letterSpacing: 0.15,
+  ),
+  AppTextStyle.body => (
+    size: 16,
+    leading: 24,
+    weight: FontWeight.w400,
+    emphasizedWeight: FontWeight.w500,
+    letterSpacing: 0.25,
+  ),
+  AppTextStyle.callout => (
+    size: 15,
+    leading: 22,
+    weight: FontWeight.w500,
+    emphasizedWeight: FontWeight.w600,
+    letterSpacing: 0,
+  ),
+  AppTextStyle.subheadline => (
+    size: 14,
+    leading: 20,
+    weight: FontWeight.w400,
+    emphasizedWeight: FontWeight.w500,
+    letterSpacing: 0.15,
+  ),
+  AppTextStyle.footnote => (
+    size: 14,
+    leading: 20,
+    weight: FontWeight.w500,
+    emphasizedWeight: FontWeight.w600,
+    letterSpacing: 0.1,
+  ),
+  AppTextStyle.caption1 => (
+    size: 12,
+    leading: 16,
+    weight: FontWeight.w400,
+    emphasizedWeight: FontWeight.w600,
+    letterSpacing: 0.3,
+  ),
+  AppTextStyle.caption2 => (
+    size: 11,
+    leading: 16,
+    weight: FontWeight.w500,
+    emphasizedWeight: FontWeight.w600,
+    letterSpacing: 0.4,
+  ),
+};

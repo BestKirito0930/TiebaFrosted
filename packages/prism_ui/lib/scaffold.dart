@@ -11,6 +11,7 @@ import 'package:prism_ui/models.dart';
 import 'package:prism_ui/surface.dart';
 import 'package:prism_ui/theme_data.dart';
 import 'package:prism_ui/typography.dart';
+import 'package:prism_ui/ui_style.dart';
 import 'package:prism_ui/view_scope.dart';
 
 import 'button.dart';
@@ -45,8 +46,25 @@ class ScaffoldSurface {
   final bool hasDragHandle;
 }
 
+/// 向顶栏传播当前 [PrismScaffold] 主滚动容器是否已滚离顶部（`offset > 2dp`），
+/// 供 M3 TopAppBar 执行 Scrolled-Under Tonal 变色（`surface` ↔ `surfaceContainer`）。
+class ScrolledUnderScope extends InheritedNotifier<ValueNotifier<bool>> {
+  const ScrolledUnderScope({
+    super.key,
+    required ValueNotifier<bool> super.notifier,
+    required super.child,
+  });
+
+  static bool of(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<ScrolledUnderScope>()
+          ?.notifier
+          ?.value ??
+      false;
+}
+
 /// A page's or a sheet's layout, which knows nothing of what fills its slots.
-class PrismScaffold extends StatelessWidget {
+class PrismScaffold extends StatefulWidget {
   const PrismScaffold({
     super.key,
     required this.bar,
@@ -57,6 +75,7 @@ class PrismScaffold extends StatelessWidget {
     this.footHidden = false,
     this.footInset = 0,
     this.footActions,
+    this.floatingActionButton,
     this.backgroundColor,
     this.resizeToAvoidBottomInset,
   });
@@ -76,10 +95,36 @@ class PrismScaffold extends StatelessWidget {
   final double footInset;
 
   final Widget? footActions;
+
+  /// 独立悬浮操作按钮（自动避让底栏与软键盘 `viewInsets.bottom`）。
+  final Widget? floatingActionButton;
   final Color? backgroundColor;
   final bool? resizeToAvoidBottomInset;
 
   static final _noChange = Listenable.merge(const []);
+
+  @override
+  State<PrismScaffold> createState() => _PrismScaffoldState();
+}
+
+class _PrismScaffoldState extends State<PrismScaffold> {
+  final ValueNotifier<bool> _scrolledUnder = ValueNotifier<bool>(false);
+
+  @override
+  void dispose() {
+    _scrolledUnder.dispose();
+    super.dispose();
+  }
+
+  bool _onScrollNotification(ScrollNotification notification) {
+    if (notification.metrics.axis == Axis.vertical && notification.depth == 0) {
+      final under = notification.metrics.pixels > 2.0;
+      if (_scrolledUnder.value != under) {
+        _scrolledUnder.value = under;
+      }
+    }
+    return false;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -96,9 +141,9 @@ class PrismScaffold extends StatelessWidget {
       top: !barFloats,
       bottom: false,
       child: ListenableBuilder(
-        listenable: headerListenable ?? _noChange,
+        listenable: widget.headerListenable ?? PrismScaffold._noChange,
         builder: (context, _) {
-          final header = headerBuilder?.call(context);
+          final header = widget.headerBuilder?.call(context);
           final hasHeader = header != null;
           final barInset = MediaQuery.paddingOf(context).top;
           final overlap = barFloats
@@ -123,7 +168,10 @@ class PrismScaffold extends StatelessWidget {
                   removeTop: hasHeader,
                   child: FloatingBarScope(
                     inset: hasHeader ? 0 : overlap,
-                    child: body,
+                    child: NotificationListener<ScrollNotification>(
+                      onNotification: _onScrollNotification,
+                      child: widget.body,
+                    ),
                   ),
                 ),
               ),
@@ -141,42 +189,64 @@ class PrismScaffold extends StatelessWidget {
         },
       ),
     );
-    final foot = this.foot;
+    final foot = widget.foot;
+    final fab = widget.floatingActionButton;
     final content = foot != null
-        ? BottomInsetScope(inset: bottomInset + footInset, child: bodyLayer)
+        ? BottomInsetScope(
+            inset: bottomInset + widget.footInset,
+            child: bodyLayer,
+          )
         : bodyLayer;
     if (!isCompact) {
-      return _ScaffoldFrame(
-        bar: bar,
-        resizeToAvoidBottomInset: resizeToAvoidBottomInset,
-        backgroundColor: backgroundColor,
-        body: _BodyScope(
-          child: foot == null
-              ? content
-              : Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    content,
-                    if (!footHidden)
-                      Align(
-                        alignment: Alignment.bottomCenter,
-                        child: BarItemPresence.foot(child: foot),
-                      ),
-                  ],
-                ),
+      final fabBottom =
+          bottomInset +
+          (foot != null && !widget.footHidden ? widget.footInset + 16.0 : 16.0);
+      return ScrolledUnderScope(
+        notifier: _scrolledUnder,
+        child: _ScaffoldFrame(
+          bar: widget.bar,
+          resizeToAvoidBottomInset: widget.resizeToAvoidBottomInset,
+          backgroundColor: widget.backgroundColor,
+          body: _BodyScope(
+            child: foot == null && fab == null
+                ? content
+                : Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      content,
+                      if (fab != null)
+                        PositionedDirectional(
+                          end: 16,
+                          bottom: math.max(
+                            16.0,
+                            MediaQuery.paddingOf(context).bottom + fabBottom,
+                          ),
+                          child: fab,
+                        ),
+                      if (foot != null && !widget.footHidden)
+                        Align(
+                          alignment: Alignment.bottomCenter,
+                          child: BarItemPresence.foot(child: foot),
+                        ),
+                    ],
+                  ),
+          ),
         ),
       );
     }
     final sheetBody = FloatingHeaderBody(
       backgroundColor:
-          backgroundColor ?? SurfaceLevel.page.colorOf(context.colorScheme),
-      header: SheetToolBar(appBar: bar, dragHandle: surface.hasDragHandle),
-      footer: foot == null || footHidden
+          widget.backgroundColor ?? SurfaceLevel.page.colorIn(context),
+      header: SheetToolBar(
+        appBar: widget.bar,
+        dragHandle: surface.hasDragHandle,
+      ),
+      footer: foot == null || widget.footHidden
           ? null
           : BarItemPresence.foot(child: foot),
       body: content,
     );
-    final footActions = this.footActions;
+    final footActions = widget.footActions;
     final footed = footActions != null
         ? Column(
             mainAxisSize: MainAxisSize.min,
@@ -190,22 +260,33 @@ class PrismScaffold extends StatelessWidget {
           )
         : sheetBody;
     if (!hugsContent) {
-      return _ScaffoldFrame(
-        resizeToAvoidBottomInset: resizeToAvoidBottomInset,
-        backgroundColor: backgroundColor,
-        body: footed,
+      return ScrolledUnderScope(
+        notifier: _scrolledUnder,
+        child: _ScaffoldFrame(
+          resizeToAvoidBottomInset: widget.resizeToAvoidBottomInset,
+          backgroundColor: widget.backgroundColor,
+          body: footed,
+        ),
       );
     }
     final hugging = Column(
       mainAxisSize: MainAxisSize.min,
       children: [Flexible(child: footed)],
     );
-    return surface.hasDragHandle
-        ? ClipRSuperellipse(
-            borderRadius: bottomSheetRadiusOf(context),
-            child: hugging,
-          )
-        : hugging;
+    return ScrolledUnderScope(
+      notifier: _scrolledUnder,
+      child: surface.hasDragHandle
+          ? (context.isM3
+                ? ClipRRect(
+                    borderRadius: bottomSheetRadiusOf(context),
+                    child: hugging,
+                  )
+                : ClipRSuperellipse(
+                    borderRadius: bottomSheetRadiusOf(context),
+                    child: hugging,
+                  ))
+          : hugging,
+    );
   }
 }
 
@@ -609,6 +690,9 @@ class AppBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
+    final isM3 = context.isM3;
+    final effectiveHeight =
+        toolbarHeight ?? (isM3 ? m3ToolbarHeight : pageToolbarHeight);
     final compact = isCompactBar(context, ViewScope.isMobileOf(context));
     final leading = this.leading;
     Widget? title = this.title;
@@ -618,7 +702,7 @@ class AppBar extends StatelessWidget {
         child: DefaultTextStyle(
           style:
               titleTextStyle ??
-              AppTextStyle.title3
+              (isM3 ? AppTextStyle.pageTitle : AppTextStyle.title3)
                   .of(context)
                   .copyWith(color: colorScheme.onSurface),
           softWrap: false,
@@ -672,9 +756,7 @@ class AppBar extends StatelessWidget {
                 child: ClipRect(
                   clipBehavior: clipBehavior,
                   child: CustomSingleChildLayout(
-                    delegate: _ToolbarLayout(
-                      toolbarHeight ?? pageToolbarHeight,
-                    ),
+                    delegate: _ToolbarLayout(effectiveHeight),
                     child: IconTheme.merge(
                       data: IconThemeData(
                         color: colorScheme.onSurface,
@@ -820,4 +902,183 @@ Iterable<Widget> separatedBy(Iterable<Widget> items, Widget separator) sync* {
     yield separator;
     yield iterator.current;
   }
+}
+
+/// M3 Collapsing TopAppBar 规格。
+enum M3AppBarSize {
+  small(m3ToolbarHeight),
+  medium(m3MediumToolbarHeight),
+  large(m3LargeToolbarHeight);
+
+  const M3AppBarSize(this.expandedHeight);
+  final double expandedHeight;
+}
+
+/// Material 3 Medium / Large 折叠大标题 Sliver 顶栏（供设置首页、「我的」、关于页、
+/// 贴吧吧主页等使用；上滑时由 `surface` 平滑过渡到 `surfaceContainer` 并折叠标题）。
+class M3CollapsingAppBarSliver extends StatelessWidget {
+  const M3CollapsingAppBarSliver({
+    super.key,
+    required this.title,
+    this.leading,
+    this.actions = const [],
+    this.size = M3AppBarSize.medium,
+    this.backgroundColor,
+    this.scrolledUnderColor,
+    this.expandedContent,
+  });
+
+  final String title;
+  final Widget? leading;
+  final List<Widget> actions;
+  final M3AppBarSize size;
+  final Color? backgroundColor;
+  final Color? scrolledUnderColor;
+
+  /// 可选：展开区额外信息（如吧主页头像/关注数/签到按钮）。
+  final Widget? expandedContent;
+
+  @override
+  Widget build(BuildContext context) {
+    final topPadding = MediaQuery.paddingOf(context).top;
+    return SliverPersistentHeader(
+      pinned: true,
+      delegate: _M3CollapsingAppBarDelegate(
+        title: title,
+        leading: leading,
+        actions: actions,
+        size: size,
+        topPadding: topPadding,
+        backgroundColor: backgroundColor,
+        scrolledUnderColor: scrolledUnderColor,
+        expandedContent: expandedContent,
+      ),
+    );
+  }
+}
+
+class _M3CollapsingAppBarDelegate extends SliverPersistentHeaderDelegate {
+  const _M3CollapsingAppBarDelegate({
+    required this.title,
+    required this.leading,
+    required this.actions,
+    required this.size,
+    required this.topPadding,
+    required this.backgroundColor,
+    required this.scrolledUnderColor,
+    required this.expandedContent,
+  });
+
+  final String title;
+  final Widget? leading;
+  final List<Widget> actions;
+  final M3AppBarSize size;
+  final double topPadding;
+  final Color? backgroundColor;
+  final Color? scrolledUnderColor;
+  final Widget? expandedContent;
+
+  @override
+  double get minExtent => topPadding + m3ToolbarHeight;
+
+  @override
+  double get maxExtent => topPadding + size.expandedHeight;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    final scheme = context.colorScheme;
+    final range = math.max(1.0, maxExtent - minExtent);
+    final t = (shrinkOffset / range).clamp(0.0, 1.0);
+    final bg = Color.lerp(
+      backgroundColor ?? scheme.surface,
+      scrolledUnderColor ?? scheme.surfaceContainer,
+      overlapsContent ? math.max(t, 1.0) : t,
+    )!;
+    final collapsedOpacity = ((t - 0.55) / 0.45).clamp(0.0, 1.0);
+    final expandedOpacity = (1.0 - t * 1.45).clamp(0.0, 1.0);
+    final expandedStyle =
+        (size == M3AppBarSize.large
+                ? AppTextStyle.title1
+                : AppTextStyle.title2)
+            .of(context, emphasized: true)
+            .copyWith(color: scheme.onSurface);
+    final collapsedStyle = AppTextStyle.pageTitle
+        .of(context)
+        .copyWith(color: scheme.onSurface);
+
+    return ColoredBox(
+      color: bg,
+      child: Padding(
+        padding: EdgeInsets.only(top: topPadding),
+        child: Stack(
+          fit: StackFit.expand,
+          clipBehavior: Clip.hardEdge,
+          children: [
+            // 展开态大标题与附加内容
+            if (expandedOpacity > 0.01)
+              Positioned(
+                left: 16,
+                right: 16,
+                bottom: 14,
+                child: Opacity(
+                  opacity: expandedOpacity,
+                  child: expandedContent ??
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: expandedStyle,
+                      ),
+                ),
+              ),
+            // 紧凑 64dp 顶栏行
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              height: m3ToolbarHeight,
+              child: Row(
+                children: [
+                  if (leading != null)
+                    leading!
+                  else
+                    const SizedBox(width: 16),
+                  Expanded(
+                    child: Opacity(
+                      opacity: size == M3AppBarSize.small
+                          ? 1.0
+                          : collapsedOpacity,
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: collapsedStyle,
+                      ),
+                    ),
+                  ),
+                  ...actions,
+                  const SizedBox(width: 4),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant _M3CollapsingAppBarDelegate oldDelegate) =>
+      oldDelegate.title != title ||
+      oldDelegate.size != size ||
+      oldDelegate.topPadding != topPadding ||
+      oldDelegate.backgroundColor != backgroundColor ||
+      oldDelegate.scrolledUnderColor != scrolledUnderColor ||
+      oldDelegate.expandedContent != expandedContent ||
+      oldDelegate.leading != leading ||
+      oldDelegate.actions != actions;
 }

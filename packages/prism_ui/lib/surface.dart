@@ -4,6 +4,7 @@ import 'package:prism_ui/context.dart';
 import 'package:flutter/rendering.dart';
 import 'package:prism_ui/theme_data.dart';
 import 'package:prism_ui/color.dart';
+import 'package:prism_ui/ui_style.dart';
 
 /// `.agents/surfaces.md` explains the levels and why dark mode never steps
 /// back down.
@@ -22,7 +23,15 @@ enum SurfaceLevel {
     block || inset => inset,
   };
 
-  Color colorOf(ColorScheme colorScheme) {
+  Color colorOf(ColorScheme colorScheme, {bool m3 = false}) {
+    if (m3) {
+      return switch (this) {
+        page => colorScheme.surface,
+        card => colorScheme.surfaceContainerLow,
+        block => colorScheme.surfaceContainerHigh,
+        inset => colorScheme.surfaceContainerHighest,
+      };
+    }
     final dark = colorScheme.brightness == Brightness.dark;
     return switch (this) {
       page => dark ? colorScheme.surface : colorScheme.surfaceContainer,
@@ -32,6 +41,10 @@ enum SurfaceLevel {
       inset => colorScheme.surfaceContainerHighest,
     };
   }
+
+  /// 读取当前上下文的 [UiStyle] 返回对应表面角色色。
+  Color colorIn(BuildContext context) =>
+      colorOf(context.colorScheme, m3: UiStyleScope.of(context) == UiStyle.material3);
 }
 
 class SurfaceScope extends StatelessWidget {

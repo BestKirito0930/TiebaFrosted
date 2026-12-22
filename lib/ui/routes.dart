@@ -34,6 +34,7 @@ import 'pages/hot_topic_list_page.dart';
 import 'pages/image_viewer_page.dart';
 import 'pages/login_page.dart';
 import 'pages/notice_center_page.dart';
+import 'pages/onboarding_page.dart';
 import 'pages/private_message_list.dart';
 import 'pages/reply_page.dart';
 import 'pages/search_forum_page.dart';
@@ -486,6 +487,9 @@ Future<void> openSettingsFont(BuildContext context) =>
 
 Future<void> openAbout(BuildContext context) =>
     pushPage(context, const AboutPage());
+
+Future<void> openV2Onboarding(BuildContext context) =>
+    pushPage(context, const OnboardingPage(isModal: true), dragBack: false);
 
 /// 统一贴吧链接分发器（支持帖子、贴吧、用户与外部网页）。
 ///

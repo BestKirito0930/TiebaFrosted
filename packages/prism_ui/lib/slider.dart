@@ -5,6 +5,7 @@ import 'package:prism_ui/context.dart';
 import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/theme_data.dart';
 import 'package:prism_ui/typography.dart';
+import 'package:prism_ui/ui_style.dart';
 
 /// How a [Slider] looks. It gets the box the slider laid out at, how far along
 /// the thumb is, from 0 to 1 in reading direction, and how active it is.
@@ -209,6 +210,7 @@ class _SliderState extends State<Slider> with SingleTickerProviderStateMixin {
                       labelColor: context.colorScheme.inverseSurface,
                       textScaler: MediaQuery.textScalerOf(context),
                       activation: _activation,
+                      isM3: context.isM3,
                     ),
                   ),
                 ),
@@ -239,6 +241,7 @@ class _SliderPainter extends CustomPainter {
     required this.labelColor,
     required this.textScaler,
     required this.activation,
+    this.isM3 = false,
   }) : super(repaint: activation);
 
   final SliderShape shape;
@@ -251,6 +254,7 @@ class _SliderPainter extends CustomPainter {
   final Color labelColor;
   final TextScaler textScaler;
   final Animation<double> activation;
+  final bool isM3;
 
   static const _labelPadding = 8.0;
   static const _labelHeight = 32.0;
@@ -290,13 +294,20 @@ class _SliderPainter extends CustomPainter {
     canvas.translate(rect.center.dx, rect.bottom);
     canvas.scale(activation.value);
     canvas.translate(-rect.center.dx, -rect.bottom);
-    canvas.drawRSuperellipse(
-      RSuperellipse.fromRectAndRadius(
-        rect,
-        const Radius.circular(AppCorner.md),
-      ),
-      Paint()..color = labelColor,
-    );
+    if (isM3) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(rect, const Radius.circular(M3Corner.full)),
+        Paint()..color = labelColor,
+      );
+    } else {
+      canvas.drawRSuperellipse(
+        RSuperellipse.fromRectAndRadius(
+          rect,
+          const Radius.circular(AppCorner.md),
+        ),
+        Paint()..color = labelColor,
+      );
+    }
     painter.paint(
       canvas,
       Offset(rect.left + _labelPadding, rect.center.dy - painter.height / 2),
@@ -318,18 +329,22 @@ class _SliderPainter extends CustomPainter {
 }
 
 class _GappedSliderShape extends SliderShape {
-  _GappedSliderShape(BuildContext context) : _colors = context.colorScheme;
+  _GappedSliderShape(BuildContext context)
+    : _colors = context.colorScheme,
+      _isM3 = context.isM3;
 
   final ColorScheme _colors;
+  final bool _isM3;
 
   static const _trackHeight = 16.0;
   static const _thumbHeight = 44.0;
   static const _restWidth = 4.0;
   static const _activeWidth = 2.0;
-  static const _gap = 6.0;
+  static const _tickRadius = 2.0;
   static const _outerRadius = Radius.circular(_trackHeight / 2);
   static const _innerRadius = Radius.circular(2);
-  static const _tickRadius = 2.0;
+
+  double get _gap => _isM3 ? 4.0 : 6.0;
 
   @override
   double get height => _thumbHeight;
@@ -345,6 +360,19 @@ class _GappedSliderShape extends SliderShape {
     required bool roundsRight,
   }) {
     if (rect.width <= 0) {
+      return;
+    }
+    if (_isM3) {
+      canvas.drawRRect(
+        RRect.fromRectAndCorners(
+          rect,
+          topLeft: roundsLeft ? _outerRadius : _innerRadius,
+          bottomLeft: roundsLeft ? _outerRadius : _innerRadius,
+          topRight: roundsRight ? _outerRadius : _innerRadius,
+          bottomRight: roundsRight ? _outerRadius : _innerRadius,
+        ),
+        Paint()..color = color,
+      );
       return;
     }
     canvas.drawRSuperellipse(
@@ -418,19 +446,28 @@ class _GappedSliderShape extends SliderShape {
         );
       }
     }
-    canvas.drawRSuperellipse(
-      RSuperellipse.fromRectAndRadius(
-        Rect.fromCenter(
-          center: Offset(x, size.height / 2),
-          width: thumbWidth,
-          height: _thumbHeight,
-        ),
-        const Radius.circular(AppCorner.full),
-      ),
-      Paint()
-        ..color = enabled
-            ? _colors.primary
-            : _colors.onSurface.withValues(alpha: 0.38),
+    final thumbRect = Rect.fromCenter(
+      center: Offset(x, size.height / 2),
+      width: thumbWidth,
+      height: _thumbHeight,
     );
+    final thumbPaint = Paint()
+      ..color = enabled
+          ? _colors.primary
+          : _colors.onSurface.withValues(alpha: 0.38);
+    if (_isM3) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(thumbRect, const Radius.circular(AppCorner.full)),
+        thumbPaint,
+      );
+    } else {
+      canvas.drawRSuperellipse(
+        RSuperellipse.fromRectAndRadius(
+          thumbRect,
+          const Radius.circular(AppCorner.full),
+        ),
+        thumbPaint,
+      );
+    }
   }
 }

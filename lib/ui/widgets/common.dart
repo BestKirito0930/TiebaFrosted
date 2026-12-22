@@ -232,10 +232,11 @@ class FrostedTapSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final shape = AppShape.all(context.corner(pill ? AppCorner.full : radius));
+    final shape = styleShape(context, radius, isFull: pill);
     Widget inner = PressSurface(
       fill: fill,
       shape: shape,
+      look: context.isM3 ? PressLook.ink : PressLook.ink,
       onPressed: onPressed,
       child: child,
     );
@@ -310,7 +311,9 @@ Future<T?> showFrostedChoices<T>(
               onPressed: () => Navigator.of(context).pop(c.value),
               radius: AppCorner.md,
               fill: c.selected
-                  ? context.colorScheme.primary.withValues(alpha: 0.12)
+                  ? (context.isM3
+                        ? context.colorScheme.secondaryContainer
+                        : context.colorScheme.primary.withValues(alpha: 0.12))
                   : const Color(0x00000000),
               child: Padding(
                 padding: const EdgeInsets.symmetric(
@@ -378,6 +381,23 @@ class FrostedBlurBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
+    if (context.isM3) {
+      final under = ScrolledUnderScope.of(context);
+      final target = under ? scheme.surfaceContainer : scheme.surface;
+      final side = under && target.a < 0.999
+          ? Border(
+              bottom: BorderSide(
+                color: scheme.outlineVariant.withValues(alpha: 0.25),
+              ),
+            )
+          : null;
+      return AnimatedContainer(
+        duration: context.motionDuration(M3Motion.scrolledUnderDuration),
+        curve: Curves.easeOutCubic,
+        decoration: BoxDecoration(color: target, border: side),
+        child: child,
+      );
+    }
     final tint = SurfaceLevel.page.colorOf(scheme);
     final blur = context.select<FrostedSettings, bool>((s) => s.blurEffects);
     if (!blur) return ColoredBox(color: tint, child: child);
@@ -401,8 +421,7 @@ class FrostedBlurBar extends StatelessWidget {
 
 /// 顶栏的液态玻璃壳：与底栏共用同一套档位、风格、磨砂与折射。
 ///
-/// 关闭液态玻璃、没有 [LiquidGlassHost]，或关掉「顶栏毛玻璃模糊」时，
-/// 退回原来的模糊 / 纯色底：省电模式和低端设备仍有一条清晰可读的顶栏。
+/// Material 3 Expressive 下绕过液态玻璃与模糊，直接走 Scrolled-Under Tonal 变色。
 class FrostedGlassBar extends StatelessWidget {
   const FrostedGlassBar({super.key, required this.child});
 
@@ -410,6 +429,9 @@ class FrostedGlassBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (context.isM3) {
+      return FrostedBlurBar(child: child);
+    }
     final (
       :liquidGlass,
       :blurEffects,
@@ -568,6 +590,9 @@ class FrostedAppBar extends StatelessWidget implements PreferredSizeWidget {
   @override
   Size get preferredSize => Size.fromHeight(toolbarHeight ?? pageToolbarHeight);
 
+  double _resolvedHeight(BuildContext context) =>
+      toolbarHeight ?? (context.isM3 ? m3ToolbarHeight : pageToolbarHeight);
+
   Widget _wrapHidden(BuildContext context, bool isHidden, Widget bar) {
     final disabled = context.disableAnimations;
     return IgnorePointer(
@@ -591,7 +616,7 @@ class FrostedAppBar extends StatelessWidget implements PreferredSizeWidget {
         centerTitle: centerTitle,
         titleSpacing: titleSpacing,
         titleTextStyle: titleTextStyle,
-        toolbarHeight: toolbarHeight,
+        toolbarHeight: _resolvedHeight(context),
         clipBehavior: Clip.none,
       ),
     );
@@ -798,13 +823,19 @@ class FrostedBackButton extends StatelessWidget {
 double pageTopInset(BuildContext context) => context.appBarInset + 8;
 
 /// 底部导航占掉的高度：手机是悬浮底栏，平板是左侧侧栏（底部只剩手势条）。
-double shellBottomInset(BuildContext context) => context.usesNavigationRail
-    ? MediaQuery.paddingOf(context).bottom
-    : NavigationDock.insetOf(context);
+double shellBottomInset(BuildContext context) {
+  if (context.usesNavigationRail) {
+    return MediaQuery.paddingOf(context).bottom;
+  }
+  if (context.isM3) {
+    return m3NavigationInsetOf(context);
+  }
+  return NavigationDock.insetOf(context);
+}
 
 double pageBottomInset(BuildContext context) => shellBottomInset(context) + 24;
 
-/// 遵循 SurfaceLevel 递增规则的超椭圆卡片。
+/// 遵循 SurfaceLevel 递增规则的超椭圆卡片（Prism）或稳重 12dp `surfaceContainerLow` 卡片（M3）。
 class FrostedCard extends StatelessWidget {
   const FrostedCard({
     super.key,
@@ -827,8 +858,16 @@ class FrostedCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isM3 = context.isM3;
+    final scheme = context.colorScheme;
     final nextLevel = context.surfaceLevel.next;
-    final bg = fill ?? nextLevel.colorOf(context.colorScheme);
+    final bg = fill ?? nextLevel.colorOf(scheme, m3: isM3);
+    final effectiveRadius = isM3 && radius == AppCorner.lg
+        ? M3Corner.md
+        : radius;
+    final side = isM3 && bg.a < 0.999
+        ? BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.25))
+        : BorderSide.none;
     final padded = SurfaceScope(
       level: nextLevel,
       child: Padding(padding: padding, child: child),
@@ -837,22 +876,28 @@ class FrostedCard extends StatelessWidget {
       child: onPressed != null || onLongPress != null
           ? FrostedTapSurface(
               fill: bg,
-              radius: radius,
+              radius: effectiveRadius,
               onPressed: onPressed,
               onLongPress: onLongPress,
-              child: padded,
+              child: side == BorderSide.none
+                  ? padded
+                  : DecoratedBox(
+                      decoration: ShapeDecoration(
+                        shape: styleShape(context, effectiveRadius, side: side),
+                      ),
+                      child: padded,
+                    ),
             )
           : Container(
               decoration: ShapeDecoration(
                 color: bg,
-                shape: RoundedSuperellipseBorder(
-                  borderRadius: BorderRadius.circular(context.corner(radius)),
-                ),
+                shape: styleShape(context, effectiveRadius, side: side),
               ),
               child: padded,
             ),
     );
-    if (onPressed == null && onLongPress == null) return inner;
+    // 信息流克制易读：M3 模式下不做卡片整体弹性缩放。
+    if (isM3 || (onPressed == null && onLongPress == null)) return inner;
     return PressScale(scale: pressScale, child: inner);
   }
 }
@@ -976,7 +1021,10 @@ class FrostedLoading extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const ActivityIndicator(size: 24),
+          if (context.isM3)
+            const ExpressiveLoadingIndicator(size: 36)
+          else
+            const ActivityIndicator(size: 24),
           if (label != null) ...[
             const SizedBox(height: 10),
             Text(
@@ -1024,6 +1072,33 @@ class FrostedSettingsGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isM3 = context.isM3;
+    final scheme = context.colorScheme;
+    if (isM3) {
+      final rowFill = fill ?? scheme.surfaceContainer;
+      final side = rowFill.a < 0.999
+          ? BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.25))
+          : BorderSide.none;
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < children.length; i++) ...[
+              if (i > 0) const SizedBox(height: 2),
+              _M3SegmentedRow(
+                index: i,
+                count: children.length,
+                fill: rowFill,
+                side: side,
+                child: children[i],
+              ),
+            ],
+          ],
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14),
       child: FrostedCard(
@@ -1047,6 +1122,55 @@ class FrostedSettingsGroup extends StatelessWidget {
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// M3 Expressive 分段圆角列表行：外 16dp / 内 4dp，按压时内角弹性形变至 12dp。
+class _M3SegmentedRow extends StatefulWidget {
+  const _M3SegmentedRow({
+    required this.index,
+    required this.count,
+    required this.fill,
+    required this.side,
+    required this.child,
+  });
+
+  final int index;
+  final int count;
+  final Color fill;
+  final BorderSide side;
+  final Widget child;
+
+  @override
+  State<_M3SegmentedRow> createState() => _M3SegmentedRowState();
+}
+
+class _M3SegmentedRowState extends State<_M3SegmentedRow> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final shape = m3SegmentedRowShape(
+      context,
+      index: widget.index,
+      count: widget.count,
+      pressed: _pressed,
+    ).copyWith(side: widget.side);
+    return Listener(
+      onPointerDown: (_) => setState(() => _pressed = true),
+      onPointerUp: (_) => setState(() => _pressed = false),
+      onPointerCancel: (_) => setState(() => _pressed = false),
+      child: AnimatedContainer(
+        duration: context.motionDuration(M3Motion.fastSpatialDuration),
+        curve: M3Motion.springCurve(
+          M3Motion.fastSpatial,
+          M3Motion.fastSpatialDuration,
+        ),
+        decoration: ShapeDecoration(color: widget.fill, shape: shape),
+        clipBehavior: Clip.antiAlias,
+        child: widget.child,
       ),
     );
   }

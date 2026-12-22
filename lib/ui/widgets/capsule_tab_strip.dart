@@ -336,6 +336,29 @@ class _CapsuleTabStripState<T> extends State<CapsuleTabStrip<T>>
     final baseStyle = AppTextStyle.subheadline.of(context);
     final scaler = MediaQuery.textScalerOf(context);
     final index = _index;
+    final isM3 = context.isM3;
+
+    if (isM3) {
+      return SizedBox(
+        height: 40,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 2),
+          itemCount: widget.tabs.length,
+          separatorBuilder: (_, _) => const SizedBox(width: 8),
+          itemBuilder: (context, i) {
+            final tab = widget.tabs[i];
+            final selected = i == index;
+            return FilterChip(
+              label: tab.label,
+              selected: selected,
+              showCheckmark: selected && tab.onMenuTap == null,
+              onSelected: (_) => _onSelect(i),
+            );
+          },
+        ),
+      );
+    }
 
     Widget strip = LayoutBuilder(
       builder: (context, constraints) {

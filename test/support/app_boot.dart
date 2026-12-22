@@ -23,17 +23,24 @@ export 'package:tieba_frosted/data/settings.dart';
 /// 画布默认 800×600 的短边正好 600，会按平板渲染成只带图标的侧栏；主题与滚动
 /// 相关的断言都按手机形态写，所以这里钉死尺寸。[size] 只是逻辑尺寸（dpr 固定
 /// 为 1），要验平板形态就传 1097×617 这种短边 ≥ 600 的尺寸。
+///
+/// [launches] 模拟进程入口已经跑过几次 `registerLaunch()`：默认 0 次，也就是
+/// 「启动计数没动过」的老启动态，既有用例因此完全不受「求 Star」页影响。
 Future<FrostedSettings> bootFrostedApp(
   WidgetTester tester, {
   Map<String, Object> prefs = const {},
   Size size = const Size(412, 915),
+  int launches = 0,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
-  SharedPreferences.setMockInitialValues(prefs);
+  SharedPreferences.setMockInitialValues({'v2_welcome_shown': true, ...prefs});
   final sp = await SharedPreferences.getInstance();
   final settings = FrostedSettings(sp);
+  for (var i = 0; i < launches; i++) {
+    settings.registerLaunch();
+  }
   final db = LocalDb.inMemory();
   final cookies = CookieVault();
   final store = FrostedStore(db: db, prefs: sp, cookies: cookies);

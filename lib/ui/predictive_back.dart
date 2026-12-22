@@ -1,99 +1,68 @@
-import 'package:flutter/services.dart' show PredictiveBackEvent;
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/predictive_back.dart' as prism;
 import 'package:provider/provider.dart';
 
+import '../core/platform.dart';
 import '../data/settings.dart';
 
-/// 把 Android 14+ 的预测性返回手势接到当前路由的动画上。
-///
-/// Flutter 的 [TransitionRoute] 本身已经实现了「手势进度 → 路由动画」
-/// （`handleStartBackGesture` / `handleUpdateBackGestureProgress` …），但只有
-/// [PageTransitionsBuilder] 会去监听系统事件。本项目的转场来自 prism_ui 的
-/// `CardPageRoute`，不走主题里的 builder，所以这里补一个监听者：把手势进度
-/// 直接喂给当前路由，被滑走的卡片就会跟手，松手时按普通 pop / 回弹收尾。
-///
-/// 只在最上层、且允许手势返回的路由（`dragBack: false` 的页面会返回 false）
-/// 上接管；系统返回键这类非手势事件交回框架走普通 pop。
-class PredictiveBackHost extends StatefulWidget {
+/// 与 Android `MainActivity` 协作，在 ColorOS / HyperOS / OriginOS 等可能
+/// 不派发 `onBackStarted` / `onBackProgressed` 的国产 ROM 上启用可自动退让的
+/// 左边缘 200dp 拇指区手势避让，使页内跟手返回（缩放 / 圆角 / 侧移）可用。
+abstract final class PredictiveBackCompat {
+  static const MethodChannel _channel = MethodChannel(
+    'frosted/predictive_back',
+  );
+  static bool? _lastEnabled;
+  static bool? _lastCanPop;
+  static bool _reportedNative = false;
+
+  static void sync({required bool enabled, required bool canPop}) {
+    if (!frostedIsAndroid) return;
+    if (_lastEnabled == enabled && _lastCanPop == canPop) return;
+    _lastEnabled = enabled;
+    _lastCanPop = canPop;
+    unawaited(
+      _channel
+          .invokeMethod<void>('setState', {
+            'enabled': enabled,
+            'canPop': canPop,
+          })
+          .catchError((Object _) {}),
+    );
+  }
+
+  /// 一旦收到系统下发的真实非零返回进度，立即通知原生侧撤销边缘避让。
+  static void reportNativeProgress() {
+    if (!frostedIsAndroid || _reportedNative) return;
+    _reportedNative = true;
+    unawaited(
+      _channel
+          .invokeMethod<void>('nativeProgressDetected')
+          .catchError((Object _) {}),
+    );
+  }
+}
+
+/// 复用 `prism_ui` 统一 Android 14+ 预测性返回宿主，并自动绑定 TiebaFrosted 设置开关。
+class PredictiveBackHost extends StatelessWidget {
   const PredictiveBackHost({super.key, required this.child, this.enabled});
 
   final Widget child;
 
-  /// 为空时跟随设置里的「预测性返回手势」开关（每次手势都重新读，改完立刻生效）。
+  /// 为空时跟随设置里的「预测性返回手势」开关。
   final bool? enabled;
 
   @override
-  State<PredictiveBackHost> createState() => _PredictiveBackHostState();
-}
-
-class _PredictiveBackHostState extends State<PredictiveBackHost>
-    with WidgetsBindingObserver {
-  ModalRoute<dynamic>? _route;
-  bool _gestureActive = false;
-
-  bool get _enabled =>
-      widget.enabled ??
-      (context.read<FrostedSettings?>()?.predictiveBack ?? true);
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
+  Widget build(BuildContext context) {
+    return prism.PredictiveBackHost(
+      enabled: enabled,
+      enabledResolver: (ctx) =>
+          ctx.read<FrostedSettings?>()?.predictiveBack ?? true,
+      onNativeBackProgress: PredictiveBackCompat.reportNativeProgress,
+      child: child,
+    );
   }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // 回调发生在 build 之外，先把路由缓存下来，免得在那里取 InheritedWidget。
-    _route = ModalRoute.of(context);
-  }
-
-  @override
-  void dispose() {
-    if (_gestureActive) {
-      _gestureActive = false;
-      _route?.handleCancelBackGesture();
-    }
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
-  }
-
-  @override
-  bool handleStartBackGesture(PredictiveBackEvent backEvent) {
-    final route = _route;
-    if (route == null ||
-        backEvent.isButtonEvent ||
-        !_enabled ||
-        !route.isCurrent ||
-        !route.popGestureEnabled) {
-      return false;
-    }
-    _gestureActive = true;
-    // 手势进度是「已返回多少」，路由动画是「页面还在多少」，两者互补。
-    route.handleStartBackGesture(progress: 1 - backEvent.progress);
-    return true;
-  }
-
-  @override
-  void handleUpdateBackGestureProgress(PredictiveBackEvent backEvent) {
-    if (!_gestureActive) return;
-    _route?.handleUpdateBackGestureProgress(progress: 1 - backEvent.progress);
-  }
-
-  @override
-  void handleCommitBackGesture() {
-    if (!_gestureActive) return;
-    _gestureActive = false;
-    _route?.handleCommitBackGesture();
-  }
-
-  @override
-  void handleCancelBackGesture() {
-    if (!_gestureActive) return;
-    _gestureActive = false;
-    _route?.handleCancelBackGesture();
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.child;
 }

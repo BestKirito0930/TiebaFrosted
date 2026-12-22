@@ -8,8 +8,11 @@ import 'package:prism_ui/l10n.dart';
 import 'package:prism_ui/color.dart';
 import 'package:prism_ui/context.dart';
 import 'package:prism_ui/inherited.dart';
+import 'package:prism_ui/motion.dart';
 import 'package:prism_ui/navigator.dart';
 import 'package:prism_ui/shape.dart';
+import 'package:prism_ui/surface.dart';
+import 'package:prism_ui/theme_data.dart';
 import 'package:prism_ui/view_scope.dart';
 
 import 'form_sheet.dart';
@@ -290,5 +293,193 @@ class _SnapSheetHomeState extends State<_SnapSheetHome> {
       WidgetsBinding.instance.addPostFrameCallback((_) => widget.onCross());
     }
     return widget.child;
+  }
+}
+
+/// Material 3 Expressive `ModalBottomSheet`（`surfaceContainerLow`、顶角 28dp、
+/// `32×4dp` Drag Handle、32% `scrim`、键盘避让与下滑关闭）。
+Future<T?> showM3ModalBottomSheet<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  bool isDismissible = true,
+  bool showDragHandle = true,
+  double maxWidth = 640.0,
+}) {
+  return Navigator.of(context, rootNavigator: true).push<T>(
+    _M3ModalBottomSheetRoute<T>(
+      builder: builder,
+      barrierColor: context.colorScheme.m3Scrim,
+      barrierDismissible: isDismissible,
+      barrierLabel: UiLocalizations.of(context).close,
+      showDragHandle: showDragHandle,
+      maxWidth: maxWidth,
+    ),
+  );
+}
+
+class _M3ModalBottomSheetRoute<T> extends PopupRoute<T> {
+  _M3ModalBottomSheetRoute({
+    required this.builder,
+    required this.barrierColor,
+    required this.barrierDismissible,
+    required this.barrierLabel,
+    required this.showDragHandle,
+    required this.maxWidth,
+  });
+
+  final WidgetBuilder builder;
+  @override
+  final Color barrierColor;
+  @override
+  final bool barrierDismissible;
+  @override
+  final String barrierLabel;
+  final bool showDragHandle;
+  final double maxWidth;
+
+  @override
+  Duration get transitionDuration => M3Motion.defaultSpatialDuration;
+
+  @override
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 240);
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) {
+    final scheme = context.colorScheme;
+    final mq = MediaQuery.of(context);
+    final disable = context.disableAnimations;
+    final curved = CurvedAnimation(
+      parent: animation,
+      curve: disable
+          ? Curves.linear
+          : M3Motion.springCurve(
+              M3Motion.defaultSpatial,
+              M3Motion.defaultSpatialDuration,
+            ),
+      reverseCurve: Easing.standardAccelerate,
+    );
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: Padding(
+        padding: EdgeInsets.only(bottom: mq.viewInsets.bottom),
+        child: AnimatedBuilder(
+          animation: curved,
+          builder: (context, child) {
+            final t = disable ? 1.0 : curved.value;
+            return FractionalTranslation(
+              translation: Offset(0, 1 - t),
+              child: child,
+            );
+          },
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: maxWidth,
+              maxHeight: mq.size.height * 0.9,
+            ),
+            child: Surface(
+              color: scheme.surfaceContainerLow,
+              shape: const RoundedRectangleBorder(
+                borderRadius: BorderRadius.vertical(
+                  top: Radius.circular(M3Corner.xl),
+                ),
+              ),
+              elevation: 3,
+              clipBehavior: Clip.antiAlias,
+              child: _M3SheetDragWrapper(
+                dismissible: barrierDismissible,
+                showDragHandle: showDragHandle,
+                child: SafeArea(
+                  top: false,
+                  child: Builder(builder: builder),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _M3SheetDragWrapper extends StatefulWidget {
+  const _M3SheetDragWrapper({
+    required this.dismissible,
+    required this.showDragHandle,
+    required this.child,
+  });
+
+  final bool dismissible;
+  final bool showDragHandle;
+  final Widget child;
+
+  @override
+  State<_M3SheetDragWrapper> createState() => _M3SheetDragWrapperState();
+}
+
+class _M3SheetDragWrapperState extends State<_M3SheetDragWrapper> {
+  double _dragOffset = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    final handle = widget.showDragHandle
+        ? Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              child: Container(
+                width: 32,
+                height: 4,
+                decoration: ShapeDecoration(
+                  color: scheme.onSurfaceVariant.withValues(alpha: 0.4),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(M3Corner.full),
+                  ),
+                ),
+              ),
+            ),
+          )
+        : const SizedBox.shrink();
+
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (widget.showDragHandle)
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onVerticalDragUpdate: widget.dismissible
+                ? (d) {
+                    if (d.delta.dy > 0 || _dragOffset > 0) {
+                      setState(
+                        () => _dragOffset = math.max(
+                          0,
+                          _dragOffset + d.delta.dy,
+                        ),
+                      );
+                    }
+                  }
+                : null,
+            onVerticalDragEnd: widget.dismissible
+                ? (d) {
+                    if (_dragOffset > 96 ||
+                        (d.primaryVelocity ?? 0) > 650) {
+                      Navigator.of(context).maybePop();
+                    } else {
+                      setState(() => _dragOffset = 0);
+                    }
+                  }
+                : null,
+            child: handle,
+          ),
+        Flexible(child: widget.child),
+      ],
+    );
+
+    if (_dragOffset <= 0) return content;
+    return Transform.translate(offset: Offset(0, _dragOffset), child: content);
   }
 }

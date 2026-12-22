@@ -198,6 +198,228 @@ class _MePageState extends State<MePage> {
       fallback: scheme.primary,
     );
 
+    final isM3 = context.isM3;
+    if (isM3) {
+      return PrismScaffold(
+        bar: const ZeroAppBar(),
+        body: ChromeScrollListener(
+          onHiddenChanged: chrome.setHidden,
+          enabled: context.select<FrostedSettings, bool>(
+            (s) => s.chromeHidesOnScroll,
+          ),
+          child: FrostedRefresh(
+            topInset: topInset + 12,
+            onRefresh: _loadProfile,
+            child: CustomScrollView(
+              key: const ValueKey('me-page-scroll'),
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: [
+                M3CollapsingAppBarSliver(
+                  title: '我的',
+                  size: M3AppBarSize.large,
+                  actions: [
+                    IconButton(
+                      onPressed: () => openSettings(context),
+                      tooltip: '设置',
+                      icon: const GlyphIcon(FrostedGlyphs.wrench, size: 22),
+                    ),
+                  ],
+                ),
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(0, 4, 0, dockInset + 24),
+                  sliver: SliverList.list(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        child: _ProfileCard(
+                          key: _cardKey,
+                          displayName: displayName,
+                          sex: user?.sex ?? 0,
+                          atUserName: user?.atUserName ?? '',
+                          tbAge: user?.tbAge ?? '',
+                          avatarUrl: avatar,
+                          palette: palette,
+                          onAvatarTap: avatar.isEmpty
+                              ? null
+                              : () => openAvatarViewer(
+                                  context,
+                                  portrait: avatar,
+                                ),
+                          onAvatarLongPress: () async {
+                            final next = await changeAvatar(context);
+                            if (next == null || !mounted) return;
+                            unawaited(_loadProfile());
+                          },
+                          onEdit: user == null
+                              ? null
+                              : () async {
+                                  await openEditProfile(context, user: user);
+                                  if (mounted) unawaited(_loadProfile());
+                                },
+                          stats: [
+                            _ProfileStat(
+                              label: '关注',
+                              value: formatCount(user?.concernNum ?? 0),
+                              onTap: () => openFollowList(
+                                context,
+                                uid: uid,
+                                title: '我的关注',
+                              ),
+                            ),
+                            _ProfileStat(
+                              label: '粉丝',
+                              value: formatCount(user?.fansNum ?? 0),
+                              onTap: () => openFollowList(
+                                context,
+                                uid: uid,
+                                isFans: true,
+                                title: '我的粉丝',
+                              ),
+                            ),
+                            _ProfileStat(
+                              label: '贴吧',
+                              value: formatCount(user?.myLikeNum ?? 0),
+                              onTap: () => openUserLikeForum(
+                                context,
+                                uid: uid,
+                                title: '我关注的吧',
+                              ),
+                            ),
+                            _ProfileStat(
+                              label: '帖子',
+                              value: formatCount(user?.postNum ?? 0),
+                              onTap: () => openUserPost(
+                                context,
+                                uid: uid,
+                                title: '我的帖子',
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (_loading && user == null)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 8),
+                          child: FrostedLoading(),
+                        ),
+                      const FrostedSectionTitle('我的内容'),
+                      FrostedSettingsGroup(
+                        children: [
+                          FrostedListRow(
+                            leading: const GlyphIcon(
+                              FrostedGlyphs.bookmark,
+                              size: 19,
+                            ),
+                            title: const Text('我的收藏'),
+                            trailing: const GlyphIcon(
+                              Glyphs.chevronForward,
+                              size: 16,
+                            ),
+                            onPressed: () => openThreadStore(context),
+                          ),
+                          FrostedListRow(
+                            leading: const GlyphIcon(
+                              FrostedGlyphs.clock,
+                              size: 19,
+                            ),
+                            title: const Text('浏览历史'),
+                            trailing: const GlyphIcon(
+                              Glyphs.chevronForward,
+                              size: 16,
+                            ),
+                            onPressed: () => openHistory(context),
+                          ),
+                          FrostedListRow(
+                            leading: const GlyphIcon(
+                              FrostedGlyphs.draft,
+                              size: 19,
+                            ),
+                            title: const Text('草稿箱'),
+                            subtitle: const Text('发帖、回帖与私信自动暂存'),
+                            trailing: const GlyphIcon(
+                              Glyphs.chevronForward,
+                              size: 16,
+                            ),
+                            onPressed: () => openDrafts(context),
+                          ),
+                          FrostedListRow(
+                            leading: const GlyphIcon(
+                              FrostedGlyphs.calendarCheck,
+                              size: 19,
+                            ),
+                            title: const Text('一键签到'),
+                            trailing: const GlyphIcon(
+                              Glyphs.chevronForward,
+                              size: 16,
+                            ),
+                            onPressed: () => openSettingsOkSign(context),
+                          ),
+                        ],
+                      ),
+                      const FrostedSectionTitle('账号与设置'),
+                      FrostedSettingsGroup(
+                        children: [
+                          FrostedListRow(
+                            leading: const GlyphIcon(
+                              FrostedGlyphs.person,
+                              size: 19,
+                            ),
+                            title: const Text('多账号管理'),
+                            subtitle: Text('已保存 $accountsCount 个账号'),
+                            trailing: const GlyphIcon(
+                              Glyphs.chevronForward,
+                              size: 16,
+                            ),
+                            onPressed: () => openSettingsAccount(context),
+                          ),
+                          FrostedListRow(
+                            leading: const GlyphIcon(
+                              FrostedGlyphs.palette,
+                              size: 19,
+                            ),
+                            title: const Text('外观与 MD Glass'),
+                            trailing: const GlyphIcon(
+                              Glyphs.chevronForward,
+                              size: 16,
+                            ),
+                            onPressed: () => openSettingsTheme(context),
+                          ),
+                          FrostedListRow(
+                            leading: const GlyphIcon(
+                              FrostedGlyphs.shield,
+                              size: 19,
+                            ),
+                            title: const Text('屏蔽规则'),
+                            trailing: const GlyphIcon(
+                              Glyphs.chevronForward,
+                              size: 16,
+                            ),
+                            onPressed: () => openSettingsBlock(context),
+                          ),
+                          FrostedListRow(
+                            leading: const GlyphIcon(
+                              FrostedGlyphs.wrench,
+                              size: 19,
+                            ),
+                            title: const Text('全部设置'),
+                            trailing: const GlyphIcon(
+                              Glyphs.chevronForward,
+                              size: 16,
+                            ),
+                            onPressed: () => openSettings(context),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     return PrismScaffold(
       bar: const ZeroAppBar(),
       body: ChromeScrollListener(
@@ -425,7 +647,7 @@ class _MePageState extends State<MePage> {
                                         FrostedGlyphs.palette,
                                         size: 19,
                                       ),
-                                      title: const Text('外观与液态玻璃'),
+                                      title: const Text('外观与 MD Glass'),
                                       trailing: const GlyphIcon(
                                         Glyphs.chevronForward,
                                         size: 16,
@@ -531,20 +753,10 @@ class _ProfileCard extends StatelessWidget {
     final age = tbAge.trim();
     final ageText = age.isEmpty ? '' : (age.endsWith('年') ? age : '$age年');
 
-    return GlassPanel(
-      radius: AppCorner.xxl,
-      accent: palette.seed,
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-      shadows: [
-        BoxShadow(
-          color: palette.variant(saturation: 0.5, alpha: dark ? 0.26 : 0.10),
-          blurRadius: 36,
-          offset: const Offset(0, 12),
-        ),
-      ],
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+    final isM3 = context.isM3;
+    final cardContent = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
           Row(
             children: [
               _HaloAvatar(
@@ -660,7 +872,29 @@ class _ProfileCard extends StatelessWidget {
             ],
           ),
         ],
-      ),
+    );
+    if (isM3) {
+      return Container(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+        decoration: ShapeDecoration(
+          color: scheme.surfaceContainerHigh,
+          shape: styleShape(context, M3Corner.lg),
+        ),
+        child: cardContent,
+      );
+    }
+    return GlassPanel(
+      radius: AppCorner.xxl,
+      accent: palette.seed,
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+      shadows: [
+        BoxShadow(
+          color: palette.variant(saturation: 0.5, alpha: dark ? 0.26 : 0.10),
+          blurRadius: 36,
+          offset: const Offset(0, 12),
+        ),
+      ],
+      child: cardContent,
     );
   }
 }
@@ -897,7 +1131,7 @@ class _GuestMeView extends StatelessWidget {
                                 FrostedGlyphs.palette,
                                 size: 19,
                               ),
-                              title: const Text('外观与液态玻璃'),
+                              title: const Text('外观与 MD Glass'),
                               trailing: const GlyphIcon(
                                 Glyphs.chevronForward,
                                 size: 16,

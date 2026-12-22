@@ -88,7 +88,7 @@ class SubPostTile extends StatelessWidget {
     ]);
 
     return FrostedCard(
-      fill: monetSubPostSurface(scheme, context.surfaceLevel.next),
+      fill: monetSubPostSurface(scheme, context.surfaceLevel.next, isM3: context.isM3),
       onPressed: onReplyTap,
       onLongPress: onLongPress,
       child: Row(

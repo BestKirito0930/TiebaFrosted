@@ -8,30 +8,128 @@ import 'package:prism_ui/hct/hct.dart';
 import 'package:prism_ui/hct/material_dynamic_colors.dart';
 import 'package:prism_ui/hct/tonal_palette.dart';
 import 'package:prism_ui/theme_data.dart';
+import 'package:prism_ui/ui_style.dart';
 
+/// 配色方案枚举。
+///
+/// 原有 `0..3` 顺序严格保持兼容老键 `color_style`；
+/// `4..5` 为 MD Glass 2.0 新增的 M3 Expressive / Fidelity 动态色变体。
 enum ColorStyle {
   vivid,
   tinted,
   soft,
-  monochrome;
+  monochrome,
+  expressive,
+  fidelity;
 
-  Variant get _variant => switch (this) {
-    vivid || tinted => Variant.content,
+  Variant variantFor({UiStyle uiStyle = UiStyle.prism}) => switch (this) {
+    vivid => uiStyle == UiStyle.material3 ? Variant.vibrant : Variant.content,
+    tinted => uiStyle == UiStyle.material3 ? Variant.tonalSpot : Variant.content,
     soft => Variant.tonalSpot,
     monochrome => Variant.monochrome,
+    expressive => Variant.expressive,
+    fidelity => Variant.fidelity,
   };
 }
 
 /// `.agents/surfaces.md` explains why each role this replaces leaves
-/// Material's value.
+/// Material's value under [UiStyle.prism]. Under [UiStyle.material3] this
+/// outputs the pure HCT Material 3 Expressive tonal scheme directly.
 ColorScheme seededColorScheme({
   required Color seedColor,
   required Brightness brightness,
   ColorStyle style = ColorStyle.vivid,
+  UiStyle uiStyle = UiStyle.prism,
+  double contrastLevel = 0.0,
+  bool pureBlack = false,
 }) {
   final dark = brightness == Brightness.dark;
   final source = Hct.fromInt(seedColor.toARGB32());
-  final scheme = _dynamicScheme(source, dark, style);
+  final scheme = _dynamicScheme(
+    source,
+    dark,
+    style,
+    uiStyle: uiStyle,
+    contrastLevel: contrastLevel,
+  );
+  Color role(DynamicColor color) => Color(color.getArgb(scheme));
+
+  if (uiStyle == UiStyle.material3) {
+    final tint = style == ColorStyle.tinted
+        ? min(source.chroma / _tintDivisor, _maxTintChroma)
+        : null;
+    Color m3Neutral(DynamicColor color) {
+      if (tint == null) return role(color);
+      final palette = color.palette(scheme);
+      return Color(
+        Hct.from(palette.hue, max(palette.chroma, tint), color.getTone(scheme))
+            .toInt(),
+      );
+    }
+
+    final primaryColor = role(MaterialDynamicColors.primary);
+    final raw = ColorScheme(
+      brightness: brightness,
+      primary: primaryColor,
+      onPrimary: role(MaterialDynamicColors.onPrimary),
+      surfaceTint: primaryColor,
+      primaryContainer: role(MaterialDynamicColors.primaryContainer),
+      onPrimaryContainer: role(MaterialDynamicColors.onPrimaryContainer),
+      primaryFixed: role(MaterialDynamicColors.primaryFixed),
+      primaryFixedDim: role(MaterialDynamicColors.primaryFixedDim),
+      onPrimaryFixed: role(MaterialDynamicColors.onPrimaryFixed),
+      onPrimaryFixedVariant: role(MaterialDynamicColors.onPrimaryFixedVariant),
+      secondary: role(MaterialDynamicColors.secondary),
+      onSecondary: role(MaterialDynamicColors.onSecondary),
+      secondaryContainer: role(MaterialDynamicColors.secondaryContainer),
+      onSecondaryContainer: role(MaterialDynamicColors.onSecondaryContainer),
+      secondaryFixed: role(MaterialDynamicColors.secondaryFixed),
+      secondaryFixedDim: role(MaterialDynamicColors.secondaryFixedDim),
+      onSecondaryFixed: role(MaterialDynamicColors.onSecondaryFixed),
+      onSecondaryFixedVariant: role(
+        MaterialDynamicColors.onSecondaryFixedVariant,
+      ),
+      tertiary: role(MaterialDynamicColors.tertiary),
+      onTertiary: role(MaterialDynamicColors.onTertiary),
+      tertiaryContainer: role(MaterialDynamicColors.tertiaryContainer),
+      onTertiaryContainer: role(MaterialDynamicColors.onTertiaryContainer),
+      tertiaryFixed: role(MaterialDynamicColors.tertiaryFixed),
+      tertiaryFixedDim: role(MaterialDynamicColors.tertiaryFixedDim),
+      onTertiaryFixed: role(MaterialDynamicColors.onTertiaryFixed),
+      onTertiaryFixedVariant: role(
+        MaterialDynamicColors.onTertiaryFixedVariant,
+      ),
+      error: role(MaterialDynamicColors.error),
+      onError: role(MaterialDynamicColors.onError),
+      errorContainer: role(MaterialDynamicColors.errorContainer),
+      onErrorContainer: role(MaterialDynamicColors.onErrorContainer),
+      outline: role(MaterialDynamicColors.outline),
+      onSurface: role(MaterialDynamicColors.onSurface),
+      onSurfaceVariant: role(MaterialDynamicColors.onSurfaceVariant),
+      inverseSurface: role(MaterialDynamicColors.inverseSurface),
+      onInverseSurface: role(MaterialDynamicColors.inverseOnSurface),
+      inversePrimary: role(MaterialDynamicColors.inversePrimary),
+      shadow: role(MaterialDynamicColors.shadow),
+      scrim: role(MaterialDynamicColors.scrim),
+      surface: m3Neutral(MaterialDynamicColors.surface),
+      surfaceBright: m3Neutral(MaterialDynamicColors.surfaceBright),
+      surfaceDim: m3Neutral(MaterialDynamicColors.surfaceDim),
+      surfaceContainerLowest: m3Neutral(
+        MaterialDynamicColors.surfaceContainerLowest,
+      ),
+      surfaceContainerLow: m3Neutral(MaterialDynamicColors.surfaceContainerLow),
+      surfaceContainer: m3Neutral(MaterialDynamicColors.surfaceContainer),
+      surfaceContainerHigh: m3Neutral(
+        MaterialDynamicColors.surfaceContainerHigh,
+      ),
+      surfaceContainerHighest: m3Neutral(
+        MaterialDynamicColors.surfaceContainerHighest,
+      ),
+      outlineVariant: role(MaterialDynamicColors.outlineVariant),
+    );
+    return pureBlack && dark ? raw.toPureBlack(true, m3: true) : raw;
+  }
+
   final primary = scheme.primaryPalette;
   final container = TonalPalette.of(
     primary.hue,
@@ -51,15 +149,16 @@ ColorScheme seededColorScheme({
     );
   }
 
-  Color role(DynamicColor color) => Color(color.getArgb(scheme));
-
   final paperChroma = dark ? _surfaceChroma : _paperChroma;
   final accent = switch (style) {
     ColorStyle.vivid || ColorStyle.tinted => _accent(seedColor, source, dark),
-    ColorStyle.soft || ColorStyle.monochrome => null,
+    ColorStyle.soft ||
+    ColorStyle.monochrome ||
+    ColorStyle.expressive ||
+    ColorStyle.fidelity => null,
   };
   final primaryColor = accent?.primary ?? role(MaterialDynamicColors.primary);
-  return ColorScheme(
+  final prism = ColorScheme(
     brightness: brightness,
     primary: primaryColor,
     onPrimary: accent?.onPrimary ?? role(MaterialDynamicColors.onPrimary),
@@ -134,6 +233,7 @@ ColorScheme seededColorScheme({
     ),
     outlineVariant: neutral(MaterialDynamicColors.outlineVariant, 4),
   );
+  return pureBlack && dark ? prism.toPureBlack(true) : prism;
 }
 
 const _surfaceChroma = 3.0;
@@ -191,34 +291,61 @@ DynamicScheme? _lastScheme;
 // Palettes do not depend on brightness, and a seed's light and dark schemes
 // are built one after the other, so the second takes the first one's rather
 // than running the content variant's temperature analysis again.
-DynamicScheme _dynamicScheme(Hct source, bool dark, ColorStyle style) {
+DynamicScheme _dynamicScheme(
+  Hct source,
+  bool dark,
+  ColorStyle style, {
+  UiStyle uiStyle = UiStyle.prism,
+  double contrastLevel = 0.0,
+}) {
+  final variant = style.variantFor(uiStyle: uiStyle);
   final last = _lastScheme;
   final scheme =
       last != null &&
           last.sourceColorArgb == source.toInt() &&
-          last.variant == style._variant
+          last.variant == variant &&
+          last.contrastLevel == contrastLevel
       ? DynamicScheme(
           sourceColorHct: source,
           variant: last.variant,
           isDark: dark,
+          contrastLevel: contrastLevel,
           primaryPalette: last.primaryPalette,
           secondaryPalette: last.secondaryPalette,
           tertiaryPalette: last.tertiaryPalette,
           neutralPalette: last.neutralPalette,
           neutralVariantPalette: last.neutralVariantPalette,
         )
-      : switch (style) {
-          ColorStyle.vivid || ColorStyle.tinted => DynamicScheme.content(
+      : switch (variant) {
+          Variant.content => DynamicScheme.content(
             sourceColorHct: source,
             isDark: dark,
+            contrastLevel: contrastLevel,
           ),
-          ColorStyle.soft => DynamicScheme.tonalSpot(
+          Variant.tonalSpot => DynamicScheme.tonalSpot(
             sourceColorHct: source,
             isDark: dark,
+            contrastLevel: contrastLevel,
           ),
-          ColorStyle.monochrome => DynamicScheme.monochrome(
+          Variant.monochrome => DynamicScheme.monochrome(
             sourceColorHct: source,
             isDark: dark,
+            contrastLevel: contrastLevel,
+          ),
+          Variant.vibrant => DynamicScheme.vibrant(
+            sourceColorHct: source,
+            isDark: dark,
+            contrastLevel: contrastLevel,
+          ),
+          Variant.expressive => DynamicScheme.expressive(
+            sourceColorHct: source,
+            isDark: dark,
+            contrastLevel: contrastLevel,
+          ),
+          Variant.fidelity => DynamicScheme.fidelity(
+            sourceColorHct: source,
+            isDark: dark,
+            contrastLevel: contrastLevel,
           ),
         };
   return _lastScheme = scheme;
@@ -278,6 +405,17 @@ extension ColorExtension on Color {
     );
   }
 
+  Color withTone(double targetTone) {
+    final hct = Hct.fromInt(toARGB32());
+    return Color(
+      Hct.from(
+        hct.hue,
+        hct.chroma,
+        clampDouble(targetTone, 0, 100),
+      ).toInt(),
+    );
+  }
+
   String get hex {
     final value = toARGB32();
     final red = (value >> 16) & 0xFF;
@@ -291,9 +429,22 @@ extension ColorExtension on Color {
 }
 
 extension ColorSchemeExtension on ColorScheme {
-  ColorScheme toPureBlack(bool isPureBlack) {
+  /// AMOLED 纯黑深色模式：M3 下精准落为 0 → 4 → 6 → 11 → 16 五阶容器。
+  ColorScheme toPureBlack(bool isPureBlack, {bool m3 = false}) {
     if (!isPureBlack || brightness != Brightness.dark) {
       return this;
+    }
+    if (m3) {
+      return copyWith(
+        surface: Colors.black,
+        surfaceDim: Colors.black,
+        surfaceContainerLowest: Colors.black,
+        surfaceContainerLow: surfaceContainerLow.withTone(4),
+        surfaceContainer: surfaceContainer.withTone(6),
+        surfaceContainerHigh: surfaceContainerHigh.withTone(11),
+        surfaceContainerHighest: surfaceContainerHighest.withTone(16),
+        surfaceBright: surfaceBright.withTone(18),
+      );
     }
     final shift = surface.tone;
     Color lower(Color color) => color.shiftTone(-shift);
@@ -316,6 +467,9 @@ extension ColorSchemeExtension on ColorScheme {
   /// How far iOS 27 dims behind an alert.
   Color get alertScrim =>
       scrim.withValues(alpha: brightness == Brightness.dark ? 0.48 : 0.2);
+
+  /// Material 3 standard modal scrim (32%).
+  Color get m3Scrim => scrim.withValues(alpha: 0.32);
 
   /// iOS 27's systemRed, which an alert's destructive action takes.
   Color get destructive =>

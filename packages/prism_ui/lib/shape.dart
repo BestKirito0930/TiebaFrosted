@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/app_corners.dart';
 import 'package:prism_ui/input_border.dart';
+import 'package:prism_ui/ui_style.dart';
 
 abstract final class AppCorner {
   static const double none = 0;
@@ -105,6 +107,70 @@ abstract final class AppShape {
 
   static RoundedSuperellipseBorder of(BorderRadius borderRadius) =>
       RoundedSuperellipseBorder(borderRadius: borderRadius);
+}
+
+/// Material 3 Expressive 圆角规范（标准圆角矩形，天然规避超椭圆绘制异常）。
+abstract final class M3Corner {
+  static const double none = 0;
+  static const double xs = 4;
+  static const double sm = 8;
+  static const double md = 12;
+  static const double lg = 16;
+  static const double xl = 28;
+  static const double alert = 28;
+  static const double full = 1000;
+}
+
+/// 按当前 [UiStyle] 返回超椭圆（Prism）或标准圆角矩形（M3）。
+///
+/// 非全胶囊圆角统一乘以 [AppCornerContext.corner] 保持 0%–150% 圆角设置生效。
+OutlinedBorder styleShape(
+  BuildContext context,
+  double baseRadius, {
+  BorderSide side = BorderSide.none,
+  bool isFull = false,
+}) {
+  final m3 = UiStyleScope.of(context) == UiStyle.material3;
+  final radius = isFull ? AppCorner.full : context.corner(baseRadius);
+  final borderRadius = BorderRadius.circular(radius);
+  return m3
+      ? RoundedRectangleBorder(borderRadius: borderRadius, side: side)
+      : RoundedSuperellipseBorder(borderRadius: borderRadius, side: side);
+}
+
+OutlinedBorder styleShapeVertical(
+  BuildContext context, {
+  double top = 0,
+  double bottom = 0,
+  BorderSide side = BorderSide.none,
+}) {
+  final m3 = UiStyleScope.of(context) == UiStyle.material3;
+  final borderRadius = BorderRadius.vertical(
+    top: Radius.circular(context.corner(top)),
+    bottom: Radius.circular(context.corner(bottom)),
+  );
+  return m3
+      ? RoundedRectangleBorder(borderRadius: borderRadius, side: side)
+      : RoundedSuperellipseBorder(borderRadius: borderRadius, side: side);
+}
+
+/// M3 Expressive 分段圆角卡片行形状：外角 16dp、内角 4dp，按压时内角形变至 12dp。
+RoundedRectangleBorder m3SegmentedRowShape(
+  BuildContext context, {
+  required int index,
+  required int count,
+  bool pressed = false,
+}) {
+  final outer = context.corner(M3Corner.lg);
+  final inner = context.corner(pressed ? M3Corner.md : M3Corner.xs);
+  final isFirst = index == 0;
+  final isLast = index == count - 1;
+  return RoundedRectangleBorder(
+    borderRadius: BorderRadius.vertical(
+      top: Radius.circular(isFirst ? outer : inner),
+      bottom: Radius.circular(isLast ? outer : inner),
+    ),
+  );
 }
 
 class AppInputBorder extends InputBorder {

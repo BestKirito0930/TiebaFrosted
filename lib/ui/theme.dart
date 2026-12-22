@@ -113,15 +113,23 @@ ThemeData frostedTheme({
   required Brightness brightness,
   required int accentArgb,
   ColorStyle style = ColorStyle.soft,
+  UiStyle uiStyle = UiStyle.prism,
+  double contrastLevel = 0.0,
+  bool pureBlack = false,
   Color? exactAccent,
   bool backdrop = false,
 }) {
+  final isM3 = uiStyle == UiStyle.material3;
   var scheme = seededColorScheme(
     seedColor: Color(accentArgb),
     brightness: brightness,
     style: style,
+    uiStyle: uiStyle,
+    contrastLevel: contrastLevel,
+    pureBlack: pureBlack,
   );
-  if (exactAccent != null && style != ColorStyle.monochrome) {
+  // M3 下不再用 exactAccent 强覆盖 primary，避免破坏 primaryContainer / onPrimary 对比度。
+  if (!isM3 && exactAccent != null && style != ColorStyle.monochrome) {
     scheme = scheme.copyWith(
       primary: exactAccent,
       onPrimary: exactAccent.computeLuminance() > 0.55
@@ -131,11 +139,12 @@ ThemeData frostedTheme({
     );
   }
   if (backdrop) {
-    scheme = _withBackdropSurfaces(scheme);
+    scheme = _withBackdropSurfaces(scheme, isM3: isM3);
   }
   return ThemeData(
     colorScheme: scheme,
-    scaffoldBackgroundColor: SurfaceLevel.page.colorOf(scheme),
+    uiStyle: uiStyle,
+    scaffoldBackgroundColor: SurfaceLevel.page.colorOf(scheme, m3: isM3),
     fontFamilyFallback: const [
       'PingFang SC',
       'Noto Sans CJK SC',
@@ -146,10 +155,24 @@ ThemeData frostedTheme({
   );
 }
 
-/// 自定义背景图模式下的半透明表面：页 < 卡片 < 浮层依次更实，保证底图可见且文字清晰。
-ColorScheme _withBackdropSurfaces(ColorScheme scheme) {
+/// 自定义背景图模式下的半透明表面：
+/// - Prism：页 < 卡片 < 浮层依次更实，保证底图可见且文字清晰；
+/// - M3 Expressive：纯半透明 5 阶 Tonal 色阶（72%–92%），不叠加组件级模糊。
+ColorScheme _withBackdropSurfaces(ColorScheme scheme, {bool isM3 = false}) {
   Color a(Color color, double alpha) =>
       color.withValues(alpha: (color.a * alpha).clamp(0.0, 1.0));
+  if (isM3) {
+    return scheme.copyWith(
+      surface: a(scheme.surface, 0.72),
+      surfaceDim: a(scheme.surfaceDim, 0.70),
+      surfaceBright: a(scheme.surfaceBright, 0.88),
+      surfaceContainerLowest: a(scheme.surfaceContainerLowest, 0.66),
+      surfaceContainerLow: a(scheme.surfaceContainerLow, 0.74),
+      surfaceContainer: a(scheme.surfaceContainer, 0.80),
+      surfaceContainerHigh: a(scheme.surfaceContainerHigh, 0.88),
+      surfaceContainerHighest: a(scheme.surfaceContainerHighest, 0.92),
+    );
+  }
   return scheme.copyWith(
     surface: a(scheme.surface, 0.70),
     surfaceDim: a(scheme.surfaceDim, 0.68),
@@ -184,11 +207,17 @@ extension FrostedColors on BuildContext {
 /// 用淡色调、深色主题保持暗调；壁纸 Monet、自定义强调色与色相循环都会通过当前
 /// [ColorScheme] 自动反映到这里。卡片样式与融合样式的楼中楼预览块、楼中楼卡片
 /// 共用同一份算法。
-Color monetSubPostSurface(ColorScheme scheme, SurfaceLevel level) {
-  final base = level.colorOf(scheme);
+Color monetSubPostSurface(
+  ColorScheme scheme,
+  SurfaceLevel level, {
+  bool isM3 = false,
+}) {
+  final base = isM3 ? scheme.surfaceContainerHigh : level.colorOf(scheme);
   final dark = scheme.brightness == Brightness.dark;
   return Color.alphaBlend(
-    scheme.secondaryContainer.withValues(alpha: dark ? 0.36 : 0.42),
+    scheme.secondaryContainer.withValues(
+      alpha: isM3 ? (dark ? 0.24 : 0.28) : (dark ? 0.36 : 0.42),
+    ),
     base,
   );
 }

@@ -6,8 +6,10 @@ import 'package:flutter/widgets.dart';
 import 'adaptive.dart';
 import 'haptics.dart';
 import 'inherited.dart';
+import 'navigation_bar.dart' as m3_nav;
 import 'navigation_dock.dart';
 import 'sidebar.dart';
+import 'ui_style.dart';
 import 'view_scope.dart';
 
 /// A shell that swaps its navigation for the room it has: a dock across the
@@ -30,6 +32,8 @@ class AdaptiveShellScaffold extends StatefulWidget {
     this.railExpanded,
     this.dockWrapper,
     this.dockStyle = NavigationDockStyle.floating,
+    this.floatingActionButton,
+    this.railExpandedWidth,
     this.glassStyle,
     this.tintSelection = false,
     this.capped = true,
@@ -77,6 +81,12 @@ class AdaptiveShellScaffold extends StatefulWidget {
   /// its foot. The sidebar ignores it: a rail is always pinned.
   final NavigationDockStyle dockStyle;
 
+  /// M3 模式下贴底标准栏右上方 / Rail 顶部槽位承接的 FAB。
+  final Widget? floatingActionButton;
+
+  /// M3 展开态侧栏宽度（默认 256dp，桌面可传 280dp）。
+  final double? railExpandedWidth;
+
   final NavigationDockGlassStyle? glassStyle;
   final bool tintSelection;
 
@@ -106,6 +116,58 @@ class _AdaptiveShellScaffoldState extends State<AdaptiveShellScaffold> {
 
   Widget _dock(BuildContext context) {
     final count = widget.destinations.length;
+    if (context.isM3) {
+      final m3Destinations = [
+        for (final d in widget.destinations)
+          m3_nav.NavigationDestination(
+            icon: d.icon ?? const SizedBox.shrink(),
+            glyph: d.icon == null ? d.glyph : null,
+            label: d.label,
+          ),
+      ];
+      final hasFab = widget.floatingActionButton != null;
+      final bottomPadding = MediaQuery.paddingOf(context).bottom;
+      final bar = _NavProbe(
+        indexAt: (local, size) =>
+            m3_nav.m3FixedDockIndexAt(local, count, size),
+        selectedIndex: widget.selectedIndex,
+        onReselected: widget.onReselected,
+        onDoubleTap: widget.onDoubleTap,
+        onLongPress: widget.onLongPress,
+        child: m3_nav.NavigationBar(
+          destinations: m3Destinations,
+          selectedIndex: widget.selectedIndex,
+          onDestinationSelected: widget.onSelected,
+        ),
+      );
+      final wrappedBar = widget.dockWrapper?.call(context, bar) ?? bar;
+      return Stack(
+        children: [
+          Positioned.fill(
+            child: BottomInsetScope(
+              inset: m3_nav.m3NavigationInsetOf(context, hasFab: hasFab),
+              child: _maybeCapped(widget.body),
+            ),
+          ),
+          if (hasFab)
+            Positioned(
+              right: 16,
+              bottom: m3_nav.m3FixedBarHeight + bottomPadding + 16,
+              child: widget.dockWrapper?.call(
+                    context,
+                    widget.floatingActionButton!,
+                  ) ??
+                  widget.floatingActionButton!,
+            ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: wrappedBar,
+          ),
+        ],
+      );
+    }
     final dock = _NavProbe(
       indexAt: (local, size) =>
           dockIndexAt(local, count, size, style: widget.dockStyle),
@@ -142,6 +204,8 @@ class _AdaptiveShellScaffoldState extends State<AdaptiveShellScaffold> {
 
   Widget _rail(BuildContext context) {
     final count = widget.destinations.length;
+    final uiStyle = context.uiStyle;
+    final hasFab = widget.floatingActionButton != null && context.isM3;
     return Row(
       children: [
         _NavProbe(
@@ -153,6 +217,8 @@ class _AdaptiveShellScaffoldState extends State<AdaptiveShellScaffold> {
             windowControls: ViewScope.windowControlsOf(context),
             // 侧栏自己套了 SafeArea，状态栏那一段也在探针盒子里。
             safeArea: MediaQuery.paddingOf(context),
+            uiStyle: uiStyle,
+            hasFab: hasFab,
           ),
           selectedIndex: widget.selectedIndex,
           onReselected: widget.onReselected,
@@ -173,6 +239,8 @@ class _AdaptiveShellScaffoldState extends State<AdaptiveShellScaffold> {
             // 没接 onRailToggle 时默认自己收起/展开，别把开关做成死按钮。
             onToggle: _toggleRail,
             windowControls: ViewScope.windowControlsOf(context),
+            fab: hasFab ? widget.floatingActionButton : null,
+            expandedWidth: widget.railExpandedWidth,
           ),
         ),
         Expanded(child: _maybeCapped(widget.body)),

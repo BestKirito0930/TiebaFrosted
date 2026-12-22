@@ -5,6 +5,8 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/context.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/null_status.dart';
+import 'package:prism_ui/shapes/shapes.dart' hide Cubic;
+import 'package:prism_ui/ui_style.dart';
 
 /// Hands a switcher's transition to an [ActivityIndicator.page] inside it, so
 /// the shapes shrink away while the switcher takes the page away.
@@ -82,19 +84,25 @@ class _ActivityIndicatorState extends State<ActivityIndicator>
       label: widget.semanticLabel,
       child: RepaintBoundary(
         child: widget._page
-            ? CustomPaint(
-                size: Size.square(
-                  EmptyIllustration.dimensionOf(context) *
-                      ActivityIndicator._pageScale,
-                ),
-                painter: _RelayPainter(
-                  progress: _progress,
-                  rise: _rise,
-                  presence: ActivityPresence.maybeOf(context),
-                  color: color,
-                  still: still,
-                ),
-              )
+            ? (context.isM3
+                  ? ExpressiveLoadingIndicator(
+                      size: 48,
+                      color: color,
+                      semanticLabel: widget.semanticLabel,
+                    )
+                  : CustomPaint(
+                      size: Size.square(
+                        EmptyIllustration.dimensionOf(context) *
+                            ActivityIndicator._pageScale,
+                      ),
+                      painter: _RelayPainter(
+                        progress: _progress,
+                        rise: _rise,
+                        presence: ActivityPresence.maybeOf(context),
+                        color: color,
+                        still: still,
+                      ),
+                    ))
             : CustomPaint(
                 size: Size.square(
                   widget.size ?? IconTheme.of(context).size ?? Glyph.size,
@@ -511,4 +519,119 @@ class _LoadingBarPainter extends CustomPainter {
         oldDelegate.color != color ||
         oldDelegate.still != still;
   }
+}
+
+/// Material 3 Expressive 多边形循环形变加载器（复用内置 [MaterialShapes] 与 [Morph]）。
+class ExpressiveLoadingIndicator extends StatefulWidget {
+  const ExpressiveLoadingIndicator({
+    super.key,
+    this.size = 40.0,
+    this.color,
+    this.semanticLabel,
+  });
+
+  final double size;
+  final Color? color;
+  final String? semanticLabel;
+
+  @override
+  State<ExpressiveLoadingIndicator> createState() =>
+      _ExpressiveLoadingIndicatorState();
+}
+
+class _ExpressiveLoadingIndicatorState extends State<ExpressiveLoadingIndicator>
+    with SingleTickerProviderStateMixin {
+  static final List<RoundedPolygon> _shapes = [
+    MaterialShapes.cookie9Sided,
+    MaterialShapes.clover4Leaf,
+    MaterialShapes.cookie6Sided,
+    MaterialShapes.cookie12Sided,
+    MaterialShapes.circle.normalized(),
+  ];
+  static final List<Morph> _morphs = [
+    for (var i = 0; i < _shapes.length; i++)
+      Morph(_shapes[i], _shapes[(i + 1) % _shapes.length]),
+  ];
+
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 3250),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (context.disableAnimations) {
+      _controller.stop();
+    } else if (!_controller.isAnimating) {
+      _controller.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = widget.color ?? context.colorScheme.primary;
+    final still = context.disableAnimations;
+    return Semantics(
+      label: widget.semanticLabel,
+      child: RepaintBoundary(
+        child: CustomPaint(
+          size: Size.square(widget.size),
+          painter: _ExpressiveMorphPainter(
+            progress: _controller,
+            morphs: _morphs,
+            color: color,
+            still: still,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ExpressiveMorphPainter extends CustomPainter {
+  _ExpressiveMorphPainter({
+    required this.progress,
+    required this.morphs,
+    required this.color,
+    required this.still,
+  }) : super(repaint: progress);
+
+  final Animation<double> progress;
+  final List<Morph> morphs;
+  final Color color;
+  final bool still;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final side = size.shortestSide;
+    if (side <= 0) return;
+    final count = morphs.length;
+    final t = still ? 0.0 : progress.value;
+    final scaled = t * count;
+    final idx = scaled.floor() % count;
+    final local = Curves.easeInOutCubic.transform(scaled - scaled.floor());
+    final path = morphs[idx].toPath(progress: local);
+    canvas.save();
+    canvas.translate(size.width / 2, size.height / 2);
+    if (!still) {
+      canvas.rotate(t * math.pi * 2);
+    }
+    canvas.scale(side * 0.86, side * 0.86);
+    canvas.translate(-0.5, -0.5);
+    canvas.drawPath(path, Paint()..color = color);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_ExpressiveMorphPainter oldDelegate) =>
+      oldDelegate.color != color ||
+      oldDelegate.still != still ||
+      oldDelegate.progress != progress;
 }

@@ -3,6 +3,7 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/badge.dart';
 import 'package:prism_ui/context.dart';
 import 'package:prism_ui/divider.dart';
 import 'package:prism_ui/icons/icons.dart';
@@ -14,12 +15,22 @@ import 'package:prism_ui/surface.dart';
 import 'package:prism_ui/theme_data.dart';
 import 'package:prism_ui/tooltip.dart';
 import 'package:prism_ui/typography.dart';
+import 'package:prism_ui/ui_style.dart';
 
-/// The sidebar's width with its labels hidden.
+/// The sidebar's width with its labels hidden (Prism).
 const double railCompactWidth = 48.0;
 
-/// The sidebar's width with its labels showing.
+/// The sidebar's width with its labels showing (Prism).
 const double railExpandedWidth = 220.0;
+
+/// Material 3 NavigationRail standard compact width.
+const double m3RailCompactWidth = 80.0;
+
+/// Material 3 Standard NavigationDrawer width.
+const double m3RailExpandedWidth = 256.0;
+
+/// Material 3 Desktop NavigationDrawer width.
+const double m3RailDesktopExpandedWidth = 280.0;
 const _itemSize = 40.0;
 const _itemGap = 4.0;
 const _toggleGap = 8.0;
@@ -38,6 +49,7 @@ class SidebarDestination {
     required this.glyph,
     required this.label,
     this.icon,
+    this.badgeCount = 0,
   });
 
   final Glyph glyph;
@@ -45,6 +57,7 @@ class SidebarDestination {
 
   /// Replaces [glyph] with a widget of its own, such as an avatar.
   final Widget? icon;
+  final int badgeCount;
 }
 
 /// Where the sidebar cannot widen in place, [onToggle] is null and the toggle
@@ -61,6 +74,8 @@ class NavigationSidebar extends StatefulWidget {
     required this.onSelected,
     this.onToggle,
     this.windowControls = Size.zero,
+    this.fab,
+    this.expandedWidth,
   });
 
   final List<SidebarDestination> destinations;
@@ -69,6 +84,12 @@ class NavigationSidebar extends StatefulWidget {
   final ValueChanged<int> onSelected;
   final VoidCallback? onToggle;
   final Size windowControls;
+
+  /// M3 NavigationRail 顶部 FAB 槽位（Prism 模式忽略）。
+  final Widget? fab;
+
+  /// M3 展开态宽度覆盖（默认平板 256dp / 桌面 280dp）。
+  final double? expandedWidth;
 
   @override
   State<NavigationSidebar> createState() => _NavigationSidebarState();
@@ -127,6 +148,7 @@ class _NavigationSidebarState extends State<NavigationSidebar>
   @override
   Widget build(BuildContext context) {
     final safePadding = MediaQuery.paddingOf(context);
+    final isM3 = context.isM3;
     return OverlayPortal.overlayChildLayoutBuilder(
       controller: _overlayController,
       overlayChildBuilder: (context, info) {
@@ -140,37 +162,74 @@ class _NavigationSidebarState extends State<NavigationSidebar>
           onDismiss: _closeOverlay,
           builder: (progress) => Padding(
             padding: safePadding,
-            child: _SidebarPane(
-              progress: progress,
-              windowControls: widget.windowControls,
-              expanded: true,
-              destinations: widget.destinations,
-              selectedIndex: widget.selectedIndex,
-              onSelected: (index) {
-                widget.onSelected(index);
-                _closeOverlay();
-              },
-              onToggle: _closeOverlay,
-            ),
+            child: isM3
+                ? _M3SidebarPane(
+                    progress: progress,
+                    windowControls: widget.windowControls,
+                    expanded: true,
+                    expandedWidth: widget.expandedWidth ?? m3RailExpandedWidth,
+                    destinations: widget.destinations,
+                    selectedIndex: widget.selectedIndex,
+                    onSelected: (index) {
+                      widget.onSelected(index);
+                      _closeOverlay();
+                    },
+                    onToggle: _closeOverlay,
+                    fab: widget.fab,
+                  )
+                : _SidebarPane(
+                    progress: progress,
+                    windowControls: widget.windowControls,
+                    expanded: true,
+                    destinations: widget.destinations,
+                    selectedIndex: widget.selectedIndex,
+                    onSelected: (index) {
+                      widget.onSelected(index);
+                      _closeOverlay();
+                    },
+                    onToggle: _closeOverlay,
+                  ),
           ),
         );
       },
-      child: SafeArea(
-        child: TweenAnimationBuilder<double>(
-          tween: Tween(end: widget.expanded ? 1.0 : 0.0),
-          duration: _expandDuration,
-          curve: Easing.standard,
-          builder: (context, progress, _) => _SidebarPane(
-            progress: progress,
-            windowControls: widget.windowControls,
-            expanded: widget.expanded,
-            destinations: widget.destinations,
-            selectedIndex: widget.selectedIndex,
-            onSelected: widget.onSelected,
-            onToggle: _handleToggle,
-          ),
-        ),
-      ),
+      child: isM3
+          ? ColoredBox(
+              color: context.colorScheme.surfaceContainer,
+              child: SafeArea(
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(end: widget.expanded ? 1.0 : 0.0),
+                  duration: context.motionDuration(_expandDuration),
+                  curve: Easing.standard,
+                  builder: (context, progress, _) => _M3SidebarPane(
+                    progress: progress,
+                    windowControls: widget.windowControls,
+                    expanded: widget.expanded,
+                    expandedWidth: widget.expandedWidth ?? m3RailExpandedWidth,
+                    destinations: widget.destinations,
+                    selectedIndex: widget.selectedIndex,
+                    onSelected: widget.onSelected,
+                    onToggle: _handleToggle,
+                    fab: widget.fab,
+                  ),
+                ),
+              ),
+            )
+          : SafeArea(
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(end: widget.expanded ? 1.0 : 0.0),
+                duration: _expandDuration,
+                curve: Easing.standard,
+                builder: (context, progress, _) => _SidebarPane(
+                  progress: progress,
+                  windowControls: widget.windowControls,
+                  expanded: widget.expanded,
+                  destinations: widget.destinations,
+                  selectedIndex: widget.selectedIndex,
+                  onSelected: widget.onSelected,
+                  onToggle: _handleToggle,
+                ),
+              ),
+            ),
     );
   }
 }
@@ -445,9 +504,26 @@ int railIndexAt(
   TextScaler textScaler = TextScaler.noScaling,
   Size windowControls = Size.zero,
   EdgeInsets safeArea = EdgeInsets.zero,
+  UiStyle uiStyle = UiStyle.prism,
+  bool hasFab = false,
 }) {
   if (count <= 0 || paneWidth <= 0) {
     return -1;
+  }
+  if (uiStyle == UiStyle.material3) {
+    final left = safeArea.left + 8.0;
+    final right = paneWidth - safeArea.right - 8.0;
+    if (local.dx < left || local.dx > right) {
+      return -1;
+    }
+    const headerHeight = 48.0 + 12.0; // toggle + gap
+    final fabBlock = hasFab ? 56.0 + 12.0 : 0.0;
+    final listTop = safeArea.top + windowControls.height + 8.0 + headerHeight + fabBlock;
+    final y = local.dy - listTop;
+    if (y < 0) return -1;
+    final stride = paneWidth > 140 ? 56.0 : 56.0 + 4.0;
+    final index = (y / stride).floor();
+    return index >= 0 && index < count ? index : -1;
   }
   final fontSize = AppTextStyle.subheadline.size;
   final itemHeight = _itemSize + textScaler.scale(fontSize) - fontSize;
@@ -473,6 +549,270 @@ int railIndexAt(
     return -1;
   }
   return index;
+}
+
+/// Material 3 标准 `NavigationRail`（80dp，含顶部 FAB 槽位与 56×32 胶囊指示器）
+/// ↔ `NavigationDrawer`（256dp / 桌面 280dp，整行全胶囊与右端未读计数徽章）。
+class _M3SidebarPane extends StatelessWidget {
+  const _M3SidebarPane({
+    required this.progress,
+    required this.windowControls,
+    required this.expanded,
+    required this.expandedWidth,
+    required this.destinations,
+    required this.selectedIndex,
+    required this.onSelected,
+    required this.onToggle,
+    this.fab,
+  });
+
+  final double progress;
+  final Size windowControls;
+  final bool expanded;
+  final double expandedWidth;
+  final List<SidebarDestination> destinations;
+  final int selectedIndex;
+  final ValueChanged<int> onSelected;
+  final VoidCallback onToggle;
+  final Widget? fab;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    final compactWidth = math.max(m3RailCompactWidth, windowControls.width);
+    final width = lerpDouble(compactWidth, expandedWidth, progress)!;
+    final showDrawer = progress >= 0.45;
+    return SizedBox(
+      width: width,
+      child: Column(
+        crossAxisAlignment: showDrawer
+            ? CrossAxisAlignment.stretch
+            : CrossAxisAlignment.center,
+        children: [
+          SizedBox(height: windowControls.height + 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Align(
+              alignment: showDrawer
+                  ? AlignmentDirectional.centerStart
+                  : Alignment.center,
+              child: PressRegion(
+                onTap: onToggle,
+                shape: const CircleBorder(),
+                child: Tooltip(
+                  message: expanded
+                      ? UiLocalizations.of(context).showLess
+                      : UiLocalizations.of(context).showMore,
+                  child: SizedBox.square(
+                    dimension: 48,
+                    child: Center(
+                      child: GlyphIcon(
+                        Glyphs.sidebar(progress),
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (fab != null) ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Align(
+                alignment: showDrawer
+                    ? AlignmentDirectional.centerStart
+                    : Alignment.center,
+                child: SizedBox.square(dimension: 56, child: fab),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+          Expanded(
+            child: ScrollConfiguration(
+              behavior: const HiddenBarScrollBehavior(),
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: showDrawer
+                      ? CrossAxisAlignment.stretch
+                      : CrossAxisAlignment.center,
+                  children: [
+                    for (final (index, dest) in destinations.indexed)
+                      if (showDrawer)
+                        _M3DrawerItem(
+                          key: ValueKey('m3-drawer-${dest.label}'),
+                          destination: dest,
+                          selected: index == selectedIndex,
+                          onTap: () => onSelected(index),
+                        )
+                      else
+                        _M3RailItem(
+                          key: ValueKey('m3-rail-${dest.label}'),
+                          destination: dest,
+                          selected: index == selectedIndex,
+                          onTap: () => onSelected(index),
+                        ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
+      ),
+    );
+  }
+}
+
+class _M3RailItem extends StatelessWidget {
+  const _M3RailItem({
+    super.key,
+    required this.destination,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final SidebarDestination destination;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    final fg = selected ? scheme.onSecondaryContainer : scheme.onSurfaceVariant;
+    final iconWidget = destination.icon ??
+        AnimatedGlyph(glyph: destination.glyph, filled: selected);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Semantics(
+        container: true,
+        button: true,
+        excludeSemantics: true,
+        selected: selected,
+        label: destination.label,
+        onTap: onTap,
+        child: PressRegion(
+          onTap: onTap,
+          child: SizedBox(
+            width: 72,
+            height: 56,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  width: 56,
+                  height: 32,
+                  alignment: Alignment.center,
+                  decoration: ShapeDecoration(
+                    color: selected
+                        ? scheme.secondaryContainer
+                        : Colors.transparent,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(M3Corner.full),
+                    ),
+                  ),
+                  child: Badge(
+                    count: destination.badgeCount > 0
+                        ? destination.badgeCount
+                        : null,
+                    visible: destination.badgeCount > 0,
+                    child: IconTheme.merge(
+                      data: IconThemeData(size: 22, color: fg),
+                      child: iconWidget,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  destination.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyle.caption1
+                      .of(context, emphasized: selected)
+                      .copyWith(
+                        color: selected
+                            ? scheme.onSurface
+                            : scheme.onSurfaceVariant,
+                      ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _M3DrawerItem extends StatelessWidget {
+  const _M3DrawerItem({
+    super.key,
+    required this.destination,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final SidebarDestination destination;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    final fg = selected ? scheme.onSecondaryContainer : scheme.onSurfaceVariant;
+    final iconWidget = destination.icon ??
+        AnimatedGlyph(glyph: destination.glyph, filled: selected);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Semantics(
+        container: true,
+        button: true,
+        excludeSemantics: true,
+        selected: selected,
+        label: destination.label,
+        onTap: onTap,
+        child: PressRegion(
+          onTap: onTap,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(M3Corner.full),
+          ),
+          fill: selected ? scheme.secondaryContainer : null,
+          child: SizedBox(
+            height: 56,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  IconTheme.merge(
+                    data: IconThemeData(size: 24, color: fg),
+                    child: iconWidget,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      destination.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyle.footnote
+                          .of(context, emphasized: selected)
+                          .copyWith(
+                            color: selected
+                                ? scheme.onSecondaryContainer
+                                : scheme.onSurface,
+                          ),
+                    ),
+                  ),
+                  if (destination.badgeCount > 0)
+                    Badge(count: destination.badgeCount),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 bool _fitsOneLine(

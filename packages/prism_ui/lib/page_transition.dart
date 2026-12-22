@@ -895,3 +895,156 @@ class _RenderCardTransition extends RenderProxyBox {
     );
   }
 }
+
+/// Material 3 Shared Axis X 页面转场（滑入 + 淡入，300ms `emphasizedDecelerate`，
+/// 无 iOS 左侧投影与压暗遮罩；内置 [DragBackRouteMixin] 页内跟手返回预览，
+/// 在不派发系统预测性进度事件的国产 ROM 上同样可获得 1:1 缩放/圆角/侧移反馈）。
+class SharedAxisPageRoute<T> extends PageRoute<T> with DragBackRouteMixin<T> {
+  SharedAxisPageRoute({
+    required this.builder,
+    this.reduceMotion = false,
+    this.dragBackEnabled = true,
+    super.settings,
+  });
+
+  final WidgetBuilder builder;
+  final bool reduceMotion;
+  final bool dragBackEnabled;
+
+  @override
+  bool get maintainState => true;
+
+  @override
+  bool get popGestureEnabled => dragBackEnabled && !isFirst && !reduceMotion;
+
+  @override
+  Color? get barrierColor => null;
+
+  @override
+  String? get barrierLabel => null;
+
+  @override
+  Duration get transitionDuration =>
+      reduceMotion ? Duration.zero : const Duration(milliseconds: 300);
+
+  @override
+  Duration get reverseTransitionDuration =>
+      reduceMotion ? Duration.zero : const Duration(milliseconds: 240);
+
+  @override
+  void handleCommitBackGesture() {
+    if (isCurrent) {
+      navigator?.pop();
+    }
+    navigator?.didStopUserGesture();
+  }
+
+  @override
+  void handleCancelBackGesture() {
+    final ctrl = controller;
+    if (isCurrent && ctrl != null && !ctrl.isCompleted) {
+      ctrl.animateTo(
+        1.0,
+        duration: reverseTransitionDuration,
+        curve: Easing.emphasizedDecelerate,
+      );
+    }
+    navigator?.didStopUserGesture();
+  }
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) {
+    return Semantics(
+      scopesRoute: true,
+      explicitChildNodes: true,
+      child: builder(context),
+    );
+  }
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (reduceMotion || MediaQuery.disableAnimationsOf(context)) {
+      return child;
+    }
+    final enter = CurvedAnimation(
+      parent: animation,
+      curve: Easing.emphasizedDecelerate,
+      reverseCurve: Easing.standardAccelerate,
+    );
+    final exit = CurvedAnimation(
+      parent: secondaryAnimation,
+      curve: Easing.emphasizedDecelerate,
+      reverseCurve: Easing.standardAccelerate,
+    );
+    final slideIn = Tween<Offset>(
+      begin: const Offset(0.08, 0),
+      end: Offset.zero,
+    ).animate(enter);
+    final slideOut = Tween<Offset>(
+      begin: Offset.zero,
+      end: const Offset(-0.04, 0),
+    ).animate(exit);
+    final content = AnimatedBuilder(
+      animation: Listenable.merge([animation, secondaryAnimation]),
+      child: child,
+      builder: (context, inner) {
+        final dragging = isDragBackActive;
+        final p = (1.0 - animation.value).clamp(0.0, 1.0);
+        final rtl = Directionality.of(context) == TextDirection.rtl;
+        final dx = dragging ? (rtl ? -1.0 : 1.0) * 28.0 * p : 0.0;
+        final scale = dragging ? 1.0 - 0.10 * p : 1.0;
+        final radius = dragging
+            ? BorderRadius.circular(28.0 * p)
+            : BorderRadius.zero;
+        final fade = dragging ? 1.0 : enter.value;
+        // 底层页保持不透明并叠加轻柔压暗遮罩，避免预测性返回拖拽初期露出黑底窗口。
+        final scrimAlpha = (0.12 * exit.value).clamp(0.0, 0.12);
+        return SlideTransition(
+          position: slideOut,
+          child: ColoredBox(
+            color: const Color(0x00000000),
+            child: Stack(
+              fit: StackFit.passthrough,
+              children: [
+                Transform.translate(
+                  offset: Offset(dx, 0),
+                  child: Transform.scale(
+                    scale: scale,
+                    child: ClipRRect(
+                      borderRadius: radius,
+                      clipBehavior: dragging ? Clip.antiAlias : Clip.none,
+                      child: SlideTransition(
+                        position: dragging
+                            ? const AlwaysStoppedAnimation(Offset.zero)
+                            : slideIn,
+                        child: Opacity(opacity: fade, child: inner),
+                      ),
+                    ),
+                  ),
+                ),
+                if (scrimAlpha > 0.001)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: ColoredBox(
+                        color: Color.fromRGBO(0, 0, 0, scrimAlpha),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    return dragBackDetector(content);
+  }
+}

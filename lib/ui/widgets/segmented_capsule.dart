@@ -438,6 +438,13 @@ class _FrostedSegmentedControlState<T> extends State<FrostedSegmentedControl<T>>
 
   @override
   Widget build(BuildContext context) {
+    if (context.isM3) {
+      return ConnectedButtonGroup<T>(
+        segments: widget.segments,
+        value: widget.value,
+        onChanged: widget.onChanged,
+      );
+    }
     final colorScheme = context.colorScheme;
     final count = widget.segments.length;
     final baseStyle = AppTextStyle.subheadline.of(context);

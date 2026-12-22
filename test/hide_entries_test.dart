@@ -41,7 +41,7 @@ class _EmptyAdapter implements HttpClientAdapter {
 }
 
 Future<FrostedSettings> _settings([Map<String, Object> seed = const {}]) async {
-  SharedPreferences.setMockInitialValues(seed);
+  SharedPreferences.setMockInitialValues({'v2_welcome_shown': true, ...seed});
   final prefs = await SharedPreferences.getInstance();
   return FrostedSettings(prefs);
 }

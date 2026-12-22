@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/context.dart';
 import 'package:prism_ui/shape.dart';
+import 'package:prism_ui/ui_style.dart';
 
 /// A pill that fills with [value], or runs two lines along itself while [value]
 /// is null.
@@ -70,14 +71,14 @@ class _LinearProgressIndicatorState extends State<LinearProgressIndicator>
           value: value?.clamp(0.0, 1.0),
           textDirection: Directionality.of(context),
           progress: _controller,
+          isM3: context.isM3,
         ),
       ),
     );
     if (value == null) {
-      indicator = ClipRSuperellipse(
-        borderRadius: AppRadius.full,
-        child: indicator,
-      );
+      indicator = context.isM3
+          ? ClipRRect(borderRadius: AppRadius.full, child: indicator)
+          : ClipRSuperellipse(borderRadius: AppRadius.full, child: indicator);
     }
     return Semantics(
       value: value == null ? null : '${(value * 100).round()}%',
@@ -93,6 +94,7 @@ class _LinearProgressPainter extends CustomPainter {
     required this.value,
     required this.textDirection,
     required this.progress,
+    this.isM3 = false,
   }) : super(repaint: value == null ? progress : null);
 
   final Color track;
@@ -100,6 +102,7 @@ class _LinearProgressPainter extends CustomPainter {
   final double? value;
   final TextDirection textDirection;
   final Animation<double> progress;
+  final bool isM3;
 
   static const _durationMs = 1800.0;
   static const _line1Head = Interval(
@@ -128,14 +131,22 @@ class _LinearProgressPainter extends CustomPainter {
       return;
     }
     final ltr = textDirection == TextDirection.ltr;
+    final rect = Rect.fromLTRB(
+      (ltr ? start : 1 - end) * size.width,
+      0,
+      (ltr ? end : 1 - start) * size.width,
+      size.height,
+    );
+    if (isM3) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(rect, const Radius.circular(M3Corner.full)),
+        Paint()..color = c,
+      );
+      return;
+    }
     canvas.drawRSuperellipse(
       RSuperellipse.fromRectAndRadius(
-        Rect.fromLTRB(
-          (ltr ? start : 1 - end) * size.width,
-          0,
-          (ltr ? end : 1 - start) * size.width,
-          size.height,
-        ),
+        rect,
         const Radius.circular(AppCorner.full),
       ),
       Paint()..color = c,
@@ -148,6 +159,18 @@ class _LinearProgressPainter extends CustomPainter {
     final value = this.value;
     if (value != null) {
       _drawPill(canvas, size, 0, value, fill);
+      if (isM3 && value < 0.98) {
+        final ltr = textDirection == TextDirection.ltr;
+        final stopRadius = size.height / 2;
+        canvas.drawCircle(
+          Offset(
+            ltr ? size.width - stopRadius : stopRadius,
+            size.height / 2,
+          ),
+          stopRadius * 0.65,
+          Paint()..color = fill,
+        );
+      }
       return;
     }
     final t = progress.value;

@@ -8,11 +8,15 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/color.dart';
 import 'package:prism_ui/app_corners.dart';
 import 'package:prism_ui/context.dart';
+import 'package:prism_ui/inherited.dart';
 import 'package:prism_ui/liquid_glass.dart';
+import 'package:prism_ui/motion.dart';
+import 'package:prism_ui/press_region.dart';
 import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/surface.dart';
 import 'package:prism_ui/theme_data.dart';
 import 'package:prism_ui/typography.dart';
+import 'package:prism_ui/ui_style.dart';
 
 // iOS 27's notification banner as the simulator showed it in the foreground.
 const _actionMinDuration = Duration(seconds: 6);
@@ -65,16 +69,20 @@ class _BannerMessage {
     required this.text,
     required this.level,
     required this.onTap,
+    this.actionLabel,
+    this.onAction,
   });
 
   final int id;
   final String text;
   final BannerLevel level;
   final VoidCallback? onTap;
+  final String? actionLabel;
+  final VoidCallback? onAction;
 
   Duration get duration {
     final duration = level.duration;
-    if (onTap == null || duration >= _actionMinDuration) {
+    if ((onTap == null && onAction == null) || duration >= _actionMinDuration) {
       return duration;
     }
     return _actionMinDuration;
@@ -139,6 +147,8 @@ class BannerHostState extends State<BannerHost> {
     String text, {
     BannerLevel level = BannerLevel.info,
     VoidCallback? onTap,
+    String? actionLabel,
+    VoidCallback? onAction,
   }) {
     if (text.isEmpty) {
       return;
@@ -148,6 +158,8 @@ class BannerHostState extends State<BannerHost> {
       text: text,
       level: level,
       onTap: onTap,
+      actionLabel: actionLabel,
+      onAction: onAction,
     );
     if (_merge(message)) {
       return;
@@ -169,6 +181,8 @@ class BannerHostState extends State<BannerHost> {
         text: message.text,
         level: message.level,
         onTap: message.onTap,
+        actionLabel: message.actionLabel,
+        onAction: message.onAction,
       );
       _entriesNotifier.value = List<_BannerEntry>.from(entries)
         ..[index] = _BannerEntry(message: merged, visible: true);
@@ -341,6 +355,35 @@ class BannerHostState extends State<BannerHost> {
 
   @override
   Widget build(BuildContext context) {
+    final isM3 = context.isM3;
+    if (isM3) {
+      final bottomPad = math.max(
+        MediaQuery.paddingOf(context).bottom + BottomInsetScope.of(context) + 16,
+        MediaQuery.viewInsetsOf(context).bottom + 16,
+      );
+      return Stack(
+        children: [
+          widget.child,
+          Positioned(
+            left: 16,
+            right: 16,
+            bottom: bottomPad,
+            child: ValueListenableBuilder(
+              valueListenable: _entriesNotifier,
+              builder: (context, entries, _) {
+                final active = entries.firstWhereOrNull((e) => e.visible);
+                if (active == null) return const SizedBox.shrink();
+                return _M3Snackbar(
+                  key: ValueKey('m3-snack-${active.id}'),
+                  message: active.message,
+                  onDismiss: () => _dismiss(active.id),
+                );
+              },
+            ),
+          ),
+        ],
+      );
+    }
     final top = math.max(
       MediaQuery.viewPaddingOf(context).top + widget.topInset,
       _bannerInset,
@@ -664,6 +707,111 @@ class _BannerContent extends StatelessWidget {
               .of(context, emphasized: true)
               .copyWith(color: message.level.contentOf(context.colorScheme)),
           overflow: TextOverflow.ellipsis,
+        ),
+      ),
+    );
+  }
+}
+
+/// Material 3 底部 Snackbar（`inverseSurface` + 4dp 圆角 + `onInverseSurface` + 可选 `inversePrimary` 按钮）。
+class _M3Snackbar extends StatelessWidget {
+  const _M3Snackbar({
+    super.key,
+    required this.message,
+    required this.onDismiss,
+  });
+
+  final _BannerMessage message;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    final bg = switch (message.level) {
+      BannerLevel.error => scheme.errorContainer,
+      _ => scheme.inverseSurface,
+    };
+    final fg = switch (message.level) {
+      BannerLevel.error => scheme.onErrorContainer,
+      _ => scheme.onInverseSurface,
+    };
+    final actionFg = switch (message.level) {
+      BannerLevel.error => scheme.error,
+      _ => scheme.inversePrimary,
+    };
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560, minHeight: 48),
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: 1),
+          duration: context.motionDuration(M3Motion.defaultSpatialDuration),
+          curve: M3Motion.springCurve(
+            M3Motion.defaultSpatial,
+            M3Motion.defaultSpatialDuration,
+          ),
+          builder: (context, t, child) => Opacity(
+            opacity: t.clamp(0.0, 1.0),
+            child: Transform.translate(
+              offset: Offset(0, (1 - t) * 20),
+              child: child,
+            ),
+          ),
+          child: GestureDetector(
+            onTap: () {
+              onDismiss();
+              message.onTap?.call();
+            },
+            child: Surface(
+              color: bg,
+              elevation: 6,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(M3Corner.xs),
+              ),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 12, 12),
+                child: Row(
+                  mainAxisSize: MainAxisSize.max,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        message.text,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyle.subheadline
+                            .of(context)
+                            .copyWith(color: fg),
+                      ),
+                    ),
+                    if (message.actionLabel != null &&
+                        message.onAction != null) ...[
+                      const SizedBox(width: 8),
+                      PressRegion(
+                        onTap: () {
+                          onDismiss();
+                          message.onAction!();
+                        },
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(M3Corner.xs),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          child: Text(
+                            message.actionLabel!,
+                            style: AppTextStyle.footnote
+                                .of(context, emphasized: true)
+                                .copyWith(color: actionFg),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );

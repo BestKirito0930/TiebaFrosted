@@ -40,7 +40,7 @@ class _EmptyAdapter implements HttpClientAdapter {
 }
 
 Future<FrostedSettings> _settings([Map<String, Object> seed = const {}]) async {
-  SharedPreferences.setMockInitialValues(seed);
+  SharedPreferences.setMockInitialValues({'v2_welcome_shown': true, ...seed});
   final prefs = await SharedPreferences.getInstance();
   return FrostedSettings(prefs);
 }
@@ -679,10 +679,15 @@ void main() {
       final settings = await _settings();
       await tester.pumpWidget(await _settingsHost(settings));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('外观与液态玻璃'));
+      await tester.tap(find.text('外观与 MD Glass'));
       await tester.pumpAndSettle();
 
       final slider = find.byType(Slider);
+      await tester.scrollUntilVisible(
+        slider,
+        240,
+        scrollable: find.byType(Scrollable).last,
+      );
       await tester.ensureVisible(slider);
       await tester.pumpAndSettle();
       expect(settings.cornerScale, 1.0);

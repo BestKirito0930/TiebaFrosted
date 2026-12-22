@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'adaptive.dart';
 import 'shape.dart';
 import 'theme_data.dart';
+import 'ui_style.dart';
 
 const double _dividerHitWidth = 12;
 
@@ -109,17 +110,30 @@ class _PaneDividerState extends State<_PaneDivider> {
         child: SizedBox(
           width: _dividerHitWidth,
           child: Center(
-            child: SizedBox(
-              width: 1,
-              height: double.infinity,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: _hovered || _dragging
-                      ? scheme.outline
-                      : scheme.outlineVariant.withValues(alpha: 0.6),
-                ),
-              ),
-            ),
+            child: context.isM3
+                ? Container(
+                    width: 4,
+                    height: 48,
+                    decoration: ShapeDecoration(
+                      color: _hovered || _dragging
+                          ? scheme.primary
+                          : scheme.outlineVariant,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(M3Corner.full),
+                      ),
+                    ),
+                  )
+                : SizedBox(
+                    width: 1,
+                    height: double.infinity,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: _hovered || _dragging
+                            ? scheme.outline
+                            : scheme.outlineVariant.withValues(alpha: 0.6),
+                      ),
+                    ),
+                  ),
           ),
         ),
       ),

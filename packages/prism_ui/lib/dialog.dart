@@ -17,6 +17,7 @@ import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/surface.dart';
 import 'package:prism_ui/theme_data.dart';
 import 'package:prism_ui/typography.dart';
+import 'package:prism_ui/ui_style.dart';
 
 const double _actionGap = 8;
 const double _actionInset = 16;
@@ -47,11 +48,15 @@ Future<T?> showFloatingDialog<T>({
   required Widget child,
   bool dismissible = true,
 }) {
+  final isM3 = context.isM3;
   return Navigator.of(context).push<T>(
     _AlertRoute<T>(
-      barrierColor: context.colorScheme.alertScrim,
+      barrierColor: isM3
+          ? context.colorScheme.m3Scrim
+          : context.colorScheme.alertScrim,
       barrierDismissible: dismissible,
       barrierLabel: dismissible ? UiLocalizations.of(context).close : null,
+      isM3: isM3,
       builder: (context) => SurfaceScope(
         level: SurfaceLevel.floatingOf(context.colorScheme),
         child: child,
@@ -70,6 +75,7 @@ class _AlertRoute<T> extends PopupRoute<T>
     required this.barrierDismissible,
     required this.barrierLabel,
     required this.builder,
+    this.isM3 = false,
   });
 
   @override
@@ -82,6 +88,39 @@ class _AlertRoute<T> extends PopupRoute<T>
   final String? barrierLabel;
 
   final WidgetBuilder builder;
+  final bool isM3;
+
+  @override
+  Duration get transitionDuration =>
+      isM3 ? M3Motion.defaultSpatialDuration : _alertDuration;
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (!isM3) {
+      return super.buildTransitions(context, animation, secondaryAnimation, child);
+    }
+    if (context.disableAnimations) return child;
+    final curve = CurvedAnimation(
+      parent: animation,
+      curve: M3Motion.springCurve(
+        M3Motion.defaultSpatial,
+        M3Motion.defaultSpatialDuration,
+      ),
+      reverseCurve: Easing.standardAccelerate,
+    );
+    return FadeTransition(
+      opacity: curve,
+      child: ScaleTransition(
+        scale: Tween<double>(begin: 0.92, end: 1.0).animate(curve),
+        child: child,
+      ),
+    );
+  }
 
   @override
   Widget buildPage(
@@ -337,11 +376,13 @@ class _AlertFrame extends StatelessWidget {
   const _AlertFrame({
     required this.color,
     required this.corner,
+    this.isM3 = false,
     required this.child,
   });
 
   final Color color;
   final double corner;
+  final bool isM3;
   final Widget child;
 
   static const _inset = EdgeInsets.symmetric(horizontal: 40, vertical: 24);
@@ -349,6 +390,9 @@ class _AlertFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final shape = isM3
+        ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(corner))
+        : AppShape.all(corner);
     return AnimatedPadding(
       padding: MediaQuery.viewInsetsOf(context) + _inset,
       duration: Duration.zero,
@@ -363,7 +407,8 @@ class _AlertFrame extends StatelessWidget {
             constraints: const BoxConstraints(minWidth: _minWidth),
             child: Surface(
               color: color,
-              shape: AppShape.all(corner),
+              shape: shape,
+              elevation: isM3 ? 6 : 0,
               child: child,
             ),
           ),
@@ -375,12 +420,12 @@ class _AlertFrame extends StatelessWidget {
 
 class AlertDialog extends StatelessWidget {
   final String title;
+  final Widget? icon;
   final Widget? trailing;
   final Widget? child;
 
-  /// Text buttons, laid out as an iOS alert lays out its own: the last one
-  /// is the default action and is filled, and the first one, the cancel action
-  /// by convention, ends a stack.
+  /// Text buttons, laid out as an iOS alert lays out its own under Prism, or
+  /// right-aligned along the bottom-end under Material 3.
   final List<Widget>? actions;
   final EdgeInsets? padding;
 
@@ -397,6 +442,7 @@ class AlertDialog extends StatelessWidget {
   const AlertDialog({
     super.key,
     required this.title,
+    this.icon,
     this.trailing,
     this.actions,
     this.child,
@@ -409,9 +455,87 @@ class AlertDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final actions = this.actions ?? const <Widget>[];
+    final isM3 = context.isM3;
+    final colorScheme = context.colorScheme;
+    if (isM3) {
+      final corner = context.corner(M3Corner.alert);
+      return _AlertFrame(
+        color: colorScheme.surfaceContainerHigh,
+        corner: corner,
+        isM3: true,
+        child: IntrinsicWidth(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 280, maxWidth: 420),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (icon != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+                    child: Center(
+                      child: IconTheme.merge(
+                        data: IconThemeData(
+                          size: 24,
+                          color: colorScheme.secondary,
+                        ),
+                        child: icon!,
+                      ),
+                    ),
+                  ),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    24,
+                    icon != null ? 16 : 24,
+                    24,
+                    0,
+                  ),
+                  child: DefaultTextStyle(
+                    style: AppTextStyle.title2
+                        .of(context)
+                        .copyWith(color: colorScheme.onSurface),
+                    textAlign: icon != null ? TextAlign.center : TextAlign.start,
+                    child: Semantics(container: true, child: _buildTitle()),
+                  ),
+                ),
+                if (child != null)
+                  Flexible(
+                    child: Padding(
+                      padding:
+                          padding ?? const EdgeInsets.fromLTRB(24, 16, 24, 24),
+                      child: DefaultTextStyle(
+                        style: AppTextStyle.subheadline
+                            .of(context)
+                            .copyWith(color: colorScheme.onSurfaceVariant),
+                        child: SingleChildScrollView(child: child),
+                      ),
+                    ),
+                  ),
+                if (actions.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+                    child: OverflowBar(
+                      alignment: MainAxisAlignment.end,
+                      spacing: 8,
+                      overflowAlignment: OverflowBarAlignment.end,
+                      overflowSpacing: 8,
+                      children: [
+                        for (final (i, action) in actions.indexed)
+                          _M3AlertAction(
+                            destructive: destructive && i == actions.length - 1,
+                            child: action,
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     final contentInset = hasFields ? _actionInset : _textInset;
     final glass = LiquidGlassScope.of(context);
-    final colorScheme = context.colorScheme;
     final corner = context.corner(AppCorner.alert);
     final fill = glass ? glassFillOf(colorScheme) : null;
     final dialog = _AlertFrame(
@@ -689,6 +813,30 @@ class AlertActions extends StatelessWidget {
             child: action,
           ),
       ],
+    );
+  }
+}
+
+class _M3AlertAction extends StatelessWidget {
+  const _M3AlertAction({required this.destructive, required this.child});
+
+  final bool destructive;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    return ButtonTheme(
+      data: ButtonTheme.of(context).copyWith(
+        text: ButtonStyle(
+          foregroundColor: WidgetStatePropertyAll(
+            destructive ? scheme.error : scheme.primary,
+          ),
+          textStyle: AppTextStyle.footnote.of(context, emphasized: true),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        ),
+      ),
+      child: child,
     );
   }
 }

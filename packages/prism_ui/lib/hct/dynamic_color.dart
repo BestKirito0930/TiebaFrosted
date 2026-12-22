@@ -80,8 +80,14 @@ class DynamicColor {
       final amNearer = identical(this, nearer);
       final expansionDir = scheme.isDark ? 1 : -1;
 
-      final nContrast = nearer.contrast!;
-      final fContrast = farther.contrast!;
+      final nContrast = _effectiveContrast(
+        nearer.contrast!,
+        scheme.contrastLevel,
+      );
+      final fContrast = _effectiveContrast(
+        farther.contrast!,
+        scheme.contrastLevel,
+      );
 
       final nInitialTone = nearer.tone(scheme);
       var nTone = Contrast.ratioOfTones(bgTone, nInitialTone) >= nContrast
@@ -135,7 +141,7 @@ class DynamicColor {
 
       final bgTone = background!(scheme).getTone(scheme);
 
-      final desiredRatio = contrast!;
+      final desiredRatio = _effectiveContrast(contrast!, scheme.contrastLevel);
 
       if (Contrast.ratioOfTones(bgTone, answer) < desiredRatio) {
         answer = DynamicColor.foregroundTone(bgTone, desiredRatio);
@@ -214,6 +220,22 @@ class DynamicColor {
       return 49.0;
     }
     return tone;
+  }
+
+  static double _effectiveContrast(double base, double level) {
+    if (level == 0.0) return base;
+    final clamped = level.clamp(-1.0, 1.0);
+    if (clamped > 0) {
+      // 标准 -> 中等(0.5) -> 高对比(1.0) 平滑拉升 WCAG 对比度目标，最大至 21:1。
+      final boosted = switch (base) {
+        <= 1.5 => 1.0 + 3.0 * clamped,
+        <= 3.5 => 3.0 + 4.0 * clamped,
+        <= 5.0 => 4.5 + 6.5 * clamped,
+        _ => 7.0 + 14.0 * clamped,
+      };
+      return math.min(21.0, math.max(base, boosted));
+    }
+    return math.max(1.0, base * (1.0 + 0.5 * clamped));
   }
 
   static bool tonePrefersLightForeground(double tone) {

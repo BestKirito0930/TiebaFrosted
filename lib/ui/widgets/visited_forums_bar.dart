@@ -112,6 +112,19 @@ class _VisitedForumChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
+    if (context.isM3) {
+      return AssistChip(
+        label: record.title,
+        avatar: RemoteImage(
+          url: record.avatar,
+          width: 20,
+          height: 20,
+          radius: 10,
+          placeholderColor: scheme.surfaceContainerHighest,
+        ),
+        onPressed: onTap,
+      );
+    }
     return FrostedTapSurface(
       onPressed: onTap,
       pill: true,

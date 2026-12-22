@@ -290,4 +290,69 @@ abstract final class Glyphs {
       _ => arrowBack,
     };
   }
+
+  static const add = Glyph([
+    GlyphPolyline([
+      GlyphVertex(12, 5),
+      GlyphVertex(12, 19),
+    ], role: GlyphRole.line),
+    GlyphPolyline([
+      GlyphVertex(5, 12),
+      GlyphVertex(19, 12),
+    ], role: GlyphRole.line),
+  ]);
+
+  static const edit = Glyph([
+    GlyphPolyline([
+      GlyphVertex(4, 20),
+      GlyphVertex(8.5, 19),
+      GlyphVertex(19, 8.5, 1.2),
+      GlyphVertex(15.5, 5, 1.2),
+      GlyphVertex(5, 15.5),
+    ], closed: true),
+    GlyphPolyline([
+      GlyphVertex(13.5, 7),
+      GlyphVertex(17, 10.5),
+    ], role: GlyphRole.detail),
+  ]);
+
+  static const tune = Glyph([
+    GlyphPolyline([
+      GlyphVertex(4, 7),
+      GlyphVertex(8, 7),
+    ], role: GlyphRole.line),
+    GlyphCircle(10.5, 7, 2.2, role: GlyphRole.line),
+    GlyphPolyline([
+      GlyphVertex(13, 7),
+      GlyphVertex(20, 7),
+    ], role: GlyphRole.line),
+    GlyphPolyline([
+      GlyphVertex(4, 17),
+      GlyphVertex(11, 17),
+    ], role: GlyphRole.line),
+    GlyphCircle(13.5, 17, 2.2, role: GlyphRole.line),
+    GlyphPolyline([
+      GlyphVertex(16, 17),
+      GlyphVertex(20, 17),
+    ], role: GlyphRole.line),
+  ]);
+
+  static const sparkles = Glyph([
+    GlyphPath(
+      'M12 3.2L13.9 8.6L19.3 10.5L13.9 12.4L12 17.8L10.1 12.4L4.7 10.5L10.1 8.6Z',
+    ),
+    GlyphPath(
+      'M18.6 15.2L19.4 17.4L21.6 18.2L19.4 19L18.6 21.2L17.8 19L15.6 18.2L17.8 17.4Z',
+    ),
+  ]);
+
+  static const palette = Glyph([
+    GlyphPath(
+      'M12 3.5A8.5 8.5 0 1 0 12 20.5A2.2 2.2 0 0 0 13.7 16.9A1.5 1.5 0 0 1 14.9 14.5H16.6A3.9 3.9 0 0 0 20.5 10.6C20.5 6.7 16.7 3.5 12 3.5Z',
+    ),
+    GlyphCircle(8, 10.5, 1.1, role: GlyphRole.detail, solid: true),
+    GlyphCircle(10.8, 7.6, 1.1, role: GlyphRole.detail, solid: true),
+    GlyphCircle(14.8, 8.2, 1.1, role: GlyphRole.detail, solid: true),
+    GlyphCircle(16.6, 11.4, 1.1, role: GlyphRole.detail, solid: true),
+  ]);
 }

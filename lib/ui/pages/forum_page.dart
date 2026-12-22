@@ -20,6 +20,7 @@ import '../widgets/glyphs.dart';
 import '../widgets/press_scale.dart';
 import '../widgets/profile_header.dart';
 import '../widgets/refresh.dart';
+import '../widgets/remote_image.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/thread_card.dart';
 
@@ -52,6 +53,7 @@ class _ForumPageState extends State<ForumPage> {
   String _section = _latestKey;
   bool _signing = false;
   bool _refreshing = false;
+  bool _fabExtended = true;
   double _swipeDx = 0;
 
   String get _forumName =>
@@ -118,7 +120,12 @@ class _ForumPageState extends State<ForumPage> {
   bool _loadMoreQueued = false;
 
   void _onScroll() {
-    if (!_scroll.hasClients || _loadMoreQueued) return;
+    if (!_scroll.hasClients) return;
+    final nextExtended = _scroll.offset < 120;
+    if (nextExtended != _fabExtended && mounted) {
+      setState(() => _fabExtended = nextExtended);
+    }
+    if (_loadMoreQueued) return;
     final sectionKey = _section;
     final state = _sections[sectionKey];
     if (state == null) return;
@@ -527,22 +534,49 @@ class _ForumPageState extends State<ForumPage> {
   @override
   Widget build(BuildContext context) {
     final state = _sections[_section];
+    final isM3 = context.isM3;
+    final hideCompose = context.select<FrostedSettings, bool>(
+      (s) => s.hideReplyComposer,
+    );
     return PrismScaffold(
       bar: const ZeroAppBar(),
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          _buildScrollBody(context),
-          Positioned(
-            right: 16,
-            bottom: MediaQuery.paddingOf(context).bottom + 24,
-            child: _ForumRefreshButton(
-              refreshing: _refreshing || (state?.loading ?? false),
-              onPressed: _refreshCurrent,
+      floatingActionButton: isM3 && !hideCompose
+          ? FloatingActionButton.extended(
+              extended: _fabExtended,
+              tooltip: '发新帖',
+              icon: const GlyphIcon(FrostedGlyphs.edit, size: 22),
+              label: const Text('发帖'),
+              onPressed: () async {
+                if (!await ensureLoggedIn(context, reason: '登录后即可发帖')) {
+                  return;
+                }
+                if (!context.mounted || _forum.id <= 0) return;
+                final ok = await openComposeThread(
+                  context,
+                  forumId: _forum.id,
+                  forumName: _forum.name,
+                  tbs: _tbs,
+                );
+                if (ok == true && mounted) unawaited(_refreshCurrent());
+              },
+            )
+          : null,
+      body: isM3
+          ? _buildScrollBody(context)
+          : Stack(
+              fit: StackFit.expand,
+              children: [
+                _buildScrollBody(context),
+                Positioned(
+                  right: 16,
+                  bottom: MediaQuery.paddingOf(context).bottom + 24,
+                  child: _ForumRefreshButton(
+                    refreshing: _refreshing || (state?.loading ?? false),
+                    onPressed: _refreshCurrent,
+                  ),
+                ),
+              ],
             ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -573,9 +607,63 @@ class _ForumPageState extends State<ForumPage> {
           controller: _scroll,
           scrollCacheExtent: const ScrollCacheExtent.pixels(600),
           slivers: [
-            SliverPersistentHeader(
-              pinned: true,
-              delegate: ProfileHeaderDelegate(
+            if (context.isM3)
+              M3CollapsingAppBarSliver(
+                title: '$_forumName吧',
+                size: M3AppBarSize.medium,
+                leading: const FrostedBackButton(),
+                actions: [
+                  IconButton(
+                    onPressed: () =>
+                        openSearch(context, forumName: _forum.name),
+                    tooltip: '吧内搜索',
+                    icon: const GlyphIcon(FrostedGlyphs.search, size: 22),
+                  ),
+                  IconButton(
+                    onPressed: _showMoreMenu,
+                    tooltip: '更多',
+                    icon: const GlyphIcon(FrostedGlyphs.more, size: 22),
+                  ),
+                ],
+                expandedContent: Row(
+                  children: [
+                    if (_forum.avatar.isNotEmpty) ...[
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: RemoteImage(
+                          url: _forum.avatar,
+                          width: 40,
+                          height: 40,
+                          radius: 12,
+                          placeholderColor: scheme.surfaceContainerHighest,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                    ],
+                    Expanded(
+                      child: Text(
+                        '$_forumName吧',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyle.title2
+                            .of(context, emphasized: true)
+                            .copyWith(color: scheme.onSurface),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledTonalButton(
+                      onPressed: _forum.isSign || _signing ? null : _handleSign,
+                      child: Text(
+                        _signing ? '签到中' : (_forum.isSign ? '已签到' : '签到'),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              SliverPersistentHeader(
+                pinned: true,
+                delegate: ProfileHeaderDelegate(
                 topInset: topInset,
                 nameLine: ProfileHeaderDelegate.nameLineOf(context),
                 title: '$_forumName吧',
@@ -632,7 +720,7 @@ class _ForumPageState extends State<ForumPage> {
             SliverPersistentHeader(
               pinned: true,
               delegate: _SectionStripDelegate(
-                fill: SurfaceLevel.page.colorOf(scheme),
+                fill: SurfaceLevel.page.colorOf(scheme, m3: context.isM3),
                 child: CapsuleTabStrip<String>(
                   tabs: _stripTabs,
                   value: _section,
@@ -707,34 +795,36 @@ class _ForumPageState extends State<ForumPage> {
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
-              PressScale(
-                scale: 0.94,
-                child: FrostedTapSurface(
-                  onPressed: _forum.isSign || _signing ? null : _handleSign,
-                  pill: true,
-                  fill: _forum.isSign
-                      ? context.success.withValues(alpha: 0.14)
-                      : scheme.primary.withValues(alpha: 0.14),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 7,
-                    ),
-                    child: Text(
-                      _signing ? '签到中' : (_forum.isSign ? '已签到' : '签到'),
-                      style: AppTextStyle.footnote
-                          .of(context)
-                          .copyWith(
-                            color: _forum.isSign
-                                ? context.success
-                                : scheme.primary,
-                            fontWeight: FontWeight.w600,
-                          ),
+              if (!context.isM3) ...[
+                const SizedBox(width: 8),
+                PressScale(
+                  scale: 0.94,
+                  child: FrostedTapSurface(
+                    onPressed: _forum.isSign || _signing ? null : _handleSign,
+                    pill: true,
+                    fill: _forum.isSign
+                        ? context.success.withValues(alpha: 0.14)
+                        : scheme.primary.withValues(alpha: 0.14),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 7,
+                      ),
+                      child: Text(
+                        _signing ? '签到中' : (_forum.isSign ? '已签到' : '签到'),
+                        style: AppTextStyle.footnote
+                            .of(context)
+                            .copyWith(
+                              color: _forum.isSign
+                                  ? context.success
+                                  : scheme.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                      ),
                     ),
                   ),
                 ),
-              ),
+              ],
             ],
           ),
         ],

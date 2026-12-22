@@ -43,6 +43,8 @@ Future<void> main(List<String> args) async {
     ..maximumSizeBytes = 160 * 1024 * 1024;
   final prefs = await SharedPreferences.getInstance();
   final settings = FrostedSettings(prefs);
+  // 冷启动计数：「求 Star」页从第二次进入起出现，看到过一次就永不再弹。
+  settings.registerLaunch();
   final device = await TiebaDevice.load(_PrefsDeviceKv(prefs));
   final db = await LocalDb.open();
   final cookies = CookieVault();

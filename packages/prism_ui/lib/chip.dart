@@ -5,6 +5,7 @@ import 'package:prism_ui/card.dart';
 import 'package:prism_ui/context.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/measure.dart';
+import 'package:prism_ui/motion.dart';
 import 'package:prism_ui/press_surface.dart';
 import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/surface.dart';
@@ -241,4 +242,198 @@ class MetaChip extends StatelessWidget {
       ),
     );
   }
+}
+
+/// M3 通用 Assist / Filter / Input / Suggestion Chip（32dp 高、8dp 圆角、选中形变为胶囊）。
+class _M3ChipBase extends StatelessWidget {
+  const _M3ChipBase({
+    required this.label,
+    required this.selected,
+    required this.onPressed,
+    this.leading,
+    this.trailing,
+    this.showCheckmark = false,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback? onPressed;
+  final Widget? leading;
+  final Widget? trailing;
+  final bool showCheckmark;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    final radius = selected ? M3Corner.full : M3Corner.sm;
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(radius),
+    );
+    final fill = selected
+        ? scheme.secondaryContainer
+        : scheme.surfaceContainerLow.withValues(
+            alpha: scheme.surfaceContainerLow.a,
+          );
+    final fg = selected ? scheme.onSecondaryContainer : scheme.onSurface;
+    final side = selected
+        ? BorderSide.none
+        : BorderSide(color: scheme.outlineVariant);
+
+    return AnimatedContainer(
+      duration: context.motionDuration(M3Motion.fastSpatialDuration),
+      curve: M3Motion.springCurve(
+        M3Motion.fastSpatial,
+        M3Motion.fastSpatialDuration,
+      ),
+      height: 32,
+      decoration: ShapeDecoration(
+        color: fill,
+        shape: shape.copyWith(side: side),
+      ),
+      child: PressSurface(
+        fill: const Color(0x00000000),
+        shape: shape,
+        foreground: fg,
+        inkColor: fg,
+        selected: selected,
+        onPressed: onPressed,
+        padding: EdgeInsets.only(
+          left: (leading != null || (selected && showCheckmark)) ? 8 : 12,
+          right: trailing != null ? 8 : 12,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (selected && showCheckmark) ...[
+              GlyphIcon(Glyphs.check, size: 16, color: fg),
+              const SizedBox(width: 6),
+            ] else if (leading != null) ...[
+              IconTheme.merge(
+                data: IconThemeData(size: 16, color: scheme.primary),
+                child: leading!,
+              ),
+              const SizedBox(width: 6),
+            ],
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTextStyle.footnote
+                    .of(context, emphasized: true)
+                    .copyWith(color: fg, fontSize: 13),
+              ),
+            ),
+            if (trailing != null) ...[
+              const SizedBox(width: 4),
+              trailing!,
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class AssistChip extends StatelessWidget {
+  const AssistChip({
+    super.key,
+    required this.label,
+    this.avatar,
+    this.onPressed,
+  });
+
+  final String label;
+  final Widget? avatar;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => _M3ChipBase(
+    label: label,
+    selected: false,
+    leading: avatar,
+    onPressed: onPressed,
+  );
+}
+
+class FilterChip extends StatelessWidget {
+  const FilterChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onSelected,
+    this.showCheckmark = true,
+    this.avatar,
+  });
+
+  final String label;
+  final bool selected;
+  final ValueChanged<bool>? onSelected;
+  final bool showCheckmark;
+  final Widget? avatar;
+
+  @override
+  Widget build(BuildContext context) => _M3ChipBase(
+    label: label,
+    selected: selected,
+    showCheckmark: showCheckmark,
+    leading: avatar,
+    onPressed: onSelected == null ? null : () => onSelected!(!selected),
+  );
+}
+
+class InputChip extends StatelessWidget {
+  const InputChip({
+    super.key,
+    required this.label,
+    this.selected = false,
+    this.avatar,
+    this.onPressed,
+    this.onDeleted,
+  });
+
+  final String label;
+  final bool selected;
+  final Widget? avatar;
+  final VoidCallback? onPressed;
+  final VoidCallback? onDeleted;
+
+  @override
+  Widget build(BuildContext context) => _M3ChipBase(
+    label: label,
+    selected: selected,
+    leading: avatar,
+    trailing: onDeleted == null
+        ? null
+        : GestureDetector(
+            onTap: onDeleted,
+            child: GlyphIcon(
+              Glyphs.close,
+              size: 15,
+              color: context.colorScheme.onSurfaceVariant,
+            ),
+          ),
+    onPressed: onPressed ?? onDeleted,
+  );
+}
+
+class SuggestionChip extends StatelessWidget {
+  const SuggestionChip({
+    super.key,
+    required this.label,
+    this.avatar,
+    this.onPressed,
+  });
+
+  final String label;
+  final Widget? avatar;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => _M3ChipBase(
+    label: label,
+    selected: false,
+    leading: avatar,
+    onPressed: onPressed,
+  );
 }

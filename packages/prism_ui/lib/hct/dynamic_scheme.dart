@@ -20,13 +20,14 @@ import 'color_math.dart';
 import 'hct.dart';
 import 'tonal_palette.dart';
 
-enum Variant { monochrome, tonalSpot, content }
+enum Variant { monochrome, tonalSpot, content, vibrant, expressive, fidelity }
 
 class DynamicScheme {
   final int sourceColorArgb;
   final Hct sourceColorHct;
   final Variant variant;
   final bool isDark;
+  final double contrastLevel;
   final TonalPalette primaryPalette;
   final TonalPalette secondaryPalette;
   final TonalPalette tertiaryPalette;
@@ -38,6 +39,7 @@ class DynamicScheme {
     required this.sourceColorHct,
     required this.variant,
     required this.isDark,
+    this.contrastLevel = 0.0,
     required this.primaryPalette,
     required this.secondaryPalette,
     required this.tertiaryPalette,
@@ -46,58 +48,190 @@ class DynamicScheme {
   }) : sourceColorArgb = sourceColorHct.toInt(),
        errorPalette = TonalPalette.of(25.0, 84.0);
 
-  DynamicScheme.content({required Hct sourceColorHct, required bool isDark})
-    : this(
-        sourceColorHct: sourceColorHct,
-        variant: Variant.content,
-        isDark: isDark,
-        primaryPalette: TonalPalette.of(
-          sourceColorHct.hue,
-          sourceColorHct.chroma,
-        ),
-        secondaryPalette: TonalPalette.of(
-          sourceColorHct.hue,
-          math.max(sourceColorHct.chroma - 32.0, sourceColorHct.chroma * 0.5),
-        ),
-        tertiaryPalette: TonalPalette.fromHct(
-          fixIfDisliked(_analogue(sourceColorHct)),
-        ),
-        neutralPalette: TonalPalette.of(
-          sourceColorHct.hue,
-          sourceColorHct.chroma / 8.0,
-        ),
-        neutralVariantPalette: TonalPalette.of(
-          sourceColorHct.hue,
-          (sourceColorHct.chroma / 8.0) + 4.0,
-        ),
-      );
+  DynamicScheme.content({
+    required Hct sourceColorHct,
+    required bool isDark,
+    double contrastLevel = 0.0,
+  }) : this(
+         sourceColorHct: sourceColorHct,
+         variant: Variant.content,
+         isDark: isDark,
+         contrastLevel: contrastLevel,
+         primaryPalette: TonalPalette.of(
+           sourceColorHct.hue,
+           sourceColorHct.chroma,
+         ),
+         secondaryPalette: TonalPalette.of(
+           sourceColorHct.hue,
+           math.max(sourceColorHct.chroma - 32.0, sourceColorHct.chroma * 0.5),
+         ),
+         tertiaryPalette: TonalPalette.fromHct(
+           fixIfDisliked(_analogue(sourceColorHct)),
+         ),
+         neutralPalette: TonalPalette.of(
+           sourceColorHct.hue,
+           sourceColorHct.chroma / 8.0,
+         ),
+         neutralVariantPalette: TonalPalette.of(
+           sourceColorHct.hue,
+           (sourceColorHct.chroma / 8.0) + 4.0,
+         ),
+       );
 
-  DynamicScheme.tonalSpot({required Hct sourceColorHct, required bool isDark})
-    : this(
-        sourceColorHct: sourceColorHct,
-        variant: Variant.tonalSpot,
-        isDark: isDark,
-        primaryPalette: TonalPalette.of(sourceColorHct.hue, 36.0),
-        secondaryPalette: TonalPalette.of(sourceColorHct.hue, 16.0),
-        tertiaryPalette: TonalPalette.of(
-          MathUtils.sanitizeDegreesDouble(sourceColorHct.hue + 60.0),
-          24.0,
-        ),
-        neutralPalette: TonalPalette.of(sourceColorHct.hue, 6.0),
-        neutralVariantPalette: TonalPalette.of(sourceColorHct.hue, 8.0),
-      );
+  DynamicScheme.tonalSpot({
+    required Hct sourceColorHct,
+    required bool isDark,
+    double contrastLevel = 0.0,
+  }) : this(
+         sourceColorHct: sourceColorHct,
+         variant: Variant.tonalSpot,
+         isDark: isDark,
+         contrastLevel: contrastLevel,
+         primaryPalette: TonalPalette.of(sourceColorHct.hue, 36.0),
+         secondaryPalette: TonalPalette.of(sourceColorHct.hue, 16.0),
+         tertiaryPalette: TonalPalette.of(
+           MathUtils.sanitizeDegreesDouble(sourceColorHct.hue + 60.0),
+           24.0,
+         ),
+         neutralPalette: TonalPalette.of(sourceColorHct.hue, 6.0),
+         neutralVariantPalette: TonalPalette.of(sourceColorHct.hue, 8.0),
+       );
 
-  DynamicScheme.monochrome({required Hct sourceColorHct, required bool isDark})
-    : this(
-        sourceColorHct: sourceColorHct,
-        variant: Variant.monochrome,
-        isDark: isDark,
-        primaryPalette: TonalPalette.of(sourceColorHct.hue, 0.0),
-        secondaryPalette: TonalPalette.of(sourceColorHct.hue, 0.0),
-        tertiaryPalette: TonalPalette.of(sourceColorHct.hue, 0.0),
-        neutralPalette: TonalPalette.of(sourceColorHct.hue, 0.0),
-        neutralVariantPalette: TonalPalette.of(sourceColorHct.hue, 0.0),
-      );
+  DynamicScheme.monochrome({
+    required Hct sourceColorHct,
+    required bool isDark,
+    double contrastLevel = 0.0,
+  }) : this(
+         sourceColorHct: sourceColorHct,
+         variant: Variant.monochrome,
+         isDark: isDark,
+         contrastLevel: contrastLevel,
+         primaryPalette: TonalPalette.of(sourceColorHct.hue, 0.0),
+         secondaryPalette: TonalPalette.of(sourceColorHct.hue, 0.0),
+         tertiaryPalette: TonalPalette.of(sourceColorHct.hue, 0.0),
+         neutralPalette: TonalPalette.of(sourceColorHct.hue, 0.0),
+         neutralVariantPalette: TonalPalette.of(sourceColorHct.hue, 0.0),
+       );
+
+  DynamicScheme.vibrant({
+    required Hct sourceColorHct,
+    required bool isDark,
+    double contrastLevel = 0.0,
+  }) : this(
+         sourceColorHct: sourceColorHct,
+         variant: Variant.vibrant,
+         isDark: isDark,
+         contrastLevel: contrastLevel,
+         primaryPalette: TonalPalette.of(sourceColorHct.hue, 200.0),
+         secondaryPalette: TonalPalette.of(
+           _rotatedHue(sourceColorHct, _vibrantHues, _vibrantSecondaryRot),
+           24.0,
+         ),
+         tertiaryPalette: TonalPalette.of(
+           _rotatedHue(sourceColorHct, _vibrantHues, _vibrantTertiaryRot),
+           32.0,
+         ),
+         neutralPalette: TonalPalette.of(sourceColorHct.hue, 10.0),
+         neutralVariantPalette: TonalPalette.of(sourceColorHct.hue, 12.0),
+       );
+
+  DynamicScheme.expressive({
+    required Hct sourceColorHct,
+    required bool isDark,
+    double contrastLevel = 0.0,
+  }) : this(
+         sourceColorHct: sourceColorHct,
+         variant: Variant.expressive,
+         isDark: isDark,
+         contrastLevel: contrastLevel,
+         primaryPalette: TonalPalette.of(
+           MathUtils.sanitizeDegreesDouble(sourceColorHct.hue + 240.0),
+           40.0,
+         ),
+         secondaryPalette: TonalPalette.of(
+           _rotatedHue(
+             sourceColorHct,
+             _expressiveHues,
+             _expressiveSecondaryRot,
+           ),
+           24.0,
+         ),
+         tertiaryPalette: TonalPalette.of(
+           _rotatedHue(
+             sourceColorHct,
+             _expressiveHues,
+             _expressiveTertiaryRot,
+           ),
+           32.0,
+         ),
+         neutralPalette: TonalPalette.of(
+           MathUtils.sanitizeDegreesDouble(sourceColorHct.hue + 15.0),
+           8.0,
+         ),
+         neutralVariantPalette: TonalPalette.of(
+           MathUtils.sanitizeDegreesDouble(sourceColorHct.hue + 15.0),
+           12.0,
+         ),
+       );
+
+  DynamicScheme.fidelity({
+    required Hct sourceColorHct,
+    required bool isDark,
+    double contrastLevel = 0.0,
+  }) : this(
+         sourceColorHct: sourceColorHct,
+         variant: Variant.fidelity,
+         isDark: isDark,
+         contrastLevel: contrastLevel,
+         primaryPalette: TonalPalette.of(
+           sourceColorHct.hue,
+           sourceColorHct.chroma,
+         ),
+         secondaryPalette: TonalPalette.of(
+           sourceColorHct.hue,
+           math.max(sourceColorHct.chroma - 32.0, sourceColorHct.chroma * 0.5),
+         ),
+         tertiaryPalette: TonalPalette.fromHct(
+           fixIfDisliked(_complement(sourceColorHct)),
+         ),
+         neutralPalette: TonalPalette.of(
+           sourceColorHct.hue,
+           sourceColorHct.chroma / 8.0,
+         ),
+         neutralVariantPalette: TonalPalette.of(
+           sourceColorHct.hue,
+           (sourceColorHct.chroma / 8.0) + 4.0,
+         ),
+       );
+}
+
+const _vibrantHues = [0.0, 41.0, 61.0, 101.0, 131.0, 181.0, 251.0, 301.0, 360.0];
+const _vibrantSecondaryRot = [18.0, 15.0, 10.0, 12.0, 15.0, 18.0, 15.0, 12.0, 12.0];
+const _vibrantTertiaryRot = [35.0, 30.0, 20.0, 25.0, 30.0, 35.0, 30.0, 25.0, 25.0];
+
+const _expressiveHues = [0.0, 21.0, 51.0, 121.0, 151.0, 191.0, 271.0, 321.0, 360.0];
+const _expressiveSecondaryRot = [45.0, 95.0, 45.0, 20.0, 45.0, 90.0, 45.0, 45.0, 45.0];
+const _expressiveTertiaryRot = [120.0, 120.0, 20.0, 45.0, 20.0, 15.0, 20.0, 120.0, 120.0];
+
+double _rotatedHue(Hct source, List<double> hues, List<double> rotations) {
+  final hue = source.hue;
+  if (rotations.length == 1) {
+    return MathUtils.sanitizeDegreesDouble(hue + rotations[0]);
+  }
+  for (var i = 0; i <= hues.length - 2; i++) {
+    if (hues[i] < hue && hue < hues[i + 1]) {
+      return MathUtils.sanitizeDegreesDouble(hue + rotations[i]);
+    }
+  }
+  return hue;
+}
+
+Hct _complement(Hct input) {
+  return Hct.from(
+    MathUtils.sanitizeDegreesDouble(input.hue + 180.0),
+    input.chroma,
+    input.tone,
+  );
 }
 
 /// A dark yellow-green that is not neutral reads as spoiled, so it is lightened.

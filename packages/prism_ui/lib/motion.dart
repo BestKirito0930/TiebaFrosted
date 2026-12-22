@@ -65,3 +65,60 @@ double riseAndFall(double time, double peak, double sharpness) {
   final x = time / peak;
   return math.pow(x, sharpness) * math.exp(sharpness * (1 - x));
 }
+
+/// Material 3 Expressive 弹簧物理与标准转场 Token。
+abstract final class M3Motion {
+  // Spatial（允许轻微弹性过冲）
+  static final SpringDescription fastSpatial = SpringDescription.withDampingRatio(
+    mass: 1,
+    stiffness: 1400,
+    ratio: 0.9,
+  );
+  static final SpringDescription defaultSpatial =
+      SpringDescription.withDampingRatio(
+        mass: 1,
+        stiffness: 700,
+        ratio: 0.9,
+      );
+  static final SpringDescription slowSpatial = SpringDescription.withDampingRatio(
+    mass: 1,
+    stiffness: 300,
+    ratio: 0.9,
+  );
+
+  // Effects（临界阻尼无过冲）
+  static final SpringDescription fastEffects = SpringDescription.withDampingRatio(
+    mass: 1,
+    stiffness: 3800,
+    ratio: 1.0,
+  );
+  static final SpringDescription defaultEffects =
+      SpringDescription.withDampingRatio(
+        mass: 1,
+        stiffness: 1600,
+        ratio: 1.0,
+      );
+  static final SpringDescription slowEffects = SpringDescription.withDampingRatio(
+    mass: 1,
+    stiffness: 800,
+    ratio: 1.0,
+  );
+
+  static const Duration fastSpatialDuration = Duration(milliseconds: 220);
+  static const Duration defaultSpatialDuration = Duration(milliseconds: 350);
+  static const Duration slowSpatialDuration = Duration(milliseconds: 500);
+  static const Duration fastEffectsDuration = Duration(milliseconds: 140);
+  static const Duration defaultEffectsDuration = Duration(milliseconds: 200);
+  static const Duration slowEffectsDuration = Duration(milliseconds: 300);
+
+  static const Duration fadeThroughDuration = Duration(milliseconds: 180);
+  static const Duration sharedAxisDuration = Duration(milliseconds: 300);
+  static const Duration scrolledUnderDuration = Duration(milliseconds: 200);
+  static const Duration barHideDuration = Duration(milliseconds: 220);
+
+  static Curve springCurve(SpringDescription spring, Duration duration) =>
+      SpringCurve(
+        spring,
+        seconds: duration.inMicroseconds / Duration.microsecondsPerSecond,
+      );
+}

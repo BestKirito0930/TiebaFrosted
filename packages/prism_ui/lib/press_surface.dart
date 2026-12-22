@@ -9,6 +9,7 @@ import 'package:prism_ui/focus.dart';
 import 'package:prism_ui/press_sparkle.dart';
 import 'package:prism_ui/surface.dart';
 import 'package:prism_ui/theme_data.dart';
+import 'package:prism_ui/ui_style.dart';
 
 /// A surface that answers a press with ink or a tint, rings
 /// itself when a key or remote moves focus to it, and eases between fills.
@@ -264,7 +265,10 @@ class _PressSurfaceState extends State<PressSurface>
     _fadeInInk();
   }
 
-  bool get _sparkling => Theme.of(context).platform == TargetPlatform.android;
+  bool get _sparkling =>
+      !context.disableAnimations &&
+      (UiStyleScope.of(context) == UiStyle.material3 ||
+          Theme.of(context).platform == TargetPlatform.android);
 
   void _fadeInInk() {
     if (_inkHeld) {
@@ -415,8 +419,9 @@ class _PressSurfaceState extends State<PressSurface>
   }
 
   // As faint as the sidebar's hover: iOS shows none, a desktop pointer expects
-  // one.
+  // one. M3 Expressive uses official 8% hover state layer.
   static const _hoverAlpha = 0.04;
+  static const _m3HoverAlpha = 0.08;
 
   static const _inkAlpha = 0.1;
 
@@ -427,6 +432,7 @@ class _PressSurfaceState extends State<PressSurface>
   @override
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
+    final isM3 = UiStyleScope.of(context) == UiStyle.material3;
     _tap.gestureSettings = MediaQuery.maybeGestureSettingsOf(context);
     _moveLook((
       fill: widget.fill,
@@ -445,7 +451,9 @@ class _PressSurfaceState extends State<PressSurface>
       transition: transition,
       pressed: _press ?? kAlwaysDismissedAnimation,
       hover: widget.showsHover && widget.look != PressLook.none
-          ? colorScheme.onSurface.withValues(alpha: _hoverAlpha)
+          ? colorScheme.onSurface.withValues(
+              alpha: isM3 ? _m3HoverAlpha : _hoverAlpha,
+            )
           : const Color(0x00000000),
       sparkles: _sparkles,
       inkColor: (widget.inkColor ?? widget.foreground ?? colorScheme.onSurface)

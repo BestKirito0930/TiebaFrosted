@@ -121,7 +121,7 @@ void main() {
       'first switch across 4 tabs uses cache with 0 reloads; double-tap refreshes 首页/动态/消息',
       (tester) async {
         TabSnapshotCache.instance.configureForTesting(() async => null);
-        SharedPreferences.setMockInitialValues({});
+        SharedPreferences.setMockInitialValues({'v2_welcome_shown': true});
         final prefs = await SharedPreferences.getInstance();
         final settings = FrostedSettings(prefs);
         final db = LocalDb.inMemory();

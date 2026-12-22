@@ -181,13 +181,14 @@ class _HomePageState extends State<HomePage> {
         );
     final store = context.read<FrostedStore>();
     final settings = context.read<FrostedSettings>();
+    final isM3 = context.isM3;
 
     return PrismScaffold(
       bar: FrostedAppBar(
         bindChrome: true,
         title: Text(
           '关注贴吧',
-          style: AppTextStyle.title3
+          style: (isM3 ? AppTextStyle.pageTitle : AppTextStyle.title3)
               .of(context)
               .copyWith(
                 color: context.colorScheme.onSurface,
@@ -195,9 +196,8 @@ class _HomePageState extends State<HomePage> {
               ),
         ),
         actions: [
-          PressScale(
-            scale: 0.92,
-            child: IconButton(
+          if (isM3)
+            IconButton.filledTonal(
               onPressed: () => settings.setForumListSingle(!forumListSingle),
               tooltip: forumListSingle ? '切换为网格排列' : '切换为单列排列',
               icon: GlyphIcon(
@@ -206,17 +206,32 @@ class _HomePageState extends State<HomePage> {
                     : FrostedGlyphs.layoutList,
                 size: 20,
               ),
+            )
+          else
+            PressScale(
+              scale: 0.92,
+              child: IconButton(
+                onPressed: () => settings.setForumListSingle(!forumListSingle),
+                tooltip: forumListSingle ? '切换为网格排列' : '切换为单列排列',
+                icon: GlyphIcon(
+                  forumListSingle
+                      ? FrostedGlyphs.layoutGrid
+                      : FrostedGlyphs.layoutList,
+                  size: 20,
+                ),
+              ),
             ),
-          ),
-          PressScale(
-            scale: 0.92,
-            child: IconButton(
-              onPressed: () => openSearch(context),
-              tooltip: '搜索',
-              icon: const GlyphIcon(FrostedGlyphs.search, size: 20),
+          if (!isM3)
+            PressScale(
+              scale: 0.92,
+              child: IconButton(
+                onPressed: () => openSearch(context),
+                tooltip: '搜索',
+                icon: const GlyphIcon(FrostedGlyphs.search, size: 20),
+              ),
             ),
-          ),
-          if (isLoggedIn)
+          // M3 模式下主壳悬浮底栏右侧已并排圆形「一键签到」FAB，顶栏不再重复放置。
+          if (isLoggedIn && !isM3)
             PressScale(
               scale: 0.92,
               child: IconButton(
@@ -225,14 +240,21 @@ class _HomePageState extends State<HomePage> {
                 icon: const GlyphIcon(FrostedGlyphs.calendarCheck, size: 20),
               ),
             ),
-          PressScale(
-            scale: 0.92,
-            child: IconButton(
+          if (isM3)
+            IconButton(
               onPressed: () => openSettings(context),
               tooltip: '设置',
               icon: const GlyphIcon(FrostedGlyphs.wrench, size: 20),
+            )
+          else
+            PressScale(
+              scale: 0.92,
+              child: IconButton(
+                onPressed: () => openSettings(context),
+                tooltip: '设置',
+                icon: const GlyphIcon(FrostedGlyphs.wrench, size: 20),
+              ),
             ),
-          ),
         ],
       ),
       body: ChromeScrollListener(
@@ -506,8 +528,10 @@ class _HomePageState extends State<HomePage> {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
             decoration: ShapeDecoration(
-              color: SurfaceLevel.card.colorOf(scheme),
-              shape: AppShape.full,
+              color: context.isM3
+                  ? scheme.surfaceContainer
+                  : SurfaceLevel.card.colorOf(scheme),
+              shape: styleShape(context, AppCorner.full, isFull: true),
             ),
             child: Row(
               children: [
@@ -558,7 +582,9 @@ class _HomePageState extends State<HomePage> {
           child: FrostedTapSurface(
             onPressed: () => unawaited(pickForumSort()),
             pill: true,
-            fill: SurfaceLevel.card.colorOf(scheme),
+            fill: context.isM3
+                ? scheme.surfaceContainer
+                : SurfaceLevel.card.colorOf(scheme),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
               child: Row(
@@ -585,16 +611,36 @@ class _HomePageState extends State<HomePage> {
       ],
     );
     final slivers = <Widget>[
-      if (header != null)
+      if (context.isM3)
         SliverToBoxAdapter(
           child: Padding(
             padding: EdgeInsets.fromLTRB(14, top + 8, 14, 0),
+            child: M3SearchBar(
+              hintText: '搜索贴吧、帖子或用户',
+              onTap: () => openSearch(context),
+            ),
+          ),
+        ),
+      if (header != null)
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              14,
+              context.isM3 ? 8 : top + 8,
+              14,
+              0,
+            ),
             child: header,
           ),
         ),
       SliverToBoxAdapter(
         child: Padding(
-          padding: EdgeInsets.fromLTRB(14, header != null ? 8 : top + 8, 14, 6),
+          padding: EdgeInsets.fromLTRB(
+            14,
+            (header != null || context.isM3) ? 8 : top + 8,
+            14,
+            6,
+          ),
           child: filterToolbar,
         ),
       ),

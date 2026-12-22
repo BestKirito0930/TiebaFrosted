@@ -3,10 +3,12 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/context.dart';
+import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/liquid_glass.dart';
 import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/surface.dart';
 import 'package:prism_ui/theme_data.dart';
+import 'package:prism_ui/ui_style.dart';
 
 /// The M3 switch's track and thumb, drawn here so no ripple or overlay rings
 /// it, and filled solid while off rather than outlined. A press lifts the
@@ -161,14 +163,20 @@ class _SwitchState extends State<Switch> with TickerProviderStateMixin {
     }
   }
 
-  Rect _thumbIn(Rect track, bool rtl) {
+  Rect _thumbIn(Rect track, bool rtl, {bool isM3 = false}) {
     final on = _toggle.value;
     final stretch = math.sin(math.pi * on.clamp(0.0, 1.0));
-    final size = Size.lerp(
-      Size.lerp(const Size.square(_thumb), _midThumb, stretch),
-      const Size.square(_heldThumb) + _heldStretch * stretch,
-      _press.value,
-    )!;
+    final size = isM3
+        ? Size.square(
+            _press.value > 0
+                ? 24.0 + 4.0 * _press.value
+                : (16.0 + 8.0 * on.clamp(0.0, 1.0)),
+          )
+        : Size.lerp(
+            Size.lerp(const Size.square(_thumb), _midThumb, stretch),
+            const Size.square(_heldThumb) + _heldStretch * stretch,
+            _press.value,
+          )!;
     final along =
         track.height / 2 + (track.width - track.height) * _position.value;
     return Rect.fromCenter(
@@ -183,6 +191,7 @@ class _SwitchState extends State<Switch> with TickerProviderStateMixin {
 
   Widget _buildParts(BuildContext context, Size size) {
     final colorScheme = context.colorScheme;
+    final isM3 = context.isM3;
     final enabled = widget.onChanged != null;
     final rtl = Directionality.of(context) == TextDirection.rtl;
     final on = _toggle.value.clamp(0.0, 1.0);
@@ -211,23 +220,57 @@ class _SwitchState extends State<Switch> with TickerProviderStateMixin {
             on,
           )!;
     final shadows = [
-      if (lift > 0)
+      if (!isM3 && lift > 0)
         BoxShadow(
           color: colorScheme.shadow.withValues(alpha: 0.2 * lift),
           offset: const Offset(0, 2),
           blurRadius: 6,
         ),
     ];
-    final lens = LiquidGlassScope.of(context) && lift > 0;
-    final thumbFill = lens
-        ? thumbColor.withValues(alpha: thumbColor.a * (1 - lift))
-        : Color.lerp(thumbColor, Colors.white, lift)!;
+    final lens = !isM3 && LiquidGlassScope.of(context) && lift > 0;
+    final thumbFill = isM3
+        ? thumbColor
+        : (lens
+              ? thumbColor.withValues(alpha: thumbColor.a * (1 - lift))
+              : Color.lerp(thumbColor, Colors.white, lift)!);
+    final thumbShape = isM3
+        ? RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(M3Corner.full),
+          )
+        : AppShape.full;
+    final trackShape = isM3
+        ? RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(M3Corner.full),
+            side: on < 0.5
+                ? BorderSide(
+                    color: enabled
+                        ? colorScheme.outline
+                        : colorScheme.onSurface.withValues(alpha: 0.12),
+                    width: 2,
+                  )
+                : BorderSide.none,
+          )
+        : AppShape.full;
     final thumb = DecoratedBox(
       decoration: ShapeDecoration(
         color: thumbFill,
-        shape: AppShape.full,
+        shape: thumbShape,
         shadows: lens ? null : shadows,
       ),
+      child: isM3 && on > 0.6
+          ? Center(
+              child: Opacity(
+                opacity: ((on - 0.6) / 0.4).clamp(0.0, 1.0),
+                child: GlyphIcon(
+                  Glyphs.check,
+                  size: 14,
+                  color: enabled
+                      ? colorScheme.primary
+                      : colorScheme.onSurface.withValues(alpha: 0.38),
+                ),
+              ),
+            )
+          : null,
     );
     return Stack(
       clipBehavior: Clip.none,
@@ -235,14 +278,11 @@ class _SwitchState extends State<Switch> with TickerProviderStateMixin {
         Positioned.fromRect(
           rect: track,
           child: DecoratedBox(
-            decoration: ShapeDecoration(
-              color: trackColor,
-              shape: AppShape.full,
-            ),
+            decoration: ShapeDecoration(color: trackColor, shape: trackShape),
           ),
         ),
         Positioned.fromRect(
-          rect: _thumbIn(track, rtl),
+          rect: _thumbIn(track, rtl, isM3: isM3),
           child: lens
               ? LiquidGlass(
                   style: LiquidGlassStyle.lens(colorScheme).scale(lift),
@@ -256,7 +296,7 @@ class _SwitchState extends State<Switch> with TickerProviderStateMixin {
             rect: track,
             child: DecoratedBox(
               decoration: ShapeDecoration(
-                shape: AppShape.full.copyWith(
+                shape: thumbShape.copyWith(
                   side: focusRingSide(colorScheme, standsOff: true),
                 ),
               ),

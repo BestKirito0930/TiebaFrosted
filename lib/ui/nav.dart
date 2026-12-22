@@ -1,5 +1,5 @@
 import 'package:flutter/widgets.dart';
-import 'package:prism_ui/prism_ui.dart';
+import 'package:prism_ui/prism_ui.dart' hide PredictiveBackHost;
 
 import '../core/platform.dart';
 import 'predictive_back.dart';
@@ -17,20 +17,28 @@ Future<T?> pushPage<T>(
   bool capped = true,
 }) {
   final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+  final isM3 = context.isM3;
+  Widget wrapPage(BuildContext routeContext) {
+    final host = PredictiveBackHost(child: page);
+    if (!capped) return host;
+    final bg = Theme.of(routeContext).scaffoldBackgroundColor;
+    return ContentColumn(
+      backgroundColor: bg.a < 1.0 ? const Color(0x00000000) : bg,
+      child: host,
+    );
+  }
+  if (isM3) {
+    return Navigator.of(context).push<T>(
+      SharedAxisPageRoute<T>(
+        builder: wrapPage,
+        dragBackEnabled: dragBack ?? _dragBackByDefault,
+        reduceMotion: reduceMotion,
+      ),
+    );
+  }
   return Navigator.of(context).push<T>(
     _FrostedCardPageRoute<T>(
-      builder: (routeContext) {
-        final host = PredictiveBackHost(child: page);
-        if (!capped) return host;
-        // 平板把推入的页面也收成居中的内容列：这些页面在根 Navigator 上，
-        // 位于主壳的限宽列之上，不在这里收口就只有四个主格是窄的。
-        // 背景图模式下 scaffoldBackgroundColor 已是半透明，外层内容列置透明免叠两层底色。
-        final bg = Theme.of(routeContext).scaffoldBackgroundColor;
-        return ContentColumn(
-          backgroundColor: bg.a < 1.0 ? const Color(0x00000000) : bg,
-          child: host,
-        );
-      },
+      builder: wrapPage,
       dragBackEnabled: dragBack ?? _dragBackByDefault,
       reduceMotion: reduceMotion,
     ),
@@ -56,11 +64,19 @@ Future<T?> openDetail<T>(
   }
   if (pane.owns(context)) {
     return Navigator.of(context).push<T>(
-      CardPageRoute<T>(
-        builder: (_) => page,
-        dragBackEnabled: resolved,
-        reduceMotion: MediaQuery.maybeDisableAnimationsOf(context) ?? false,
-      ),
+      context.isM3
+          ? SharedAxisPageRoute<T>(
+              builder: (_) => page,
+              dragBackEnabled: resolved,
+              reduceMotion:
+                  MediaQuery.maybeDisableAnimationsOf(context) ?? false,
+            )
+          : CardPageRoute<T>(
+              builder: (_) => page,
+              dragBackEnabled: resolved,
+              reduceMotion:
+                  MediaQuery.maybeDisableAnimationsOf(context) ?? false,
+            ),
     );
   }
   if (context.canShowTwoPane) {

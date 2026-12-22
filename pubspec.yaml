@@ -1,8 +1,8 @@
 name: tieba_frosted
-description: "TiebaFrosted — 贴吧客户端，prism_ui 设计语言，Flutter 实现。"
+description: "TiebaFrosted — 贴吧客户端，MD Glass 设计体系（Prism 液态玻璃 × Material 3 Expressive），Flutter 实现。"
 publish_to: 'none'
 
-version: 1.6.0+2038
+version: 2.0.0+2040
 
 environment:
   sdk: ^3.10.0
@@ -67,7 +67,7 @@ msix_config:
   display_name: TiebaFrosted
   publisher_display_name: ashshay
   identity_name: com.tiebafrosted.app
-  msix_version: 1.6.0.0
+  msix_version: 2.0.0.0
   logo_path: build/icon/app_icon_1024.png
   capabilities: internetClient
   languages: zh-cn

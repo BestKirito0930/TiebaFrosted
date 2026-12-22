@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/color.dart';
-import 'package:prism_ui/app_corners.dart';
 import 'package:prism_ui/common_button.dart';
 import 'package:prism_ui/context.dart';
 import 'package:prism_ui/icons/icons.dart';
@@ -13,6 +12,7 @@ import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/surface.dart';
 import 'package:prism_ui/theme_data.dart';
 import 'package:prism_ui/typography.dart';
+import 'package:prism_ui/ui_style.dart';
 
 import 'fade_box.dart';
 import 'press_surface.dart';
@@ -102,10 +102,13 @@ class InfoHeader extends StatelessWidget {
   }
 }
 
+enum CardVariant { filled, elevated, outlined }
+
 const commonCardIconSize = 20.0;
 
 /// A pressable card or grouped row. A press highlights it as iOS 27
-/// highlights a list cell; see `.agents/surfaces.md`.
+/// highlights a list cell; see `.agents/surfaces.md`. Under [UiStyle.material3],
+/// supports [CardVariant] with steady 12dp [RoundedRectangleBorder].
 class Card extends StatelessWidget {
   const Card({
     super.key,
@@ -120,6 +123,7 @@ class Card extends StatelessWidget {
     this.statesController,
     this.inert = false,
     this.fillsSelection = false,
+    this.variant = CardVariant.filled,
     required this.child,
   }) : isSelected = isSelected ?? false;
 
@@ -132,6 +136,7 @@ class Card extends StatelessWidget {
   final bool isSelected;
   final bool fillsSelection;
   final bool isError;
+  final CardVariant variant;
   final void Function()? onPressed;
   final Widget child;
   final EdgeInsets? padding;
@@ -198,15 +203,35 @@ class Card extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final isM3 = context.isM3;
     final level = context.raisedSurfaceLevel;
     final content = _contentColorsOf(colorScheme);
+    final fill = switch ((isError, _filled, isM3, variant)) {
+      (true, _, _, _) => colorScheme.errorContainer,
+      (_, true, _, _) => colorScheme.primary,
+      (_, _, true, CardVariant.outlined) => colorScheme.surface,
+      (_, _, true, CardVariant.elevated) => colorScheme.surfaceContainerLow,
+      (_, _, true, CardVariant.filled) => colorScheme.surfaceContainerLow,
+      _ => level.colorOf(colorScheme),
+    };
+    final side = isM3 && variant == CardVariant.outlined
+        ? BorderSide(color: colorScheme.outlineVariant)
+        : (isM3 && fill.a < 0.999
+              ? BorderSide(
+                  color: colorScheme.outlineVariant.withValues(alpha: 0.25),
+                )
+              : BorderSide.none);
+    final resolvedShape =
+        shape ??
+        styleShape(
+          context,
+          radius ?? (isM3 ? M3Corner.md : AppCorner.md),
+          side: side,
+        );
     final card = PressSurface(
-      fill: switch ((isError, _filled)) {
-        (true, _) => colorScheme.errorContainer,
-        (_, true) => colorScheme.primary,
-        _ => level.colorOf(colorScheme),
-      },
-      shape: shape ?? AppShape.all(context.corner(radius ?? AppCorner.md)),
+      fill: fill,
+      shape: resolvedShape,
+      side: side,
       inkColor: _filled ? content.text : null,
       ringColor: isError ? colorScheme.error : null,
       padding: paddingOf(context, padding ?? EdgeInsets.zero),
@@ -229,7 +254,16 @@ class Card extends StatelessWidget {
         ),
       ),
     );
-    return enterAnimated ? FadeScaleEnterBox(child: card) : card;
+    final wrapped = isM3 && variant == CardVariant.elevated
+        ? Surface(
+            color: Colors.transparent,
+            shape: resolvedShape,
+            elevation: 1,
+            shadowColor: colorScheme.shadow.withValues(alpha: 0.2),
+            child: card,
+          )
+        : card;
+    return enterAnimated ? FadeScaleEnterBox(child: wrapped) : wrapped;
   }
 
   static KeyEventResult _enterActionOnRight(FocusNode _, KeyEvent event) {

@@ -19,9 +19,9 @@ class SettingsDockStylePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<FrostedSettings>();
-    final fixed = settings.dockLayout == DockLayout.fixed;
+    final isM3 = settings.isM3;
     return FrostedPage(
-      title: '底栏样式',
+      title: isM3 ? 'M3 底栏样式' : '底栏样式',
       body: ListView(
         padding: EdgeInsets.only(
           top: pageTopInset(context) + 4,
@@ -33,36 +33,52 @@ class SettingsDockStylePage extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 14),
             child: _DockStylePreview(settings: settings),
           ),
-          const FrostedSectionTitle('样式'),
-          FrostedSettingsGroup(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(10, 10, 10, 6),
-                child: FrostedSegmentedControl<DockLayout>(
-                  value: settings.dockLayout,
-                  onChanged: settings.setDockLayout,
-                  segments: const [
-                    (DockLayout.floating, '悬浮式'),
-                    (DockLayout.fixed, '固定式'),
-                  ],
+          if (!isM3) ...[
+            const FrostedSectionTitle('样式'),
+            FrostedSettingsGroup(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 10, 10, 6),
+                  child: FrostedSegmentedControl<DockLayout>(
+                    value: settings.dockLayout,
+                    onChanged: settings.setDockLayout,
+                    segments: const [
+                      (DockLayout.floating, '悬浮式'),
+                      (DockLayout.fixed, '固定式'),
+                    ],
+                  ),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-                child: Text(
-                  fixed
-                      ? '固定式：一条通栏贴着屏幕底边，左右不留白，只有上沿是圆的；'
-                            '选中格戴一层淡淡的强调色，图标与文字同时变色。'
-                      : '悬浮式：一片胶囊浮在内容上方，四周留白，往下滚时能看到内容从它下面经过；'
-                            '选中格会被玻璃透镜放大、着色。',
-                  style: AppTextStyle.caption1
-                      .of(context)
-                      .copyWith(color: context.colorScheme.onSurfaceVariant),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                  child: Text(
+                    settings.dockLayout == DockLayout.fixed
+                        ? '固定式：一条通栏贴着屏幕底边，左右不留白，只有上沿是圆的；'
+                              '选中格戴一层淡淡的强调色，图标与文字同时变色。'
+                        : '悬浮式：一片胶囊浮在内容上方，四周留白，往下滚时能看到内容从它下面经过；'
+                              '选中格会被玻璃透镜放大、着色。',
+                    style: AppTextStyle.caption1
+                        .of(context)
+                        .copyWith(color: context.colorScheme.onSurfaceVariant),
+                  ),
                 ),
-              ),
-            ],
-          ),
-          const FrostedSectionTitle('说明'),
+              ],
+            ),
+          ] else ...[
+            const FrostedSectionTitle('说明'),
+            const FrostedSettingsGroup(
+              children: [
+                FrostedListRow(
+                  leading: GlyphIcon(FrostedGlyphs.dock, size: 19),
+                  title: Text('M3 统一采用贴底标准底栏'),
+                  subtitle: Text(
+                    '76dp 通栏贴底（含手势条安全区），选中项为 64×32dp 胶囊指示器；'
+                    '切回 Prism 液态玻璃后自动恢复原有的悬浮 / 固定底栏设置。',
+                  ),
+                ),
+              ],
+            ),
+          ],
+          FrostedSectionTitle(isM3 ? '通用说明' : '说明'),
           const FrostedSettingsGroup(
             children: [
               FrostedListRow(
@@ -73,7 +89,7 @@ class SettingsDockStylePage extends StatelessWidget {
               FrostedListRow(
                 leading: GlyphIcon(FrostedGlyphs.palette, size: 19),
                 title: Text('玻璃效果照常生效'),
-                subtitle: Text('「外观与液态玻璃」里的磨砂与折射会同时作用在两种样式上'),
+                subtitle: Text('「外观与 MD Glass」里的磨砂与折射会同时作用在两种 Prism 样式上'),
               ),
               FrostedListRow(
                 leading: GlyphIcon(FrostedGlyphs.clock, size: 19),
@@ -145,16 +161,30 @@ class _DockStylePreview extends StatelessWidget {
                   child: MediaQuery.removePadding(
                     context: context,
                     removeBottom: true,
-                    child: NavigationDock(
-                      style: settings.navigationDockStyle,
-                      destinations: destinations,
-                      selectedIndex: 0,
-                      onSelected: (_) {},
-                      tintSelection:
-                          settings.liquidGlass != LiquidGlassLevel.off &&
-                          settings.dockGlassStyle == DockGlassPreset.crystal,
-                      glassStyle: settings.navigationDockGlassStyle,
-                    ),
+                    child: settings.isM3
+                        ? NavigationBar(
+                            destinations: [
+                              for (final tab in tabs)
+                                NavigationDestination(
+                                  icon: const SizedBox.shrink(),
+                                  glyph: tab.glyph,
+                                  label: tab.label,
+                                ),
+                            ],
+                            selectedIndex: 0,
+                            onDestinationSelected: (_) {},
+                          )
+                        : NavigationDock(
+                            style: settings.navigationDockStyle,
+                            destinations: destinations,
+                            selectedIndex: 0,
+                            onSelected: (_) {},
+                            tintSelection:
+                                settings.liquidGlass != LiquidGlassLevel.off &&
+                                settings.dockGlassStyle ==
+                                    DockGlassPreset.crystal,
+                            glassStyle: settings.navigationDockGlassStyle,
+                          ),
                   ),
                 ),
               ],

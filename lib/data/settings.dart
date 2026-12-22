@@ -12,6 +12,12 @@ const int accentHueCycle = -1;
 /// 自定义调色盘最多收几个颜色：满了之后新收的挤掉最早的那个。
 const int maxAccentPaletteColors = 12;
 
+/// 「求 Star」页从第几次冷启动起进入候场：第二次进入。
+///
+/// 只在「第一次进入」之后才谈打扰：新装用户第一次进来还在看欢迎页，
+/// 第二次已经看过一遍界面，这时候问一句「要不要点个 Star」才不算唐突。
+const int v2StarAskLaunch = 2;
+
 /// 把调色盘整理成「不透明、去重、保序」的一串 ARGB。
 ///
 /// 盘子里存的是候选强调色，[accentHueCycle]（-1）和 [accentColor] 的 Monet
@@ -173,7 +179,34 @@ class FrostedSettings extends ChangeNotifier {
 
   final SharedPreferences _prefs;
 
-  // 外观
+  // 外观（MD Glass 2.0 分层存储）
+  /// 全局界面设计语言：Prism 液态玻璃（默认）或 Material 3 Expressive。
+  UiStyle uiStyle = UiStyle.prism;
+
+  /// 深色模式下启用 AMOLED 纯黑背景（Prism 与 M3 全局共享）。
+  bool pureBlack = false;
+
+  /// 无障碍对比度档位（标准 / 中等 / 高对比，Prism 与 M3 全局共享）。
+  M3ContrastLevel contrastLevel = M3ContrastLevel.standard;
+
+  /// 是否已展示或跳过 MD Glass 2.0 四屏欢迎页与使用指南。
+  bool v2WelcomeShown = false;
+
+  /// 2.0「求 Star」页是否已经触发过。
+  ///
+  /// 记的是「**显示过**」这一次：页面一挂载就置位并落盘，之后任何一次冷启动
+  /// 都不再弹，也没有任何设置项能把它翻回 false。
+  bool v2StarAsked = false;
+
+  /// 冷启动计数（含本次启动），由 [registerLaunch] 在进程入口累加。
+  int launchCount = 0;
+
+  /// 本次冷启动是否轮到「求 Star」页——[registerLaunch] 算出来的结论，进程内只读。
+  bool starAskDue = false;
+
+  /// Material 3 Expressive 独立配色方案（默认 `expressive`），不污染老键 `color_style`。
+  ColorStyle m3ColorStyle = ColorStyle.expressive;
+
   int darkMode = 0; // 0 跟随系统 / 1 浅色 / 2 深色
   int accentColor = 0; // 0 跟随壁纸 Monet / ARGB / -1 色相循环
   ColorStyle colorStyle = ColorStyle.soft; // vivid / tinted / soft / monochrome
@@ -371,6 +404,13 @@ class FrostedSettings extends ChangeNotifier {
     DockLayout.fixed => NavigationDockStyle.fixed,
   };
 
+  bool get isM3 => uiStyle == UiStyle.material3;
+
+  ColorStyle get activeColorStyle => isM3 ? m3ColorStyle : colorStyle;
+
+  Future<void> setActiveColorStyle(ColorStyle value) =>
+      isM3 ? setM3ColorStyle(value) : setColorStyle(value);
+
   bool _readBool(String key, bool fallback) {
     try {
       return _prefs.getBool(key) ?? fallback;
@@ -419,6 +459,22 @@ class FrostedSettings extends ChangeNotifier {
   }
 
   void _load() {
+    final uiStyleIdx = _readIntOrNull('ui_style');
+    uiStyle = uiStyleIdx == 1 ? UiStyle.material3 : UiStyle.prism;
+    pureBlack = _readBool('pure_black', false);
+    final contrastIdx = _readIntOrNull('contrast_level');
+    contrastLevel = M3ContrastLevel.fromIndex(contrastIdx);
+    v2WelcomeShown = _readBool('v2_welcome_shown', false);
+    v2StarAsked = _readBool('v2_star_asked', false);
+    launchCount = _readInt('launch_count', 0).clamp(0, 1 << 20);
+    final m3StyleIdx = _readIntOrNull('m3_color_style');
+    m3ColorStyle =
+        m3StyleIdx == null ||
+            m3StyleIdx < 0 ||
+            m3StyleIdx >= ColorStyle.values.length
+        ? ColorStyle.expressive
+        : ColorStyle.values[m3StyleIdx];
+
     darkMode = _readInt('dark_mode', 0).clamp(0, 2);
     accentColor = _readInt('accent_color', 0);
     final storedPalette = _readStringList('accent_palette');
@@ -541,6 +597,64 @@ class FrostedSettings extends ChangeNotifier {
     defaultSortType = _readInt('default_sort_type', 0).clamp(0, 1);
     feedAnchor = _readString('feed_anchor', '');
     useHttps = _readBool('use_https', true);
+  }
+
+  Future<void> setUiStyle(UiStyle value) async {
+    if (uiStyle == value) return;
+    uiStyle = value;
+    notifyListeners();
+    await _prefs.setInt('ui_style', value.index);
+  }
+
+  Future<void> setPureBlack(bool value) async {
+    if (pureBlack == value) return;
+    pureBlack = value;
+    notifyListeners();
+    await _prefs.setBool('pure_black', value);
+  }
+
+  Future<void> setContrastLevel(M3ContrastLevel value) async {
+    if (contrastLevel == value) return;
+    contrastLevel = value;
+    notifyListeners();
+    await _prefs.setInt('contrast_level', value.index);
+  }
+
+  Future<void> setV2WelcomeShown(bool value) async {
+    if (v2WelcomeShown == value) return;
+    v2WelcomeShown = value;
+    notifyListeners();
+    await _prefs.setBool('v2_welcome_shown', value);
+  }
+
+  /// 记一次冷启动，并给出本次要不要弹「求 Star」页。
+  ///
+  /// 只在进程入口（`main.dart`）调用一次：设置对象自己**不**数启动次数，
+  /// 测试里反复构造它、重建 App 都不会把计数推高。
+  ///
+  /// 触发窗口从第 [v2StarAskLaunch] 次进入开始，且这辈子只给一次：
+  /// [markV2StarAsked] 一旦写过，之后每次启动都直接返回 false。
+  bool registerLaunch() {
+    launchCount += 1;
+    _prefs.setInt('launch_count', launchCount);
+    starAskDue = launchCount >= v2StarAskLaunch && !v2StarAsked;
+    return starAskDue;
+  }
+
+  /// 「求 Star」页已经显示过：置位并落盘，之后任何一次启动都不再弹。
+  Future<void> markV2StarAsked() async {
+    starAskDue = false;
+    if (v2StarAsked) return;
+    v2StarAsked = true;
+    notifyListeners();
+    await _prefs.setBool('v2_star_asked', true);
+  }
+
+  Future<void> setM3ColorStyle(ColorStyle value) async {
+    if (m3ColorStyle == value) return;
+    m3ColorStyle = value;
+    notifyListeners();
+    await _prefs.setInt('m3_color_style', value.index);
   }
 
   Future<void> setDarkMode(int value) async {

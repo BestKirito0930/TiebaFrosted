@@ -4,7 +4,7 @@ import 'dart:ui' show lerpDouble;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/widgets.dart';
-import 'package:prism_ui/prism_ui.dart';
+import 'package:prism_ui/prism_ui.dart' hide PredictiveBackHost;
 
 import '../predictive_back.dart';
 
@@ -239,7 +239,9 @@ Future<T?> showFrostedHalfSheet<T>({
   return navigator.push<T>(
     FrostedHalfSheetRoute<T>(
       builder: builder,
-      barrierColor: context.colorScheme.modalScrim,
+      barrierColor: context.isM3
+          ? context.colorScheme.m3Scrim
+          : context.colorScheme.modalScrim,
       barrierLabel: UiLocalizations.of(context).close,
       barrierDismissible: barrierDismissible,
       initialHeightFactor: initialHeightFactor,
@@ -719,12 +721,15 @@ class _FrostedHalfSheetHostState<T> extends State<_FrostedHalfSheetHost<T>>
     _halfHeight = metrics.halfHeight;
     _expandedHeight = metrics.expandedHeight;
 
-    final sheetSurfaceColor = isDark
-        ? SurfaceLevel.page.colorOf(scheme)
-        : SurfaceLevel.card.colorOf(scheme);
-    final borderColor = scheme.outlineVariant.withValues(
-      alpha: isDark ? 0.36 : 0.28,
-    );
+    final isM3 = context.isM3;
+    final sheetSurfaceColor = isM3
+        ? scheme.surfaceContainerLow
+        : (isDark
+              ? SurfaceLevel.page.colorOf(scheme)
+              : SurfaceLevel.card.colorOf(scheme));
+    final borderColor = isM3
+        ? Colors.transparent
+        : scheme.outlineVariant.withValues(alpha: isDark ? 0.36 : 0.28);
     final shadowColor = Color.fromARGB(isDark ? 92 : 34, 0, 0, 0);
 
     // 子树由 RepaintBoundary 隔离：动画逐帧变换时仅合成本层，不重绘内部输入框与表情网格。
@@ -810,12 +815,24 @@ class _FrostedHalfSheetHostState<T> extends State<_FrostedHalfSheetHost<T>>
                     ? (clampedP > 0 ? 1.0 : 0.0)
                     : (clampedP / 0.45).clamp(0.0, 1.0);
 
-                final shape = RoundedSuperellipseBorder(
-                  borderRadius: BorderRadius.vertical(
-                    top: Radius.circular(topCorner),
-                  ),
-                  side: BorderSide(color: borderColor, width: 0.6),
-                );
+                final shape = isM3
+                    ? RoundedRectangleBorder(
+                        borderRadius: BorderRadius.vertical(
+                          top: Radius.circular(
+                            lerpDouble(
+                              context.corner(20),
+                              context.corner(M3Corner.xl),
+                              clampedP,
+                            )!,
+                          ),
+                        ),
+                      )
+                    : RoundedSuperellipseBorder(
+                        borderRadius: BorderRadius.vertical(
+                          top: Radius.circular(topCorner),
+                        ),
+                        side: BorderSide(color: borderColor, width: 0.6),
+                      );
 
                 return ConstrainedBox(
                   constraints: BoxConstraints(maxWidth: metrics.maxWidth),
@@ -890,21 +907,26 @@ class FrostedHalfSheetHandle extends StatelessWidget {
     final disableAnimations = context.disableAnimations;
 
     Widget buildPill(bool dragging) {
+      final isM3 = context.isM3;
       return Center(
         child: Padding(
-          padding: const EdgeInsets.only(top: 10, bottom: 6),
+          padding: EdgeInsets.only(top: isM3 ? 12 : 10, bottom: isM3 ? 8 : 6),
           child: AnimatedContainer(
             duration: disableAnimations
                 ? Duration.zero
                 : const Duration(milliseconds: 180),
             curve: Curves.easeOutCubic,
-            width: dragging ? 46 : 36,
+            width: dragging ? 46 : (isM3 ? 32 : 36),
             height: 4,
             decoration: ShapeDecoration(
               color: scheme.onSurfaceVariant.withValues(
-                alpha: dragging ? 0.58 : 0.32,
+                alpha: dragging ? 0.58 : (isM3 ? 0.40 : 0.32),
               ),
-              shape: AppShape.full,
+              shape: isM3
+                  ? RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(M3Corner.full),
+                    )
+                  : AppShape.full,
             ),
           ),
         ),

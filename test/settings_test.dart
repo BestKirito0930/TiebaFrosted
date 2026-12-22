@@ -31,7 +31,7 @@ void main() {
     tester.view.physicalSize = const Size(412, 915);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
-    SharedPreferences.setMockInitialValues(initialPrefs);
+    SharedPreferences.setMockInitialValues({'v2_welcome_shown': true, ...initialPrefs});
     final prefs = await SharedPreferences.getInstance();
     final settings = FrostedSettings(prefs);
     final db = LocalDb.inMemory();
@@ -231,7 +231,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(settings.darkMode, 2);
     expect(
-      Theme.of(tester.element(find.text('外观与液态玻璃'))).brightness,
+      Theme.of(tester.element(find.text('外观与 MD Glass'))).brightness,
       Brightness.dark,
     );
 
@@ -239,36 +239,48 @@ void main() {
     await tester.pumpAndSettle();
     expect(settings.darkMode, 1);
     expect(
-      Theme.of(tester.element(find.text('外观与液态玻璃'))).brightness,
+      Theme.of(tester.element(find.text('外观与 MD Glass'))).brightness,
       Brightness.light,
     );
 
     // 2. Monet 默认下切换 ColorStyle 也能实际改变 primary / surfaceContainer
     final softScheme = Theme.of(
-      tester.element(find.text('外观与液态玻璃')),
+      tester.element(find.text('外观与 MD Glass')),
     ).colorScheme;
-    await tester.tap(find.text('配色风格 (ColorStyle)'));
+    await tester.scrollUntilVisible(
+      find.text('配色风格（Prism 独立存档）'),
+      160,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('配色风格（Prism 独立存档）'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('鲜明 (Vivid)'));
     await tester.pumpAndSettle();
     expect(settings.colorStyle, ColorStyle.vivid);
     final vividScheme = Theme.of(
-      tester.element(find.text('外观与液态玻璃')),
+      tester.element(find.text('外观与 MD Glass')),
     ).colorScheme;
     expect(vividScheme.primary, isNot(softScheme.primary));
 
-    await tester.tap(find.text('配色风格 (ColorStyle)'));
+    await tester.tap(find.text('配色风格（Prism 独立存档）'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('单色 (Monochrome)'));
     await tester.pumpAndSettle();
     expect(settings.colorStyle, ColorStyle.monochrome);
 
     // 3. 主题强调色切换
-    await tester.tap(find.text('配色风格 (ColorStyle)'));
+    await tester.tap(find.text('配色风格（Prism 独立存档）'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('鲜明 (Vivid)'));
     await tester.pumpAndSettle();
 
+    await tester.scrollUntilVisible(
+      find.text('主题强调色'),
+      -120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('主题强调色'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('主题强调色'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('翠绿'));
@@ -277,14 +289,21 @@ void main() {
     expect(find.text('翠绿'), findsOneWidget);
 
     // 4. 底栏液态玻璃三档切换并驱动 LiquidGlassScope
+    await tester.scrollUntilVisible(
+      find.text('液态玻璃'),
+      160,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('液态玻璃'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('液态玻璃'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('超高'));
     await tester.pumpAndSettle();
     expect(settings.liquidGlass, LiquidGlassLevel.ultra);
-    expect(LiquidGlassScope.of(tester.element(find.text('外观与液态玻璃'))), isTrue);
+    expect(LiquidGlassScope.of(tester.element(find.text('外观与 MD Glass'))), isTrue);
     expect(
-      LiquidGlassScope.qualityOf(tester.element(find.text('外观与液态玻璃'))),
+      LiquidGlassScope.qualityOf(tester.element(find.text('外观与 MD Glass'))),
       LiquidGlassQuality.ultra,
     );
 
@@ -293,15 +312,30 @@ void main() {
     await tester.tap(find.text('关闭'));
     await tester.pumpAndSettle();
     expect(settings.liquidGlass, LiquidGlassLevel.off);
-    expect(LiquidGlassScope.of(tester.element(find.text('外观与液态玻璃'))), isFalse);
+    expect(LiquidGlassScope.of(tester.element(find.text('外观与 MD Glass'))), isFalse);
 
     // 5. 顶栏毛玻璃模糊：整行点击与直接点 Switch 均生效且不重复触发
+    await tester.scrollUntilVisible(
+      find.text('顶栏毛玻璃模糊'),
+      160,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('顶栏毛玻璃模糊'));
+    await tester.pumpAndSettle();
     final beforeBlur = settings.blurEffects;
     await tester.tap(find.text('顶栏毛玻璃模糊'));
     await tester.pumpAndSettle();
     expect(settings.blurEffects, !beforeBlur);
 
-    await tester.tap(find.byType(Switch).first);
+    await tester.tap(
+      find.descendant(
+        of: find.ancestor(
+          of: find.text('顶栏毛玻璃模糊'),
+          matching: find.byType(ListRow),
+        ),
+        matching: find.byType(Switch),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(settings.blurEffects, beforeBlur);
 

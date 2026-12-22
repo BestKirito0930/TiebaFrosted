@@ -331,7 +331,7 @@ void main() {
 
   testWidgets('平板双栏下消息页第三段「私信」点会话在右栏打开 ChatPage', (tester) async {
     TabSnapshotCache.instance.configureForTesting(() async => null);
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'v2_welcome_shown': true});
     final prefs = await SharedPreferences.getInstance();
     final settings = FrostedSettings(prefs);
     final db = LocalDb.inMemory();

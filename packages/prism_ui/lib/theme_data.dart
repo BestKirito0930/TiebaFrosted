@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/color.dart';
 import 'package:prism_ui/color_scheme.dart';
 import 'package:prism_ui/surface.dart';
+import 'package:prism_ui/ui_style.dart';
 
 export 'package:prism_ui/color_scheme.dart';
 
@@ -118,6 +119,7 @@ class ThemeData {
     TapTargetSize? tapTargetSize,
     Color? scaffoldBackgroundColor,
     ColorScheme? elevatedColorScheme,
+    UiStyle uiStyle = UiStyle.prism,
   }) {
     final scheme =
         colorScheme ?? _defaultScheme(brightness ?? Brightness.light);
@@ -140,8 +142,10 @@ class ThemeData {
           tapTargetSize ??
           (desktop ? TapTargetSize.shrinkWrap : TapTargetSize.padded),
       scaffoldBackgroundColor:
-          scaffoldBackgroundColor ?? SurfaceLevel.page.colorOf(scheme),
+          scaffoldBackgroundColor ??
+          SurfaceLevel.page.colorOf(scheme, m3: uiStyle == UiStyle.material3),
       elevatedColorScheme: elevatedColorScheme,
+      uiStyle: uiStyle,
     );
   }
 
@@ -154,6 +158,7 @@ class ThemeData {
     required this.tapTargetSize,
     required this.scaffoldBackgroundColor,
     required this.elevatedColorScheme,
+    required this.uiStyle,
   });
 
   static final _fallbacks = <TargetPlatform, ThemeData>{};
@@ -168,6 +173,9 @@ class ThemeData {
 
   /// What sheets present with, where it differs: `.agents/surfaces.md`.
   final ColorScheme? elevatedColorScheme;
+
+  /// MD Glass 2.0 当前主题关联的设计语言风格。
+  final UiStyle uiStyle;
 
   Brightness get brightness => colorScheme.brightness;
 
@@ -213,8 +221,10 @@ class ThemeData {
     TapTargetSize? tapTargetSize,
     Color? scaffoldBackgroundColor,
     ColorScheme? elevatedColorScheme,
+    UiStyle? uiStyle,
   }) {
     final scheme = colorScheme ?? this.colorScheme;
+    final nextUiStyle = uiStyle ?? this.uiStyle;
     return ThemeData(
       colorScheme: scheme,
       platform: platform ?? this.platform,
@@ -224,8 +234,11 @@ class ThemeData {
       tapTargetSize: tapTargetSize ?? this.tapTargetSize,
       scaffoldBackgroundColor:
           scaffoldBackgroundColor ??
-          (colorScheme == null ? this.scaffoldBackgroundColor : null),
+          (colorScheme == null && uiStyle == null
+              ? this.scaffoldBackgroundColor
+              : null),
       elevatedColorScheme: elevatedColorScheme ?? this.elevatedColorScheme,
+      uiStyle: nextUiStyle,
     );
   }
 }
