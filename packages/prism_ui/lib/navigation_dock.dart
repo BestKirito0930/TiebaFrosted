@@ -739,8 +739,8 @@ class _FixedDockBarState extends State<_FixedDockBar>
                 colorScheme,
                 frost: dockGlass!.normalizedFrost,
                 refraction: dockGlass.normalizedRefraction,
-                haze: _dockHaze,
-                hazeBlur: _dockHazeBlur,
+                //haze: _dockHaze,
+                //hazeBlur: _dockHazeBlur,
               )
             : LiquidGlassStyle.pill(colorScheme),
         borderRadius: radius,
@@ -1764,8 +1764,8 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar>
             colorScheme,
             frost: crystalFrost,
             refraction: crystalRefraction,
-            haze: _dockHaze,
-            hazeBlur: _dockHazeBlur,
+            //haze: _dockHaze,
+            //hazeBlur: _dockHazeBlur,
           )
         : LiquidGlassStyle.pill(colorScheme);
     final warpLens = isCrystal ? crystalRefraction > 0.01 : ultra;
