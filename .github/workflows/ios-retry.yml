@@ -19,7 +19,7 @@ jobs:
     if: github.event.workflow_run.conclusion == 'failure'
 
     steps:
-      - name: Retry failed jobs once
+      - name: Retry entire workflow once
         uses: actions/github-script@v8
         with:
           script: |
@@ -29,42 +29,27 @@ jobs:
             core.info(`Workflow: ${run.name}`);
             core.info(`Run ID: ${run.id}`);
             core.info(`Attempt: ${run.run_attempt}`);
+            core.info(`Conclusion: ${run.conclusion}`);
 
-            // 防止无限重试
+            // 首次运行 + 一次重试
             if (run.run_attempt >= 2) {
-              core.warning("Already retried once. Stopping.");
-              return;
-            }
-
-            // 获取失败 Job
-            const response =
-              await github.rest.actions.listJobsForWorkflowRun({
-                owner,
-                repo,
-                run_id: run.id,
-                per_page: 100
-              });
-
-            const failedJobs = response.data.jobs.filter(
-              job => job.conclusion === "failure"
-            );
-
-            if (failedJobs.length === 0) {
-              core.info("No failed jobs found.");
+              core.warning("Retry limit reached. Stopping.");
               return;
             }
 
             core.warning(
-              `Found ${failedJobs.length} failed jobs.`
+              "Original workflow failed. Restarting entire workflow."
             );
 
-            // 重新运行失败的 Job
-            const result =
-              await github.rest.actions.reRunFailedJobs({
-                owner,
-                repo,
-                run_id: run.id
-              });
+            // 重新运行整个工作流，而不是仅重新运行失败的 Job
+            const result = await github.rest.actions.reRunWorkflow({
+              owner,
+              repo,
+              run_id: run.id
+            });
 
-            core.info("Retry request submitted successfully.");
-            core.info(JSON.stringify(result.status));
+            core.info(
+              `Workflow rerun request accepted. HTTP status: ${result.status}`
+            );
+
+            core.info("Full workflow retry submitted successfully.");
