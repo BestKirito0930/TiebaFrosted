@@ -1962,7 +1962,6 @@ class _BottomReplyBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
-    final bottom = MediaQuery.paddingOf(context).bottom;
     final sortValue = this.sortValue;
 
     final replyBox = replyEnabled
@@ -1995,21 +1994,18 @@ class _BottomReplyBar extends StatelessWidget {
           )
         : null;
 
-    return FrostedBlurBar(
+    return FrostedFloatingGlassBar(
       child: Padding(
-            padding: const EdgeInsets.symmetric(
-            horizontal: 10,
-            vertical: 8,
-        // padding: EdgeInsets.fromLTRB(10, 8, 10, bottom + 8),
+        padding: const EdgeInsets.symmetric(
+          horizontal: 10,
+          vertical: 8,
+        ),
         child: LayoutBuilder(
           builder: (context, constraints) {
             final wide = constraints.maxWidth >= _singleRowMinWidth;
+
             if (wide) {
               // 宽屏：动作在左、回复框居中、排序在右。
-              //
-              // 居中用 `heightFactor: 1`：底栏拿到的是松约束（最大高度是整个
-              // 页面），不钉住高度的话 [Center] 会撑满整页，底栏变成一堵满屏
-              // 的毛玻璃把正文全挡住、也不贴底。
               return Row(
                 children: [
                   ...actions,
@@ -2030,7 +2026,8 @@ class _BottomReplyBar extends StatelessWidget {
                 ],
               );
             }
-            // 窄屏：仍然一行。排序收成弹出式按钮，回复框收成「发言」。
+
+            // 窄屏：排序收成弹出式按钮，回复框收成「发言」。
             return Row(
               children: [
                 ...actions,
@@ -2052,8 +2049,6 @@ class _BottomReplyBar extends StatelessWidget {
       ),
     );
   }
-}
-
 /// 窄屏底栏上的排序入口：显示当前排序，点开在它上方弹出菜单。
 class _SortMenuButton extends StatelessWidget {
   const _SortMenuButton({
