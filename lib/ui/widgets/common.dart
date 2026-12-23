@@ -470,8 +470,8 @@ class FrostedGlassBar extends StatelessWidget {
             scheme,
             frost: dockFrostAmount,
             refraction: dockRefractionAmount,
-            //haze: 0.45,
-            //hazeBlur: 12,
+            haze: 0.12,
+            hazeBlur: 4,
           )
         : LiquidGlassStyle.pill(scheme);
     // 顶栏贴着屏幕上沿，默认不要描边：暗色下全宽玻璃的折射/斜面会在下沿
