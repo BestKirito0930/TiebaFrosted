@@ -13,35 +13,41 @@ permissions:
 
 jobs:
   retry:
-    name: Retry Failed iOS Build
+    name: Monitor and Retry iOS Build
     runs-on: ubuntu-latest
 
     if: github.event.workflow_run.conclusion == 'failure'
 
     steps:
-      - name: Retry entire workflow once
+      - name: Check and retry workflow
         uses: actions/github-script@v8
         with:
           script: |
             const run = context.payload.workflow_run;
             const { owner, repo } = context.repo;
 
+            // 最多运行 5 次，包含第一次运行
+            const MAX_ATTEMPTS = 5;
+
             core.info(`Workflow: ${run.name}`);
             core.info(`Run ID: ${run.id}`);
-            core.info(`Attempt: ${run.run_attempt}`);
+            core.info(`Current attempt: ${run.run_attempt}`);
             core.info(`Conclusion: ${run.conclusion}`);
 
-            // 首次运行 + 一次重试
-            if (run.run_attempt >= 2) {
-              core.warning("Retry limit reached. Stopping.");
+            // 检查是否达到最大尝试次数
+            if (run.run_attempt >= MAX_ATTEMPTS) {
+              core.error(
+                `Maximum attempts (${MAX_ATTEMPTS}) reached. Stopping retries.`
+              );
               return;
             }
 
             core.warning(
-              "Original workflow failed. Restarting entire workflow."
+              `Attempt ${run.run_attempt} failed. ` +
+              `Starting attempt ${run.run_attempt + 1}.`
             );
 
-            // 重新运行整个工作流，而不是仅重新运行失败的 Job
+            // 重新运行整个 iOS IPA 工作流
             const result = await github.rest.actions.reRunWorkflow({
               owner,
               repo,
@@ -49,7 +55,9 @@ jobs:
             });
 
             core.info(
-              `Workflow rerun request accepted. HTTP status: ${result.status}`
+              `Retry request accepted. HTTP status: ${result.status}`
             );
 
-            core.info("Full workflow retry submitted successfully.");
+            core.info(
+              `Next attempt: ${run.run_attempt + 1}`
+            );
