@@ -101,15 +101,23 @@ void main() {
     expect(top.animation!.value, 1);
   });
 
-  testWidgets('拖拽返回被禁用的页面不接管，但仍能按系统返回退出', (tester) async {
+  testWidgets('页内横拖关闭的页面仍预览系统返回：两者互相独立', (tester) async {
+    // dragBackEnabled 只管「页内任意横拖」这条手势；系统预测性返回是另一回事。
+    // 浏览类页面常常要关掉前者（免得拖选文字误触），却仍要后者。
     final navKey = await _pumpApp(tester);
     final route = _cardRoute(const Text('locked'), dragBack: false);
     unawaited(navKey.currentState!.push(route));
     await tester.pumpAndSettle();
 
     await _send(tester, 'startBackGesture', progress: 0.5);
-    expect(route.animation!.value, 1);
+    expect(route.animation!.value, closeTo(0.5, 0.01));
 
+    await _send(tester, 'cancelBackGesture');
+    await tester.pumpAndSettle();
+    expect(route.animation!.value, 1);
+    expect(find.text('locked'), findsOneWidget);
+
+    await _send(tester, 'startBackGesture', progress: 0.9);
     await _send(tester, 'commitBackGesture');
     await tester.pumpAndSettle();
     expect(find.text('locked'), findsNothing);

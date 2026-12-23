@@ -7,6 +7,7 @@ import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../data/local_db.dart' show HistoryRecord;
 import '../../data/models.dart';
 import '../../data/repo.dart';
 import '../../data/settings.dart';
@@ -56,6 +57,14 @@ class _HomePageState extends State<HomePage> {
   }
 
   String get _accountKey => context.read<FrostedStore>().activeUid ?? 'guest';
+
+  /// 长按「经过贴吧」里的某个吧：只删这一条浏览记录，关注关系不动。
+  Future<void> _removeVisitedForum(FrostedStore store, HistoryRecord r) async {
+    Haptics.mediumImpact();
+    await store.removeVisitedForum(r.itemId);
+    if (!mounted) return;
+    showFrostedToast(context, '已从经过贴吧移除「${r.title}」');
+  }
 
   Future<void> _restoreOrLoadForums() async {
     final repo = context.read<TiebaRepo>();
@@ -340,6 +349,7 @@ class _HomePageState extends State<HomePage> {
         ? VisitedForumsBar(
             forums: store.visitedForums,
             onForumTap: (r) => openForum(context, r.itemId),
+            onForumRemove: (r) => unawaited(_removeVisitedForum(store, r)),
             onOpenAll: () => openHistory(context),
           )
         : null;

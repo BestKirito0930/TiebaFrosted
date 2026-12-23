@@ -14,6 +14,10 @@ import 'package:path_provider/path_provider.dart';
 
 import 'native_http.dart';
 
+// 动图判定统一收在 core/image_url.dart；这里转出一份，历史调用点不用改。
+import '../core/image_url.dart' show isAnimatedImageBytes;
+export '../core/image_url.dart' show looksAnimatedImageUrl;
+
 const Map<String, String> tiebaImageHeaders = {
   'User-Agent': 'bdtb for Android 12.64.1.1',
   'Referer': 'https://tieba.baidu.com/',
@@ -66,11 +70,6 @@ int? safeDecodeTargetWidth({
   }
   if (intrinsicWidth <= target) return null;
   return target;
-}
-
-bool looksAnimatedImageUrl(String url) {
-  final lower = url.toLowerCase();
-  return lower.contains('.gif') || lower.contains('format=gif');
 }
 
 /// 统一二级图片缓存：
@@ -623,8 +622,11 @@ class TiebaCachedImageProvider extends ImageProvider<TiebaCachedImageProvider> {
   ) async {
     try {
       final bytes = await key._cache.getBytes(key.url);
+      final animated = isAnimatedImageBytes(bytes);
       final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-      final targetWidth = key.cacheWidth;
+      // 动图一律原尺寸解码：部分平台对带目标尺寸的多帧 GIF 只回第一帧，
+      // 或把后续帧按首帧尺寸截断，表现就是「图能看但不动」（issue #38-2）。
+      final targetWidth = animated ? null : key.cacheWidth;
       // 注意：dart:ui 的 instantiateImageCodecWithSize 会接管并自动释放 buffer，
       // 调用方不能再次调用 buffer.dispose()，否则会抛出异常导致所有图片解码失败。
       return await decode(

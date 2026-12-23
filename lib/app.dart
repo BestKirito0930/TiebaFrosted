@@ -451,13 +451,22 @@ class _TiebaFrostedAppState extends State<TiebaFrostedApp> {
                           child: ViewScope(
                             size: size,
                             isMobile: mobile,
-                            child: Stack(
-                              fit: StackFit.expand,
-                              alignment: Alignment.topLeft,
-                              children: [
-                                const FrostedAppBackground(),
-                                child ?? const SizedBox.shrink(),
-                              ],
+                            child: ValueListenableBuilder<bool>(
+                              valueListenable:
+                                  PredictiveBackCompat.armedListenable,
+                              builder: (context, armed, _) => Stack(
+                                fit: StackFit.expand,
+                                alignment: Alignment.topLeft,
+                                children: [
+                                  const FrostedAppBackground(),
+                                  // 原生让出边缘时由这里接管；原生可用时它完全不碰指针。
+                                  PredictiveBackEdgeDetector(
+                                    armed: armed && frostedIsAndroid,
+                                    child:
+                                        child ?? const SizedBox.shrink(),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),

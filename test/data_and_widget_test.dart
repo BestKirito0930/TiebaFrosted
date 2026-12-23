@@ -7,6 +7,7 @@ import 'package:prism_ui/prism_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tieba_frosted/app.dart';
 import 'package:tieba_frosted/core/device.dart';
+import 'package:tieba_frosted/core/html_text.dart';
 import 'package:tieba_frosted/core/proto_wire.dart';
 import 'package:tieba_frosted/data/api.dart';
 import 'package:tieba_frosted/data/cookie_vault.dart';
@@ -341,6 +342,59 @@ void main() {
       expect(tabName, '吧友互助');
       expect(values[13], 1);
       expect(values[14], 15);
+    });
+
+    test('主楼图片优先取动态图地址，不被排在前面的静态首帧顶掉', () {
+      final resp = ProtoWriter()
+        ..writeSubMessage(2, (data) {
+          data.writeSubMessage(6, (post) {
+            post.writeInt64(1, 5001);
+            post.writeUint32(3, 1);
+            post.writeInt64(19, 777);
+            post.writeSubMessage(5, (c) {
+              c.writeInt32(1, 3); // 图片
+              c.writeString(6, 'https://x/big_static.jpg');
+              c.writeString(9, 'https://x/bigcdn_static.jpg');
+              c.writeString(16, 'https://x/anim.gif');
+              c.writeString(25, 'https://x/origin_static.jpg');
+              c.writeUint32(18, 320);
+              c.writeUint32(19, 240);
+            });
+          });
+        });
+
+      final parsed = TiebaProtoCodec.decodePbPageResponse(resp.toBytes());
+      final images = parsed.posts.first.content
+          .whereType<RichImageNode>()
+          .toList();
+      expect(images, hasLength(1));
+      expect(images.single.url, 'https://x/anim.gif');
+      expect(images.single.originUrl, 'https://x/anim.gif');
+    });
+
+    test('静态图片仍按原优先级取地址', () {
+      final resp = ProtoWriter()
+        ..writeSubMessage(2, (data) {
+          data.writeSubMessage(6, (post) {
+            post.writeInt64(1, 5002);
+            post.writeUint32(3, 1);
+            post.writeInt64(19, 777);
+            post.writeSubMessage(5, (c) {
+              c.writeInt32(1, 3);
+              c.writeString(6, 'https://x/big_static.jpg');
+              c.writeString(9, 'https://x/bigcdn_static.jpg');
+              c.writeString(16, 'https://x/dynamic_static.jpg');
+              c.writeString(25, 'https://x/origin_static.jpg');
+            });
+          });
+        });
+
+      final parsed = TiebaProtoCodec.decodePbPageResponse(resp.toBytes());
+      final images = parsed.posts.first.content
+          .whereType<RichImageNode>()
+          .toList();
+      expect(images.single.url, 'https://x/bigcdn_static.jpg');
+      expect(images.single.originUrl, 'https://x/origin_static.jpg');
     });
   });
 

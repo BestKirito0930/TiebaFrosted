@@ -13,6 +13,7 @@ import 'package:prism_ui/input.dart';
 import 'package:prism_ui/liquid_glass.dart';
 import 'package:prism_ui/motion.dart';
 import 'package:prism_ui/navigation_dock.dart';
+import 'package:prism_ui/predictive_back.dart';
 import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/surface.dart';
 import 'package:prism_ui/theme_data.dart';
@@ -69,7 +70,7 @@ Future<T?> showFloatingDialog<T>({
 mixin AlertHostRoute<T> on ModalRoute<T> {}
 
 class _AlertRoute<T> extends PopupRoute<T>
-    with AlertMotionRouteMixin<T>, AlertHostRoute<T> {
+    with AlertMotionRouteMixin<T>, AlertHostRoute<T>, PredictiveBackMotion<T> {
   _AlertRoute({
     required this.barrierColor,
     required this.barrierDismissible,

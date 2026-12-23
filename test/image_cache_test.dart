@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -289,6 +290,55 @@ void main() {
         expect(fetches, 1);
       },
     );
+
+    testWidgets('动图字节不按缩略宽度截断，无 .gif 后缀也能连续出帧', (
+      tester,
+    ) async {
+      // 177 字节、三帧、循环播放的最小 GIF。URL 故意不带 .gif 后缀，验证
+      // 解码阶段按文件头识别动图、绕过 getTargetSize（issue #38-2）。
+      final gif = base64Decode(
+        'R0lGODlhCAAIAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQACAAAACwAAAAACAAI'
+        'AAAIDwABCBxIsKDBgwgTKkwYEAAh+QQBCAABACwAAAAACAAIAIEAAP8AAAAAAAAAAAAIDwABCBxI'
+        'sKDBgwgTKkwYEAAh+QQBCAABACwAAAAACAAIAIEA/wAAAAAAAAAAAAAIDwABCBxIsKDBgwgTKkwY'
+        'EAA7',
+      );
+      final dio = Dio()
+        ..httpClientAdapter = _FakeImageAdapter((_) async {
+          return ResponseBody.fromBytes(gif, 200);
+        });
+      final cache = TiebaImageCache(
+        dio: dio,
+        cacheDirProvider: () async => null,
+      );
+
+      var frames = 0;
+      ImageStream? stream;
+      ImageStreamListener? listener;
+      await tester.runAsync(() async {
+        final provider = TiebaCachedImageProvider(
+          'https://img.example.com/animated_no_suffix',
+          cacheWidth: 160,
+          cache: cache,
+        );
+        stream = provider.resolve(ImageConfiguration.empty);
+        listener = ImageStreamListener((info, sync) {
+          frames++;
+        });
+        stream!.addListener(listener!);
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+      });
+      for (var i = 0; i < 8; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 40)),
+        );
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      await tester.runAsync(() async {
+        stream!.removeListener(listener!);
+      });
+
+      expect(frames, greaterThanOrEqualTo(2));
+    });
   });
 }
 

@@ -10,6 +10,7 @@ import 'package:prism_ui/context.dart';
 import 'package:prism_ui/inherited.dart';
 import 'package:prism_ui/motion.dart';
 import 'package:prism_ui/navigator.dart';
+import 'package:prism_ui/predictive_back.dart';
 import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/surface.dart';
 import 'package:prism_ui/theme_data.dart';
@@ -317,7 +318,8 @@ Future<T?> showM3ModalBottomSheet<T>({
   );
 }
 
-class _M3ModalBottomSheetRoute<T> extends PopupRoute<T> {
+class _M3ModalBottomSheetRoute<T> extends PopupRoute<T>
+    with PredictiveBackMotion<T> {
   _M3ModalBottomSheetRoute({
     required this.builder,
     required this.barrierColor,

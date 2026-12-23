@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/drag_back.dart';
 import 'package:prism_ui/liquid_glass.dart';
 import 'package:prism_ui/motion.dart';
+import 'package:prism_ui/predictive_back.dart';
 import 'package:prism_ui/surface.dart';
 import 'package:prism_ui/theme_data.dart';
 
@@ -358,7 +359,16 @@ mixin CardRouteMixin<T> on ModalRoute<T> {
   @override
   bool didPop(T? result) {
     final controller = this.controller!;
-    final velocity = controller.isAnimating ? controller.velocity : null;
+    final velocity = controller.isAnimating
+        ? controller.velocity
+        : switch (this) {
+            // A predictive gesture hands its release speed on, so a flick
+            // leaves faster than a slow let go does.
+            final PredictiveBackMotion<T> route
+                when route.predictiveReleaseVelocity != 0 =>
+              route.predictiveReleaseVelocity,
+            _ => null,
+          };
     final popped = super.didPop(result);
     // A pop that only drops a local history entry, such as a search layer,
     // leaves the route in place.
@@ -899,7 +909,8 @@ class _RenderCardTransition extends RenderProxyBox {
 /// Material 3 Shared Axis X 页面转场（滑入 + 淡入，300ms `emphasizedDecelerate`，
 /// 无 iOS 左侧投影与压暗遮罩；内置 [DragBackRouteMixin] 页内跟手返回预览，
 /// 在不派发系统预测性进度事件的国产 ROM 上同样可获得 1:1 缩放/圆角/侧移反馈）。
-class SharedAxisPageRoute<T> extends PageRoute<T> with DragBackRouteMixin<T> {
+class SharedAxisPageRoute<T> extends PageRoute<T>
+    with DragBackRouteMixin<T>, PredictiveBackMotion<T> {
   SharedAxisPageRoute({
     required this.builder,
     this.reduceMotion = false,
@@ -932,25 +943,7 @@ class SharedAxisPageRoute<T> extends PageRoute<T> with DragBackRouteMixin<T> {
       reduceMotion ? Duration.zero : const Duration(milliseconds: 240);
 
   @override
-  void handleCommitBackGesture() {
-    if (isCurrent) {
-      navigator?.pop();
-    }
-    navigator?.didStopUserGesture();
-  }
-
-  @override
-  void handleCancelBackGesture() {
-    final ctrl = controller;
-    if (isCurrent && ctrl != null && !ctrl.isCompleted) {
-      ctrl.animateTo(
-        1.0,
-        duration: reverseTransitionDuration,
-        curve: Easing.emphasizedDecelerate,
-      );
-    }
-    navigator?.didStopUserGesture();
-  }
+  bool get predictiveReduceMotion => reduceMotion;
 
   @override
   Widget buildPage(
@@ -997,7 +990,9 @@ class SharedAxisPageRoute<T> extends PageRoute<T> with DragBackRouteMixin<T> {
       animation: Listenable.merge([animation, secondaryAnimation]),
       child: child,
       builder: (context, inner) {
-        final dragging = isDragBackActive;
+        // A system predictive gesture and an in-app drag share one geometry:
+        // both arrive here as a controller value below 1.
+        final dragging = isDragBackActive || predictiveInProgress;
         final p = (1.0 - animation.value).clamp(0.0, 1.0);
         final rtl = Directionality.of(context) == TextDirection.rtl;
         final dx = dragging ? (rtl ? -1.0 : 1.0) * 28.0 * p : 0.0;

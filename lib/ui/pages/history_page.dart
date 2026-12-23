@@ -6,6 +6,7 @@ import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../data/local_db.dart';
+import '../../data/store.dart';
 import '../routes.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -101,6 +102,10 @@ class _HistoryPageState extends State<HistoryPage> {
     );
     if (ok != true || !mounted) return;
     await context.read<LocalDb>().clearHistory(type: _filterType);
+    if (_filterType == 1 && mounted) {
+      await Provider.of<FrostedStore?>(context, listen: false)
+          ?.reloadVisitedForums();
+    }
     await _load();
   }
 
@@ -208,10 +213,15 @@ class _HistoryPageState extends State<HistoryPage> {
                                 }
                               },
                               onLongPress: () async {
-                                await context.read<LocalDb>().deleteHistory(
-                                  item.type,
-                                  item.itemId,
+                                final db = context.read<LocalDb>();
+                                final store = Provider.of<FrostedStore?>(
+                                  context,
+                                  listen: false,
                                 );
+                                await db.deleteHistory(item.type, item.itemId);
+                                if (item.type == 1) {
+                                  await store?.reloadVisitedForums();
+                                }
                                 await _load();
                               },
                               child: Row(

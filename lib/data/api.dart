@@ -9,6 +9,7 @@ import 'package:dio/dio.dart';
 
 import '../core/device.dart';
 import '../core/html_text.dart';
+import '../core/image_url.dart';
 import '../core/signer.dart';
 import 'json.dart';
 import 'models.dart';
@@ -888,14 +889,24 @@ class TiebaApi {
         final origin = mm.str('origin_pic').isNotEmpty
             ? mm.str('origin_pic')
             : mm.str('big_pic');
-        final thumb = mm.str('big_pic').isNotEmpty
-            ? mm.str('big_pic')
-            : (mm.str('src_pic').isNotEmpty ? mm.str('src_pic') : origin);
+        final dynamicPic = mm.str('dynamic_pic');
+        // 动图优先：`big_pic` / `src_pic` 多为静态首帧，GIF 在 `dynamic_pic`
+        // 与原图里，固定顺序取第一个非空值会让动图不动（issue #38-2）。
+        final thumb = pickImageUrl([
+          mm.str('big_pic'),
+          dynamicPic,
+          mm.str('src_pic'),
+          origin,
+        ]);
         if (thumb.startsWith('http') && seenUrls.add(thumb)) {
           images.add(
             RichImageNode(
               url: thumb,
-              originUrl: origin.startsWith('http') ? origin : thumb,
+              originUrl: matchAnimatedOrigin(
+                display: thumb,
+                origin: origin.startsWith('http') ? origin : thumb,
+                candidates: [dynamicPic, origin],
+              ),
               width: mm.intOf('width'),
               height: mm.intOf('height'),
             ),
@@ -2247,13 +2258,19 @@ List<RichImageNode> _topicImages(Map<String, dynamic> j) {
     if (type.isNotEmpty && type != 'pic') continue;
     final small = m.str('small_pic');
     final big = m.str('big_pic', m.str('water_pic', small));
-    final url = small.isNotEmpty ? small : big;
+    final dynamicPic = m.str('dynamic_pic');
+    // 动图优先，理由同帖子正文的 media：静态首帧不能顶掉 GIF。
+    final url = pickImageUrl([small, dynamicPic, big]);
     if (url.isEmpty) continue;
     final (w, h) = parseBsize(m.str('bsize'));
     images.add(
       RichImageNode(
         url: url,
-        originUrl: big.isEmpty ? url : big,
+        originUrl: matchAnimatedOrigin(
+          display: url,
+          origin: big.isEmpty ? url : big,
+          candidates: [dynamicPic, big],
+        ),
         width: w > 0 ? w : m.intOf('width'),
         height: h > 0 ? h : m.intOf('height'),
       ),
@@ -2263,13 +2280,18 @@ List<RichImageNode> _topicImages(Map<String, dynamic> j) {
   for (final raw in jArr(j['rich_abstract']) ?? const []) {
     final m = jObj(raw);
     if (m == null || m.intOf('type') != 3) continue;
-    final src = m.str('src');
+    final dynamicPic = m.str('dynamic');
+    final src = pickImageUrl([m.str('src'), dynamicPic]);
     if (src.isEmpty) continue;
     final (w, h) = parseBsize(m.str('bsize'));
     images.add(
       RichImageNode(
         url: src,
-        originUrl: m.str('origin_src', src),
+        originUrl: matchAnimatedOrigin(
+          display: src,
+          origin: m.str('origin_src', src),
+          candidates: [dynamicPic, m.str('origin_src')],
+        ),
         width: w,
         height: h,
         originSize: m.intOf('size'),

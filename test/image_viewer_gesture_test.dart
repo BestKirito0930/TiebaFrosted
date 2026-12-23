@@ -235,6 +235,26 @@ void main() {
     expect(find.byType(ImageViewerPage), findsNothing);
   });
 
+  testWidgets('轻扫约六分之一屏宽即可翻到下一张（issue #38-3）', (tester) async {
+    await _pumpViewer(tester, images: _threeImages);
+    expect(_pager(tester).page, 0);
+
+    // 400 宽画布上滑 64px（16%），旧阈值 25%（100px）不会翻页。
+    await tester.drag(
+      find.byType(InteractiveViewer).last,
+      const Offset(-64, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(_pager(tester).page, 1);
+
+    await tester.drag(
+      find.byType(InteractiveViewer).last,
+      const Offset(64, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(_pager(tester).page, 0);
+  });
+
   testWidgets('按传入顺序连翻，初始页落在点开的那张', (tester) async {
     await _pumpViewer(tester, images: _threeImages, initialIndex: 1);
     await tester.pumpAndSettle();

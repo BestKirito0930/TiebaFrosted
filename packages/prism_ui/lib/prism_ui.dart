@@ -65,6 +65,7 @@ export 'paged_sheet.dart';
 export 'pop_scope.dart';
 export 'popup.dart';
 export 'predictive_back.dart';
+export 'predictive_back_edge.dart';
 export 'press_region.dart';
 export 'press_sparkle.dart';
 export 'press_surface.dart';

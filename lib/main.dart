@@ -13,6 +13,7 @@ import 'data/repo.dart';
 import 'data/settings.dart';
 import 'data/store.dart';
 import 'data/updater.dart';
+import 'ui/predictive_back.dart';
 
 // 保留后台无头引擎入口，避免 Flutter AOT Release 构建把 vm:entry-point 裁掉。
 export 'background.dart' show frostedBackgroundMain;
@@ -42,6 +43,10 @@ Future<void> main(List<String> args) async {
     ..maximumSize = 1500
     ..maximumSizeBytes = 160 * 1024 * 1024;
   final prefs = await SharedPreferences.getInstance();
+  // 预测性返回的 ROM 档位：先问原生是不是国产 ROM，再决定排除区与原生档，
+  // 之后每次手势的真实结果都会自校准（见 lib/ui/predictive_back.dart）。
+  unawaited(PredictiveBackCompat.probe());
+  installPredictiveBackProbes();
   final settings = FrostedSettings(prefs);
   // 冷启动计数：「求 Star」页从第二次进入起出现，看到过一次就永不再弹。
   settings.registerLaunch();

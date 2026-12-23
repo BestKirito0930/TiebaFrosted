@@ -57,6 +57,13 @@ class ImageViewerPage extends StatefulWidget {
 }
 
 class _ImageViewerPageState extends State<ImageViewerPage> {
+  /// 松手时走过屏宽多少比例、或甩出的速度够多少，就翻到相邻图片。
+  ///
+  /// 原来是 0.25 屏宽 + 500px/s，要拖出近四分之一屏才肯换页，手指短一点
+  /// 几乎像「滑不动」；收紧到约 1/9 屏宽，轻扫也能跟手翻页（issue #38-3）。
+  static const double _commitFraction = 0.11;
+  static const double _commitVelocity = 280.0;
+
   late final int _safeInitial = widget.images.isEmpty
       ? 0
       : widget.initialIndex.clamp(0, widget.images.length - 1);
@@ -293,9 +300,9 @@ class _ImageViewerPageState extends State<ImageViewerPage> {
     final width = metrics.viewportDimension;
     final deltaPages = (metrics.pixels - _swipeStartPixels) / width;
     var target = _swipeFromIndex;
-    if (deltaPages > 0.25 || velocity < -500) {
+    if (deltaPages > _commitFraction || velocity < -_commitVelocity) {
       target = _swipeFromIndex + 1;
-    } else if (deltaPages < -0.25 || velocity > 500) {
+    } else if (deltaPages < -_commitFraction || velocity > _commitVelocity) {
       target = _swipeFromIndex - 1;
     }
     final maxPage = _hasMore ? _images.length : _images.length - 1;

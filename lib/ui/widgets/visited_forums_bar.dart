@@ -15,11 +15,15 @@ class VisitedForumsBar extends StatefulWidget {
     super.key,
     required this.forums,
     required this.onForumTap,
+    this.onForumRemove,
     this.onOpenAll,
   });
 
   final List<HistoryRecord> forums;
   final ValueChanged<HistoryRecord> onForumTap;
+
+  /// 长按 / 右键某个吧：把它从「经过贴吧」里单独移除。
+  final ValueChanged<HistoryRecord>? onForumRemove;
 
   /// 点标题右侧的箭头：进完整的浏览历史页。
   final VoidCallback? onOpenAll;
@@ -57,6 +61,16 @@ class _VisitedForumsBarState extends State<VisitedForumsBar> {
                       ),
                 ),
                 const Spacer(),
+                if (_expanded && widget.onForumRemove != null)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 4),
+                    child: Text(
+                      '长按可移除',
+                      style: AppTextStyle.caption2
+                          .of(context)
+                          .copyWith(color: scheme.onSurfaceVariant),
+                    ),
+                  ),
                 AnimatedRotation(
                   turns: _expanded ? 0 : -0.25,
                   duration: disabled
@@ -89,9 +103,20 @@ class _VisitedForumsBarState extends State<VisitedForumsBar> {
                     separatorBuilder: (_, _) => const SizedBox(width: 8),
                     itemBuilder: (context, idx) {
                       final f = widget.forums[idx];
-                      return _VisitedForumChip(
-                        record: f,
-                        onTap: () => widget.onForumTap(f),
+                      final remove = widget.onForumRemove == null
+                          ? null
+                          : () => widget.onForumRemove!(f);
+                      return Semantics(
+                        label: '${f.title}，长按可从经过贴吧移除',
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onLongPress: remove,
+                          onSecondaryTap: remove,
+                          child: _VisitedForumChip(
+                            record: f,
+                            onTap: () => widget.onForumTap(f),
+                          ),
+                        ),
                       );
                     },
                   ),

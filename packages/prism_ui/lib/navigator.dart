@@ -7,6 +7,7 @@ import 'package:prism_ui/deferred_push.dart';
 import 'package:prism_ui/drag_back.dart';
 import 'package:prism_ui/keyboard_inset_hold.dart';
 import 'package:prism_ui/page_transition.dart';
+import 'package:prism_ui/predictive_back.dart';
 import 'package:prism_ui/sheet_navigator.dart';
 
 final rootNavigatorKey = GlobalKey<NavigatorState>();
@@ -183,7 +184,10 @@ class _RootPageRoute<T> extends PageRoute<T> {
 }
 
 class FadePageRoute<T> extends PageRoute<T>
-    with DragBackRouteMixin<T>, DeferredPushRouteMixin<T> {
+    with
+        DragBackRouteMixin<T>,
+        DeferredPushRouteMixin<T>,
+        PredictiveBackMotion<T> {
   final Widget Function(BuildContext context) builder;
 
   FadePageRoute({required this.builder});
@@ -232,7 +236,11 @@ class FadePageRoute<T> extends PageRoute<T>
 }
 
 class CardPageRoute<T> extends PageRoute<T>
-    with DragBackRouteMixin<T>, DeferredPushRouteMixin<T>, CardRouteMixin<T> {
+    with
+        DragBackRouteMixin<T>,
+        DeferredPushRouteMixin<T>,
+        CardRouteMixin<T>,
+        PredictiveBackMotion<T> {
   final Widget Function(BuildContext context) builder;
   final bool dragBackEnabled;
 
@@ -248,6 +256,13 @@ class CardPageRoute<T> extends PageRoute<T>
 
   @override
   bool get popGestureEnabled => dragBackEnabled && super.popGestureEnabled;
+
+  @override
+  bool get predictiveReduceMotion => reduceMotion;
+
+  // [dragBackEnabled] only governs the in-page horizontal drag. A predictive
+  // back is a different guest: the page may want one and not the other, and
+  // a system gesture that arrives when no one previews it still returns.
 
   // HeroController would hold the first frame offstage. Painted at rest off
   // screen instead, the page takes its costly first paint and snapshots there

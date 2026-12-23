@@ -9,6 +9,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/context.dart';
 import 'package:prism_ui/deferred_push.dart';
+import 'package:prism_ui/predictive_back.dart';
 import 'package:prism_ui/scroll_behavior.dart';
 import 'package:prism_ui/surface.dart';
 
@@ -60,7 +61,10 @@ const _stackedScrimShare = 0.6;
 const _keyboardUnfloat = 120.0;
 
 class SnapSheetRoute<T> extends PopupRoute<T>
-    with SheetCoverRouteMixin<T>, DeferredPushRouteMixin<T> {
+    with
+        SheetCoverRouteMixin<T>,
+        DeferredPushRouteMixin<T>,
+        PredictiveBackMotion<T> {
   SnapSheetRoute({
     required this.builder,
     required this.sheetBarrierColor,
@@ -128,6 +132,25 @@ class SnapSheetRoute<T> extends PopupRoute<T>
   void _restore(double velocity) {
     controller!.animateWith(_presentation(1, velocity));
   }
+
+  // A system back pulls the sheet down from wherever it rests, on the same
+  // spring a driven swipe uses, so letting go of one feels like the other.
+  @override
+  void settlePredictiveBack(double velocity) =>
+      _restore(_swipeSpeedOf(velocity));
+
+  // A commit leaves on that same spring, carrying the release speed into the
+  // close so a quick flick keeps going.
+  @override
+  void predictiveCommit(PredictiveBackSample sample) {
+    _closingVelocity = _swipeSpeedOf(sample.velocity);
+    super.predictiveCommit(sample);
+  }
+
+  /// A release speed over the whole gesture (progress units a second) as the
+  /// controller's own speed, which is the screen a second a swipe reports in.
+  double _swipeSpeedOf(double velocity) =>
+      -velocity * math.max(navigator?.context.size?.height ?? 0, 1.0);
 
   /// Springs back while a guard decides, and leaves from there with
   /// [velocity] if the sheet closes now, the way UIKit answers a swipe.

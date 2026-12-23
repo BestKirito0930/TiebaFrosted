@@ -273,7 +273,9 @@ String formatTiebaTime(int timestampSec, {DateTime? now}) {
   final diff = current.difference(dt);
   if (diff.inSeconds < 60 && diff.inSeconds >= 0) return '刚刚';
   if (diff.inMinutes < 60 && diff.inMinutes >= 0) return '${diff.inMinutes}分钟前';
-  if (diff.inHours < 24 && diff.inHours >= 0 && dt.day == current.day) {
+  // 只看「过去多久」，不看是不是同一个自然日：凌晨 1 点看昨晚 23 点的帖子
+  // 才两小时，按自然日比较会突然变成日期串，反而比实际更像个旧帖。
+  if (diff.inHours < 24 && diff.inHours >= 0) {
     return '${diff.inHours}小时前';
   }
   String two(int n) => n < 10 ? '0$n' : '$n';

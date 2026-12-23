@@ -50,11 +50,17 @@ class VideoPage extends StatefulWidget {
   State<VideoPage> createState() => _VideoPageState();
 }
 
-class _VideoPageState extends State<VideoPage> {
+class _VideoPageState extends State<VideoPage> with WidgetsBindingObserver {
   VideoPlayerController? _controller;
   bool _loading = true;
   bool _saving = false;
   String? _error;
+
+  /// 当前是否已向系统申请「保持屏幕常亮」。
+  ///
+  /// 视频在播（含倍速 / 拖动续播）时置 true，暂停、播完、出错、离开页面
+  /// 或应用退后台都置回 false，避免影响系统自动息屏（issue #38-1）。
+  bool _screenOn = false;
 
   bool _controlsVisible = true;
   bool _scrubbing = false;
@@ -71,7 +77,28 @@ class _VideoPageState extends State<VideoPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     unawaited(_init());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _syncScreenAwake();
+    } else {
+      _setScreenAwake(false);
+    }
+  }
+
+  void _setScreenAwake(bool enabled) {
+    if (_screenOn == enabled) return;
+    _screenOn = enabled;
+    unawaited(NativeChannels.setKeepScreenOn(enabled));
+  }
+
+  void _syncScreenAwake() {
+    final playing = _controller?.value.isPlaying ?? false;
+    _setScreenAwake(playing && _error == null && mounted);
   }
 
   String get _resolvedUrl => widget.videoUrl.startsWith('//')
@@ -100,6 +127,7 @@ class _VideoPageState extends State<VideoPage> {
       await ctrl.play();
       if (!mounted) return;
       setState(() => _loading = false);
+      _syncScreenAwake();
       _armAutoHide();
     } on Object catch (e) {
       if (mounted) {
@@ -107,12 +135,15 @@ class _VideoPageState extends State<VideoPage> {
           _error = cleanError(e);
           _loading = false;
         });
+        _setScreenAwake(false);
       }
     }
   }
 
   void _onUpdate() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {});
+    _syncScreenAwake();
   }
 
   void _armAutoHide() {
@@ -234,7 +265,9 @@ class _VideoPageState extends State<VideoPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _hideTimer?.cancel();
+    _setScreenAwake(false);
     if (_fullscreen) unawaited(_restoreSystemChrome());
     _controller?.removeListener(_onUpdate);
     _controller?.dispose();

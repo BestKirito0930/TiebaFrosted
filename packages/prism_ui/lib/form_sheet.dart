@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/dialog.dart';
 import 'package:prism_ui/inherited.dart';
+import 'package:prism_ui/predictive_back.dart';
 import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/sheet.dart';
 import 'package:prism_ui/sheet_navigator.dart';
@@ -17,7 +18,11 @@ final ShapeBorder formSheetShape = AppShape.all(AppCorner.alert);
 
 /// A form in a card centered over the navigator, moving as a dialog does.
 class FormSheetRoute<T> extends PopupRoute<T>
-    with SheetCoverRouteMixin<T>, AlertMotionRouteMixin<T>, AlertHostRoute<T> {
+    with
+        SheetCoverRouteMixin<T>,
+        AlertMotionRouteMixin<T>,
+        AlertHostRoute<T>,
+        PredictiveBackMotion<T> {
   FormSheetRoute({
     required this.builder,
     required this.barrierColor,

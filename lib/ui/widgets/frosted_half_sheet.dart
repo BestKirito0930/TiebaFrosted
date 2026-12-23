@@ -260,7 +260,7 @@ Future<T?> showFrostedHalfSheet<T>({
 /// - 交互拖拽与预测性返回均 1:1 跟手，松手时通过 [createSimulation] 把真实手指速度
 ///   原样移交给弹簧物理模拟，消除一切顿挫或回闪。
 class FrostedHalfSheetRoute<T> extends PopupRoute<T>
-    with SheetCoverRouteMixin<T> {
+    with SheetCoverRouteMixin<T>, PredictiveBackMotion<T> {
   FrostedHalfSheetRoute({
     required this.builder,
     required Color barrierColor,
@@ -427,26 +427,36 @@ class FrostedHalfSheetRoute<T> extends PopupRoute<T>
     return null;
   }
 
+  // 系统预测手势和页内拖拽走同一套物理：手势期间绕开非线性曲线 1:1 跟手，
+  // 松手把真实速度交给弹簧，取消回弹、提交按速度收尾。
   @override
-  void handleStartBackGesture({double progress = 0.0}) {
+  bool get predictiveReduceMotion => disableAnimations;
+
+  @override
+  void predictiveStart(PredictiveBackSample sample) {
     _interactiveDrag = true;
     _physicsMotion = false;
-    super.handleStartBackGesture(progress: progress);
+    super.predictiveStart(sample);
   }
 
   @override
-  void handleUpdateBackGestureProgress({required double progress}) {
+  void predictiveUpdate(PredictiveBackSample sample) {
     _interactiveDrag = true;
-    super.handleUpdateBackGestureProgress(progress: progress);
+    super.predictiveUpdate(sample);
   }
 
   @override
-  void handleCommitBackGesture() {
+  void predictiveCommit(PredictiveBackSample sample) {
     _interactiveDrag = false;
     if (isCurrent) {
       if (!disableAnimations) {
         _physicsMotion = true;
-        _pendingDismissVelocity = -2.4;
+        // 速度按进度/秒换算回与下甩相同的量纲：面板越高，同一进度速度对应
+        // 的手指速度越快。
+        _pendingDismissVelocity = -math.max(
+          sample.velocity.abs() * 0.9 + 1.4,
+          1.4,
+        );
       }
       navigator?.pop();
     }
@@ -454,8 +464,9 @@ class FrostedHalfSheetRoute<T> extends PopupRoute<T>
   }
 
   @override
-  void handleCancelBackGesture() {
-    _restoreFromDrag(1.8);
+  void predictiveCancel(PredictiveBackSample sample) {
+    _interactiveDrag = false;
+    _restoreFromDrag(sample.velocity.abs() * 0.9 + 1.8);
     navigator?.didStopUserGesture();
   }
 

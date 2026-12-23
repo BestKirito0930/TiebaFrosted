@@ -408,6 +408,24 @@ class FrostedStore extends ChangeNotifier {
         timestamp: DateTime.now().millisecondsSinceEpoch,
       ),
     );
+    await reloadVisitedForums();
+  }
+
+  /// 从「经过贴吧」里移除单个吧（只删浏览历史记录，不影响关注）。
+  Future<void> removeVisitedForum(String forumName) async {
+    if (forumName.isEmpty) return;
+    await db.deleteHistory(1, forumName);
+    await reloadVisitedForums();
+  }
+
+  /// 清空全部贴吧浏览记录后刷新首页横条。
+  Future<void> clearVisitedForums() async {
+    await db.clearHistory(type: 1);
+    await reloadVisitedForums();
+  }
+
+  /// 从数据库重读「经过贴吧」并通知首页横条刷新。
+  Future<void> reloadVisitedForums() async {
     _visitedForums = await db.getHistory(type: 1, limit: 20);
     _visitedForumsVersion++;
     notifyListeners();

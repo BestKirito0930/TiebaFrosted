@@ -14,5 +14,6 @@ import UIKit
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     TiebaWebSession().register(with: engineBridge.applicationRegistrar.messenger())
     TiebaNativeHttp().register(with: engineBridge.applicationRegistrar.messenger())
+    TiebaScreenAwake().register(with: engineBridge.applicationRegistrar.messenger())
   }
 }

@@ -18,6 +18,7 @@ abstract final class NativeChannels {
   static const _share = MethodChannel('frosted/share');
   static const _official = MethodChannel('frosted/official');
   static const _scheduler = MethodChannel('frosted/scheduler');
+  static const _screen = MethodChannel('frosted/screen');
   static const _deepLink = EventChannel('frosted/deeplink');
 
   /// 桌面读 Cookie 用的域名顺序，与 `MainActivity.cookieUrls` 一致。
@@ -344,6 +345,22 @@ abstract final class NativeChannels {
       return false;
     } on PlatformException {
       return false;
+    }
+  }
+
+  /// 播放视频时防止自动息屏（Android `FLAG_KEEP_SCREEN_ON`，iOS `isIdleTimerDisabled`）。
+  ///
+  /// 桌面没有这个通道：Windows 由系统电源策略决定，不在这里强行接管。
+  static Future<void> setKeepScreenOn(bool enabled) async {
+    if (isDesktop) return;
+    try {
+      await _screen.invokeMethod<void>('setKeepScreenOn', {
+        'enabled': enabled,
+      });
+    } on MissingPluginException {
+      // 非 Android / iOS 环境（或测试）没有实现，忽略
+    } on PlatformException {
+      // 忽略
     }
   }
 

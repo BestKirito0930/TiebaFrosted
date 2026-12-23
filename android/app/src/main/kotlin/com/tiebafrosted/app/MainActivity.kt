@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.view.View
+import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.WebStorage
 import androidx.core.content.FileProvider
@@ -29,6 +30,7 @@ class MainActivity : FlutterActivity() {
     private val shareChannel = "frosted/share"
     private val officialChannel = "frosted/official"
     private val schedulerChannel = "frosted/scheduler"
+    private val screenChannel = "frosted/screen"
     private val deepLinkChannel = "frosted/deeplink"
     private val predictiveBackChannel = "frosted/predictive_back"
     private val storageRequestCode = 0x4d46
@@ -39,6 +41,10 @@ class MainActivity : FlutterActivity() {
     private val predictiveBackEdgeCompat: Boolean by lazy { isDomesticRom() }
     private var predictiveBackEnabled = true
     private var predictiveBackCanPop = false
+    // 应用内兜底是否武装：由 Dart 侧按每次手势的真实结果校准，不再是一次
+    // 成功就永久撤销。原有 nativeBackProgressDetected 只保留诊断含义。
+    private var predictiveBackArmed = true
+    private var predictiveBackNativeUsable = false
     private var nativeBackProgressDetected = false
     private var exclusionLayoutListener: View.OnLayoutChangeListener? = null
 
@@ -225,20 +231,47 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, screenChannel)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "setKeepScreenOn" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        if (enabled) {
+                            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        } else {
+                            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        }
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, predictiveBackChannel)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    // 启动时告诉 Dart 侧这台机器是不是国产 ROM，以及上次档位。
+                    "probe" -> {
+                        result.success(
+                            mapOf(
+                                "domestic" to predictiveBackEdgeCompat,
+                                "nativeUsable" to predictiveBackNativeUsable,
+                                "sdk" to Build.VERSION.SDK_INT,
+                            )
+                        )
+                    }
                     "setState" -> {
                         predictiveBackEnabled = call.argument<Boolean>("enabled") ?: true
                         predictiveBackCanPop = call.argument<Boolean>("canPop") ?: false
+                        predictiveBackArmed = call.argument<Boolean>("armed") ?: true
+                        predictiveBackNativeUsable =
+                            call.argument<Boolean>("nativeUsable") ?: false
                         updatePredictiveBackExclusion()
                         result.success(null)
                     }
                     "nativeProgressDetected" -> {
-                        if (!nativeBackProgressDetected) {
-                            nativeBackProgressDetected = true
-                            updatePredictiveBackExclusion()
-                        }
+                        nativeBackProgressDetected = true
+                        updatePredictiveBackExclusion()
                         result.success(null)
                     }
                     else -> result.notImplemented()
@@ -554,10 +587,13 @@ class MainActivity : FlutterActivity() {
     private fun updatePredictiveBackExclusion() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
         val decor = window?.decorView ?: return
+        // 只在「国产 ROM + 开关开 + 还能返回 + 仍武装兜底 + 原生尚未确认可用」
+        // 时让出边缘；任何一项变化都立刻收回到空列表，把系统动画还给系统。
         if (!predictiveBackEdgeCompat ||
             !predictiveBackEnabled ||
             !predictiveBackCanPop ||
-            nativeBackProgressDetected
+            !predictiveBackArmed ||
+            predictiveBackNativeUsable
         ) {
             decor.systemGestureExclusionRects = emptyList()
             return
@@ -571,7 +607,12 @@ class MainActivity : FlutterActivity() {
         val rectHeight = maxExcludeHeight.coerceAtMost(height)
         val centerY = (height * 0.62f).toInt()
         val top = (centerY - rectHeight / 2).coerceIn(0, (height - rectHeight).coerceAtLeast(0))
-        decor.systemGestureExclusionRects = listOf(Rect(0, top, stripWidth, top + rectHeight))
+        // 左右两缘都留：左手模式、RTL 与从右往左读的界面同样能拿到跟手。
+        val rects = arrayListOf(Rect(0, top, stripWidth, top + rectHeight))
+        if (width > stripWidth * 2) {
+            rects.add(Rect(width - stripWidth, top, width, top + rectHeight))
+        }
+        decor.systemGestureExclusionRects = rects
     }
 
     override fun onDestroy() {

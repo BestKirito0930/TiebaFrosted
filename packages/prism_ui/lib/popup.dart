@@ -17,6 +17,7 @@ import 'package:prism_ui/divider.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/metrics.dart';
 import 'package:prism_ui/motion.dart';
+import 'package:prism_ui/predictive_back.dart';
 import 'package:prism_ui/press_region.dart';
 import 'package:prism_ui/press_surface.dart';
 import 'package:prism_ui/shape.dart';
@@ -143,7 +144,7 @@ final _foldSpring = SpringDescription.withDurationAndBounce(
   duration: const Duration(milliseconds: 340),
 );
 
-class AnchoredPopupRoute<T> extends PopupRoute<T> {
+class AnchoredPopupRoute<T> extends PopupRoute<T> with PredictiveBackMotion<T> {
   AnchoredPopupRoute({
     required this.builder,
     required this.anchorOf,

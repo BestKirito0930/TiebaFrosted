@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/l10n.dart';
 import 'package:prism_ui/color.dart';
 import 'package:prism_ui/drag_back.dart';
+import 'package:prism_ui/predictive_back.dart';
 import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/sheet_navigator.dart';
 import 'package:prism_ui/surface.dart';
@@ -307,7 +308,10 @@ class _ModalSideSheetState<T> extends State<_ModalSideSheet<T>> {
 }
 
 class ModalSideSheetRoute<T> extends PopupRoute<T>
-    with DragBackRouteMixin<T>, SheetCoverRouteMixin<T> {
+    with
+        DragBackRouteMixin<T>,
+        SheetCoverRouteMixin<T>,
+        PredictiveBackMotion<T> {
   ModalSideSheetRoute({
     required this.builder,
     this.barrierLabel,

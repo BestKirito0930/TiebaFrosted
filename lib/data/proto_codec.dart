@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import '../core/device.dart';
 import '../core/html_text.dart';
+import '../core/image_url.dart';
 import '../core/proto_wire.dart';
 import 'models.dart';
 
@@ -2135,11 +2136,21 @@ abstract final class TiebaProtoCodec {
       }
     });
 
-    if (type != 3 && type != 20 && srcPic.isEmpty && bigPic.isEmpty && originPic.isEmpty) {
+    if (type != 3 &&
+        type != 20 &&
+        srcPic.isEmpty &&
+        bigPic.isEmpty &&
+        originPic.isEmpty &&
+        dynamicPic.isEmpty) {
       return null;
     }
-    final display = _firstNonEmpty([bigPic, srcPic, dynamicPic, originPic]);
-    final origin = _firstNonEmpty([originPic, bigPic, srcPic, dynamicPic]);
+    // 同 PbContent：动图优先，别让静态首帧顶掉 GIF。
+    final display = pickImageUrl([bigPic, srcPic, dynamicPic, originPic]);
+    final origin = matchAnimatedOrigin(
+      display: display,
+      origin: _firstNonEmpty([originPic, bigPic, srcPic, dynamicPic]),
+      candidates: [dynamicPic, originPic, bigPic, srcPic],
+    );
     if (display.isEmpty) return null;
     return RichImageNode(
       url: display,
@@ -2256,7 +2267,10 @@ abstract final class TiebaProtoCodec {
         return RichEmoticonNode(id: text, name: c.isNotEmpty ? c : text);
       case 3:
       case 20:
-        final display = _firstNonEmpty([
+        // 动图优先：`bigCdnSrc` / `bigSrc` / `src` 常是服务端生成的静态首帧，
+        // 真正的 GIF 躺在 `dynamic` / `originSrc` 里。按固定顺序取第一个非空
+        // 值就会把动图顶掉，表现成「图能看但不会动」（issue #38-2）。
+        final display = pickImageUrl([
           bigCdnSrc,
           cdnSrcActive,
           cdnSrc,
@@ -2265,15 +2279,19 @@ abstract final class TiebaProtoCodec {
           originSrc,
           src,
         ]);
-        final origin = _firstNonEmpty([
-          originSrc,
-          bigCdnSrc,
-          bigSrc,
-          dynamic,
-          cdnSrc,
-          cdnSrcActive,
-          src,
-        ]);
+        final origin = matchAnimatedOrigin(
+          display: display,
+          origin: _firstNonEmpty([
+            originSrc,
+            bigCdnSrc,
+            bigSrc,
+            dynamic,
+            cdnSrc,
+            cdnSrcActive,
+            src,
+          ]),
+          candidates: [dynamic, originSrc, bigCdnSrc, bigSrc, cdnSrc, src],
+        );
         if (display.isEmpty) return null;
         return RichImageNode(
           url: display,
