@@ -373,53 +373,138 @@ Future<T?> showFrostedChoices<T>(
   );
 }
 
-class FrostedBlurBar extends StatelessWidget {
-  const FrostedBlurBar({super.key, required this.child});
+// class FrostedBlurBar extends StatelessWidget {
+//   const FrostedBlurBar({super.key, required this.child});
+
+//   final Widget child;
+
+//   @override
+//   Widget build(BuildContext context) {
+//     final scheme = context.colorScheme;
+//     if (context.isM3) {
+//       final under = ScrolledUnderScope.of(context);
+//       final target = under ? scheme.surfaceContainer : scheme.surface;
+//       final side = under && target.a < 0.999
+//           ? Border(
+//               bottom: BorderSide(
+//                 color: scheme.outlineVariant.withValues(alpha: 0.25),
+//               ),
+//             )
+//           : null;
+//       return AnimatedContainer(
+//         duration: context.motionDuration(M3Motion.scrolledUnderDuration),
+//         curve: Curves.easeOutCubic,
+//         decoration: BoxDecoration(color: target, border: side),
+//         child: child,
+//       );
+//     }
+//     final tint = SurfaceLevel.page.colorOf(scheme);
+//     final blur = context.select<FrostedSettings, bool>((s) => s.blurEffects);
+//     if (!blur) return ColoredBox(color: tint, child: child);
+//     // sigma 12 在高分屏上保持柔和毛玻璃感，同时显著降低逐帧回读模糊开销；
+//     // 外层隔离 RepaintBoundary，阻断顶/底栏与下方列表的重绘扩散。
+//     return RepaintBoundary(
+//       child: ClipRect(
+//         child: BackdropFilter(
+//           filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+//           child: ColoredBox(
+//             color: tint.withValues(
+//               alpha: scheme.brightness == Brightness.dark ? 0.72 : 0.76,
+//             ),
+//             child: child,
+//           ),
+//         ),
+//       ),
+//     );
+//   }
+// }
+
+/// 顶栏的液态玻璃壳：与底栏共用同一套档位、风格、磨砂与折射。
+
+class FrostedFloatingGlassBar extends StatelessWidget {
+  const FrostedFloatingGlassBar({
+    super.key,
+    required this.child,
+  });
 
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
-    if (context.isM3) {
-      final under = ScrolledUnderScope.of(context);
-      final target = under ? scheme.surfaceContainer : scheme.surface;
-      final side = under && target.a < 0.999
-          ? Border(
-              bottom: BorderSide(
-                color: scheme.outlineVariant.withValues(alpha: 0.25),
-              ),
-            )
-          : null;
-      return AnimatedContainer(
-        duration: context.motionDuration(M3Motion.scrolledUnderDuration),
-        curve: Curves.easeOutCubic,
-        decoration: BoxDecoration(color: target, border: side),
+    final blurEnabled = context.select<FrostedSettings, bool>(
+      (s) => s.blurEffects,
+    );
+
+    final glassEnabled =
+        LiquidGlassScope.of(context) && blurEnabled;
+
+    final radius = BorderRadius.circular(28);
+
+    final Widget surface;
+
+    if (glassEnabled) {
+      surface = LiquidGlass(
+        style: LiquidGlassStyle.crystalBar(
+          scheme,
+          frost: 0.12,
+          refraction: 0.85,
+          haze: 0.16,
+          hazeBlur: 5,
+        ),
+        borderRadius: radius,
+        shadows: [
+          BoxShadow(
+            color: scheme.shadow.withValues(
+              alpha: scheme.brightness == Brightness.dark
+                  ? 0.24
+                  : 0.10,
+            ),
+            blurRadius: 18,
+            offset: const Offset(0, 5),
+          ),
+        ],
         child: child,
       );
-    }
-    final tint = SurfaceLevel.page.colorOf(scheme);
-    final blur = context.select<FrostedSettings, bool>((s) => s.blurEffects);
-    if (!blur) return ColoredBox(color: tint, child: child);
-    // sigma 12 在高分屏上保持柔和毛玻璃感，同时显著降低逐帧回读模糊开销；
-    // 外层隔离 RepaintBoundary，阻断顶/底栏与下方列表的重绘扩散。
-    return RepaintBoundary(
-      child: ClipRect(
+    } else {
+      surface = ClipRRect(
+        borderRadius: radius,
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-          child: ColoredBox(
-            color: tint.withValues(
-              alpha: scheme.brightness == Brightness.dark ? 0.72 : 0.76,
+          filter: ImageFilter.blur(
+            sigmaX: 4,
+            sigmaY: 4,
+          ),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: scheme.surface.withValues(
+                alpha: scheme.brightness == Brightness.dark
+                    ? 0.34
+                    : 0.38,
+              ),
+              border: Border.all(
+                color: scheme.outlineVariant.withValues(alpha: 0.20),
+              ),
             ),
             child: child,
           ),
         ),
+      );
+    }
+
+    final bottom = MediaQuery.paddingOf(context).bottom;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        12,
+        8,
+        12,
+        bottom + 12,
       ),
+      child: surface,
     );
   }
 }
 
-/// 顶栏的液态玻璃壳：与底栏共用同一套档位、风格、磨砂与折射。
 ///
 /// Material 3 Expressive 下绕过液态玻璃与模糊，直接走 Scrolled-Under Tonal 变色。
 class FrostedGlassBar extends StatelessWidget {
