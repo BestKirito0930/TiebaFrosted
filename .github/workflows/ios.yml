@@ -2,14 +2,17 @@ name: iOS IPA
 
 on:
   push:
-    branches: [ios]
-    tags: ["v*"]
+    branches:
+      - ios
+    tags:
+      - "v*"
     paths-ignore:
       - "docs/**"
       - "**.md"
       - "android/**"
       - "tool/**"
       - "dist/**"
+
   workflow_dispatch:
 
 permissions:
@@ -21,113 +24,310 @@ concurrency:
 
 env:
   FLUTTER_VERSION: "3.47.6"
+  FLUTTER_CHANNEL: stable
 
 jobs:
   build:
-    name: Build unsigned IPA
+    name: Analyze and Build iOS
     runs-on: macos-15
-    timeout-minutes: 90
+    timeout-minutes: 120
 
     steps:
-      - name: Checkout
+      # ==========================================
+      # 1. 获取源码
+      # ==========================================
+
+      - name: Checkout source
         uses: actions/checkout@v4
 
-      # 插件（video_player_avfoundation 2.12 等）用了 iOS 26 SDK 的 Swift 6.2 接口，
-      # 镜像默认的 Xcode 16.4 编译不过，这里挑机器上最高的 Xcode 26。
+      # ==========================================
+      # 2. 选择 Xcode 26
+      # ==========================================
+
       - name: Select Xcode
+        shell: bash
         run: |
           set -euo pipefail
+
           XC="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1 || true)"
+
           if [ -z "$XC" ]; then
-            XC="$(ls -d /Applications/Xcode*.app | sort -V | tail -n 1)"
+            echo "Xcode 26 not found. Searching for available Xcode..."
+
+            XC="$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1 || true)"
           fi
-          echo "Using $XC"
-          sudo xcode-select -s "$XC"
+
+          if [ -z "$XC" ]; then
+            echo "ERROR: No Xcode installation found."
+            exit 1
+          fi
+
+          echo "Selected Xcode: $XC"
+
+          sudo xcode-select --switch "$XC/Contents/Developer"
+
           xcodebuild -version
           swift --version
 
-      - name: Set up Flutter
+      # ==========================================
+      # 3. 安装 Flutter
+      # ==========================================
+
+      - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
+          channel: ${{ env.FLUTTER_CHANNEL }}
           cache: true
 
-      - name: Show Flutter version
-        run: flutter --version
-
-      - name: Disable Flutter analytics
-        run: flutter config --no-analytics || true
-
-      - name: Resolve Dart dependencies
-        run: flutter pub get
-
-      # 工程走 Swift Package Manager（无 Podfile），第一次构建时 Flutter 会
-      # 现场解析 FlutterGeneratedPluginSwiftPackage。
-      - name: Build iOS release without codesign
-        run: flutter build ios --release --no-codesign -v
-
-      - name: Package unsigned IPA
+      - name: Show Flutter environment
+        shell: bash
         run: |
           set -euo pipefail
-          APP_PATH="build/ios/iphoneos/Runner.app"
-          test -d "$APP_PATH"
-          VERSION="$(awk '/^version:/ {print $2}' pubspec.yaml)"
-          IPA_NAME="TiebaFrosted-${VERSION//+/-}-unsigned.ipa"
-          rm -rf Payload "$IPA_NAME" "$IPA_NAME.sha256"
-          mkdir -p Payload
-          cp -R "$APP_PATH" Payload/Runner.app
-          /usr/bin/zip -qry "$IPA_NAME" Payload
-          rm -rf Payload
-          ls -lh "$IPA_NAME"
-          shasum -a 256 "$IPA_NAME" | tee "$IPA_NAME.sha256"
-          echo "IPA_NAME=$IPA_NAME" >> "$GITHUB_ENV"
-          echo "APP_VERSION=$VERSION" >> "$GITHUB_ENV"
 
-      - name: Upload IPA artifact
+          flutter --version
+          dart --version
+
+          flutter config --no-analytics
+
+          mkdir -p build-logs
+
+      # ==========================================
+      # 4. 获取依赖
+      # ==========================================
+
+      - name: Resolve dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          flutter pub get 2>&1 | tee build-logs/pub-get.log
+
+      # ==========================================
+      # 5. Dart 静态代码检查
+      # ==========================================
+
+      - name: Analyze Dart code
+        shell: bash
+        run: |
+          set -uo pipefail
+
+          echo "========== Dart Analyze =========="
+
+          flutter analyze --no-pub 2>&1 | tee build-logs/analyze.log
+
+          STATUS=${PIPESTATUS[0]}
+
+          echo "Dart Analyze exit code: $STATUS"
+
+          if [ "$STATUS" -ne 0 ]; then
+            echo "ERROR: Dart analysis failed."
+            exit "$STATUS"
+          fi
+
+      # ==========================================
+      # 6. Flutter 自动化测试
+      # ==========================================
+
+      - name: Run Flutter tests
+        shell: bash
+        run: |
+          set -uo pipefail
+
+          echo "========== Flutter Tests =========="
+
+          flutter test --no-pub 2>&1 | tee build-logs/flutter-test.log
+
+          STATUS=${PIPESTATUS[0]}
+
+          echo "Flutter Test exit code: $STATUS"
+
+          if [ "$STATUS" -ne 0 ]; then
+            echo "ERROR: Flutter tests failed."
+            exit "$STATUS"
+          fi
+
+      # ==========================================
+      # 7. 生成 iOS 工程配置
+      # ==========================================
+
+      - name: Prepare iOS configuration
+        shell: bash
+        run: |
+          set -uo pipefail
+
+          echo "========== Prepare iOS Configuration =========="
+
+          flutter build ios \
+            --release \
+            --no-codesign \
+            --config-only \
+            -v 2>&1 | tee build-logs/flutter-config.log
+
+          STATUS=${PIPESTATUS[0]}
+
+          echo "Flutter configuration exit code: $STATUS"
+
+          if [ "$STATUS" -ne 0 ]; then
+            echo "ERROR: iOS configuration failed."
+            exit "$STATUS"
+          fi
+
+      # ==========================================
+      # 8. 直接使用 Xcode 编译
+      # ==========================================
+
+      - name: Build iOS with Xcode without signing
+        shell: bash
+        run: |
+          set -uo pipefail
+
+          echo "========== Xcode Build Started =========="
+
+          xcodebuild \
+            -workspace ios/Runner.xcworkspace \
+            -scheme Runner \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/ios/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build-logs/xcodebuild.log
+
+          STATUS=${PIPESTATUS[0]}
+
+          echo "========== Xcode Build Exit Code: $STATUS =========="
+
+          echo "========== Important Error Lines =========="
+
+          grep -n -E \
+            'error:|BUILD FAILED|Swift Compiler Error|fatal error:|Undefined symbols' \
+            build-logs/xcodebuild.log || true
+
+          if [ "$STATUS" -ne 0 ]; then
+            echo "ERROR: Xcode compilation failed."
+            exit "$STATUS"
+          fi
+
+          APP_PATH="build/ios/DerivedData/Build/Products/Release-iphoneos/Runner.app"
+
+          if [ ! -d "$APP_PATH" ]; then
+            echo "ERROR: Runner.app was not generated."
+            exit 1
+          fi
+
+          echo "SUCCESS: Runner.app generated."
+          echo "APP_PATH=$APP_PATH"
+
+      # ==========================================
+      # 9. 检查编译产物并打包 IPA
+      # ==========================================
+
+      - name: Package unsigned IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          APP_PATH="build/ios/DerivedData/Build/Products/Release-iphoneos/Runner.app"
+
+          if [ ! -d "$APP_PATH" ]; then
+            echo "ERROR: Runner.app not found."
+            exit 1
+          fi
+
+          VERSION="$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml | head -n 1 | tr -d '\r')"
+
+          if [ -z "$VERSION" ]; then
+            VERSION="unknown"
+          fi
+
+          SAFE_VERSION="${VERSION//+/-}"
+
+          IPA_NAME="TiebaFrosted-${SAFE_VERSION}-unsigned.ipa"
+
+          mkdir -p dist
+          mkdir -p build/ipa-staging/Payload
+
+          rm -rf build/ipa-staging/Payload/Runner.app
+
+          cp -R "$APP_PATH" build/ipa-staging/Payload/Runner.app
+
+          (
+            cd build/ipa-staging
+            zip -r "../../dist/$IPA_NAME" Payload
+          )
+
+          shasum -a 256 "dist/$IPA_NAME" | tee "dist/$IPA_NAME.sha256"
+
+          echo "IPA generated:"
+          ls -lh "dist/$IPA_NAME"
+          ls -lh "dist/$IPA_NAME.sha256"
+
+      # ==========================================
+      # 10. 上传 IPA 和校验文件
+      # ==========================================
+
+      - name: Upload unsigned IPA
         uses: actions/upload-artifact@v4
         with:
           name: TiebaFrosted-iOS-unsigned
           path: |
-            *.ipa
-            *.ipa.sha256
+            dist/*.ipa
+            dist/*.sha256
           if-no-files-found: error
           retention-days: 30
 
-      # 只在 Release 还不存在时才建一个带说明的骨架；已存在的 Release（通常是
-      # 手动整理过多平台说明的那个）绝不能被改名或覆盖 —— 以前这里写死 name/body，
-      # 一推 tag 就把「Windows + Android」的发布说明冲成 iOS 专属文案。
-      - name: Ensure release exists
+      # ==========================================
+      # 11. 上传构建诊断日志
+      # 即使构建失败也会执行
+      # ==========================================
+
+      - name: Upload build diagnostic logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: TiebaFrosted-iOS-build-logs-${{ github.run_number }}
+          path: build-logs/
+          if-no-files-found: warn
+          retention-days: 14
+
+      # ==========================================
+      # 12. Tag 发布时创建或更新 Release
+      # ==========================================
+
+      - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+
           TAG="${GITHUB_REF_NAME}"
+
+          IPA_FILE="$(find dist -maxdepth 1 -name '*.ipa' -print -quit)"
+          SHA_FILE="$(find dist -maxdepth 1 -name '*.sha256' -print -quit)"
+
+          if [ -z "$IPA_FILE" ] || [ -z "$SHA_FILE" ]; then
+            echo "ERROR: IPA or SHA256 file not found."
+            exit 1
+          fi
+
           if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release $TAG already exists — 保留现有标题与说明，只追加 IPA。"
-            exit 0
-          fi
-          NOTES_FILE="docs/release-notes-${TAG}.md"
-          if [ -f "$NOTES_FILE" ]; then
-            gh release create "$TAG" \
-              --title "TiebaFrosted ${APP_VERSION}" \
-              --notes-file "$NOTES_FILE"
+            echo "Release already exists: $TAG"
           else
-            gh release create "$TAG" \
-              --title "TiebaFrosted ${APP_VERSION}" \
-              --notes "iOS 未签名包（用 AltStore / Sideloadly / TrollStore 自签安装）。
+            echo "Creating Release: $TAG"
 
-          - 版本：${APP_VERSION}
-          - 构建方式：GitHub Actions，\`flutter build ios --release --no-codesign\`
-          - 校验：见 \`.sha256\` 附件"
+            gh release create "$TAG" \
+              --title "TiebaFrosted $TAG" \
+              --generate-notes
           fi
 
-      - name: Attach IPA to release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            ${{ env.IPA_NAME }}
-            ${{ env.IPA_NAME }}.sha256
-          fail_on_unmatched_files: true
+          gh release upload "$TAG" \
+            "$IPA_FILE" \
+            "$SHA_FILE" \
+            --clobber
+
+          echo "Release upload completed."
