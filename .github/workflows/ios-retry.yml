@@ -26,8 +26,7 @@ jobs:
             const run = context.payload.workflow_run;
             const { owner, repo } = context.repo;
 
-            // 最多运行 5 次，包含第一次运行
-            const MAX_ATTEMPTS = 5;
+            const MAX_ATTEMPTS = 50;
 
             core.info(`Workflow: ${run.name}`);
             core.info(`Run ID: ${run.id}`);
