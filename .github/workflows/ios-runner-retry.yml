@@ -38,16 +38,18 @@ jobs:
             "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" \
             --jq '.conclusion')"
 
-          echo "Conclusion: $CONCLUSION"
+          echo "Workflow Conclusion: $CONCLUSION"
 
+          # 编译成功，停止
           if [ "$CONCLUSION" = "success" ]; then
-            echo "Build succeeded. Stop."
+            echo "Build succeeded. No retry needed."
             echo "retry=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
+          # 非失败状态，停止
           if [ "$CONCLUSION" != "failure" ]; then
-            echo "Not a normal build failure. Stop."
+            echo "Workflow was not a normal failure."
             echo "retry=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -55,46 +57,51 @@ jobs:
           # 2. 查询 GitHub Jobs API
           echo "Querying GitHub Jobs API..."
 
-          if JOBS_JSON="$(gh api \
-            "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs")"; then
+          JOBS_JSON="$(gh api \
+            "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs")"
 
-            echo "$JOBS_JSON" | jq -r '
+          echo "$JOBS_JSON" | jq -r '
+            .jobs[] |
+            "Job: \(.name)\n" +
+            "Status: \(.status)\n" +
+            "Conclusion: \(.conclusion)\n" +
+            "Runner ID: \(.runner_id // "null")\n" +
+            "Runner Name: \(.runner_name // "null")\n" +
+            "Started At: \(.started_at // "null")\n" +
+            "-----------------------------"
+          '
+
+          # 3. 判断是否属于 Runner 分配失败
+          UNASSIGNED_FAILED="$(echo "$JOBS_JSON" | jq '
+            [
               .jobs[] |
-              "Job: \(.name)\n" +
-              "Status: \(.status)\n" +
-              "Conclusion: \(.conclusion)\n" +
-              "Runner ID: \(.runner_id // "null")\n" +
-              "Runner Name: \(.runner_name // "null")\n" +
-              "Started At: \(.started_at // "null")\n" +
-              "-----------------------------"
-            '
+              select(
+                (
+                  .conclusion == "failure" or
+                  .conclusion == "cancelled"
+                ) and
+                (
+                  .runner_id == null or
+                  .runner_id == 0
+                ) and
+                (
+                  .runner_name == null or
+                  .runner_name == ""
+                ) and
+                .started_at != null
+              )
+            ] | length
+          ')"
 
-            # 失败且从未获得 Runner 的 Job
-            UNASSIGNED_FAILED="$(echo "$JOBS_JSON" | jq '
-              [
-                .jobs[] |
-                select(
-                  .conclusion == "failure" and
-                  .runner_id == null and
-                  .runner_name == null and
-                  .started_at == null
-                )
-              ] | length
-            ')"
+          echo "Unassigned failed jobs: $UNASSIGNED_FAILED"
 
-            echo "Unassigned failed jobs: $UNASSIGNED_FAILED"
-
-            if [ "$UNASSIGNED_FAILED" -gt 0 ]; then
-              echo "Runner allocation failure detected."
-              echo "retry=true" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-
-          else
-            echo "Jobs API unavailable. Trying log detection..."
+          if [ "$UNASSIGNED_FAILED" -gt 0 ]; then
+            echo "Hosted Runner allocation failure detected."
+            echo "retry=true" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
 
-          # 3. 额外检查日志中的明确错误
+          # 4. 检查原始日志中的 Runner 错误
           echo "Downloading original workflow logs..."
 
           gh run view "$RUN_ID" \
@@ -105,7 +112,7 @@ jobs:
             'The job was not acquired by Runner of type hosted|not acquired by Runner|Runner of type hosted' \
             run.log; then
 
-            echo "Runner allocation error detected."
+            echo "Runner allocation error detected in logs."
             echo "retry=true" >> "$GITHUB_OUTPUT"
           else
             echo "No Runner allocation failure detected."
@@ -113,15 +120,18 @@ jobs:
             echo "retry=false" >> "$GITHUB_OUTPUT"
           fi
 
-      # 4. 等待 5 分钟
+      # 5. 等待 5 分钟
       - name: Wait 5 minutes
         if: steps.check.outputs.retry == 'true'
         run: |
-          echo "Runner unavailable."
+          echo "=================================="
+          echo "Hosted Runner unavailable."
           echo "Waiting 300 seconds..."
+          echo "=================================="
+
           sleep 300
 
-      # 5. 重新创建 iOS IPA Workflow
+      # 6. 重新创建 iOS IPA Workflow
       - name: Dispatch new iOS build
         if: steps.check.outputs.retry == 'true'
         env:
@@ -131,18 +141,18 @@ jobs:
           set -euo pipefail
 
           if [ -z "$REF" ]; then
-            echo "Error: original branch is empty."
+            echo "ERROR: Original branch is empty."
             exit 1
           fi
 
           echo "=================================="
-          echo "Dispatching a new iOS build"
+          echo "Dispatching new iOS IPA build..."
           echo "Repository: $GITHUB_REPOSITORY"
-          echo "Ref: $REF"
+          echo "Branch: $REF"
           echo "=================================="
 
           gh workflow run ios.yml \
             --repo "$GITHUB_REPOSITORY" \
             --ref "$REF"
 
-          echo "New workflow dispatched successfully."
+          echo "New iOS IPA workflow dispatched successfully."
