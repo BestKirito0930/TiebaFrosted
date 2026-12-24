@@ -1,0 +1,90 @@
+name: iOS Runner Auto Retry
+
+on:
+  workflow_run:
+    workflows: ["iOS IPA"]
+    types:
+      - completed
+
+permissions:
+  actions: write
+  contents: read
+
+# 防止同一个原始任务被重复监控
+concurrency:
+  group: ios-runner-retry-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    name: Monitor and Retry iOS Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check original workflow result
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        run: |
+          set -euo pipefail
+
+          echo "Original Run ID: $RUN_ID"
+          echo "Conclusion: $CONCLUSION"
+
+          if [ "$CONCLUSION" = "success" ]; then
+            echo "Build succeeded. No retry needed."
+            echo "retry=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "$CONCLUSION" != "failure" ]; then
+            echo "Not a build failure. Stop monitoring."
+            echo "retry=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "Downloading original workflow logs..."
+
+          gh run view "$RUN_ID" \
+            --repo "$GITHUB_REPOSITORY" \
+            --log > run.log 2>&1 || true
+
+          echo "Checking for Hosted Runner allocation errors..."
+
+          if grep -Eiq \
+            'The job was not acquired by Runner of type hosted|not acquired by Runner|Runner of type hosted' \
+            run.log; then
+
+            echo "Hosted Runner allocation failure detected."
+            echo "retry=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No matching Runner allocation error found."
+            echo "This may be a genuine compilation error."
+            echo "retry=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Wait 5 minutes
+        if: steps.check.outputs.retry == 'true'
+        run: |
+          echo "Runner unavailable. Waiting 5 minutes..."
+          sleep 300
+
+      - name: Dispatch a new iOS build
+        if: steps.check.outputs.retry == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REF: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+
+          echo "Starting a new iOS IPA workflow..."
+          echo "Target ref: $REF"
+
+          gh workflow run ios.yml \
+            --repo "$GITHUB_REPOSITORY" \
+            --ref "$REF"
+
+          echo "New workflow successfully queued."
