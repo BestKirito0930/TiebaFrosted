@@ -65,7 +65,7 @@ jobs:
       # 工程走 Swift Package Manager（无 Podfile），第一次构建时 Flutter 会
       # 现场解析 FlutterGeneratedPluginSwiftPackage。
       - name: Build iOS release without codesign
-        run: flutter build ios --release --no-codesign
+        run: flutter build ios --release --no-codesign -v
 
       - name: Package unsigned IPA
         run: |
