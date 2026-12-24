@@ -10,7 +10,6 @@ permissions:
   actions: write
   contents: read
 
-# 防止同一个原始任务被重复监控
 concurrency:
   group: ios-runner-retry-${{ github.event.workflow_run.id }}
   cancel-in-progress: false
@@ -22,57 +21,108 @@ jobs:
     timeout-minutes: 30
 
     steps:
+      # 1. 检查原始 Workflow
       - name: Check original workflow result
         id: check
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RUN_ID: ${{ github.event.workflow_run.id }}
-          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
         run: |
           set -euo pipefail
 
+          echo "=================================="
           echo "Original Run ID: $RUN_ID"
+          echo "=================================="
+
+          CONCLUSION="$(gh api \
+            "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" \
+            --jq '.conclusion')"
+
           echo "Conclusion: $CONCLUSION"
 
           if [ "$CONCLUSION" = "success" ]; then
-            echo "Build succeeded. No retry needed."
+            echo "Build succeeded. Stop."
             echo "retry=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           if [ "$CONCLUSION" != "failure" ]; then
-            echo "Not a build failure. Stop monitoring."
+            echo "Not a normal build failure. Stop."
             echo "retry=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
+          # 2. 查询 GitHub Jobs API
+          echo "Querying GitHub Jobs API..."
+
+          if JOBS_JSON="$(gh api \
+            "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs")"; then
+
+            echo "$JOBS_JSON" | jq -r '
+              .jobs[] |
+              "Job: \(.name)\n" +
+              "Status: \(.status)\n" +
+              "Conclusion: \(.conclusion)\n" +
+              "Runner ID: \(.runner_id // "null")\n" +
+              "Runner Name: \(.runner_name // "null")\n" +
+              "Started At: \(.started_at // "null")\n" +
+              "-----------------------------"
+            '
+
+            # 失败且从未获得 Runner 的 Job
+            UNASSIGNED_FAILED="$(echo "$JOBS_JSON" | jq '
+              [
+                .jobs[] |
+                select(
+                  .conclusion == "failure" and
+                  .runner_id == null and
+                  .runner_name == null and
+                  .started_at == null
+                )
+              ] | length
+            ')"
+
+            echo "Unassigned failed jobs: $UNASSIGNED_FAILED"
+
+            if [ "$UNASSIGNED_FAILED" -gt 0 ]; then
+              echo "Runner allocation failure detected."
+              echo "retry=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+
+          else
+            echo "Jobs API unavailable. Trying log detection..."
+          fi
+
+          # 3. 额外检查日志中的明确错误
           echo "Downloading original workflow logs..."
 
           gh run view "$RUN_ID" \
             --repo "$GITHUB_REPOSITORY" \
             --log > run.log 2>&1 || true
 
-          echo "Checking for Hosted Runner allocation errors..."
-
           if grep -Eiq \
             'The job was not acquired by Runner of type hosted|not acquired by Runner|Runner of type hosted' \
             run.log; then
 
-            echo "Hosted Runner allocation failure detected."
+            echo "Runner allocation error detected."
             echo "retry=true" >> "$GITHUB_OUTPUT"
           else
-            echo "No matching Runner allocation error found."
-            echo "This may be a genuine compilation error."
+            echo "No Runner allocation failure detected."
+            echo "Treating as a genuine build failure."
             echo "retry=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # 4. 等待 5 分钟
       - name: Wait 5 minutes
         if: steps.check.outputs.retry == 'true'
         run: |
-          echo "Runner unavailable. Waiting 5 minutes..."
+          echo "Runner unavailable."
+          echo "Waiting 300 seconds..."
           sleep 300
 
-      - name: Dispatch a new iOS build
+      # 5. 重新创建 iOS IPA Workflow
+      - name: Dispatch new iOS build
         if: steps.check.outputs.retry == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -80,11 +130,19 @@ jobs:
         run: |
           set -euo pipefail
 
-          echo "Starting a new iOS IPA workflow..."
-          echo "Target ref: $REF"
+          if [ -z "$REF" ]; then
+            echo "Error: original branch is empty."
+            exit 1
+          fi
+
+          echo "=================================="
+          echo "Dispatching a new iOS build"
+          echo "Repository: $GITHUB_REPOSITORY"
+          echo "Ref: $REF"
+          echo "=================================="
 
           gh workflow run ios.yml \
             --repo "$GITHUB_REPOSITORY" \
             --ref "$REF"
 
-          echo "New workflow successfully queued."
+          echo "New workflow dispatched successfully."
