@@ -1,4 +1,5 @@
-name: iOS Runner Auto Retry
+
+name: iOS Runner Auto Retry Controller
 
 on:
   workflow_run:
@@ -6,34 +7,34 @@ on:
     types:
       - completed
 
-  # 控制器续期使用，不需要修改原始 ios.yml
   workflow_dispatch:
     inputs:
       mode:
         description: "Controller mode"
-        required: true
+        required: false
         type: choice
         options:
           - resume
+        default: resume
 
       target_run_id:
-        description: "Current iOS workflow run ID"
-        required: true
+        description: "Run ID to monitor"
+        required: false
         type: string
 
       target_ref:
-        description: "Original branch or tag"
-        required: true
+        description: "Git ref to build"
+        required: false
         type: string
 
       target_sha:
-        description: "Original commit SHA"
-        required: true
+        description: "Commit SHA"
+        required: false
         type: string
 
       root_run_id:
-        description: "Original workflow run ID"
-        required: true
+        description: "Root Run ID"
+        required: false
         type: string
 
 permissions:
@@ -50,23 +51,24 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 360
 
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+
+      EVENT_NAME: ${{ github.event_name }}
+      EVENT_RUN_ID: ${{ github.event.workflow_run.id }}
+      EVENT_REF: ${{ github.event.workflow_run.head_branch }}
+      EVENT_SHA: ${{ github.event.workflow_run.head_sha }}
+
+      INPUT_RUN_ID: ${{ inputs.target_run_id }}
+      INPUT_REF: ${{ inputs.target_ref }}
+      INPUT_SHA: ${{ inputs.target_sha }}
+      INPUT_ROOT_RUN_ID: ${{ inputs.root_run_id }}
+
     steps:
-      - name: Monitor and retry automatically
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-          EVENT_NAME: ${{ github.event_name }}
-          EVENT_RUN_ID: ${{ github.event.workflow_run.id }}
-          EVENT_REF: ${{ github.event.workflow_run.head_branch }}
-          EVENT_SHA: ${{ github.event.workflow_run.head_sha }}
-
-          INPUT_RUN_ID: ${{ inputs.target_run_id }}
-          INPUT_REF: ${{ inputs.target_ref }}
-          INPUT_SHA: ${{ inputs.target_sha }}
-          INPUT_ROOT_RUN_ID: ${{ inputs.root_run_id }}
-
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-
+      - name: Monitor and retry
+        shell: bash
         run: |
           set -euo pipefail
 
@@ -74,9 +76,11 @@ jobs:
           echo "iOS Runner Auto Retry Controller"
           echo "======================================"
 
-          # 1. 初始化任务信息
+          # --------------------------------------
+          # Initialize controller
+          # --------------------------------------
 
-          if [ "$EVENT_NAME" = "workflow_run" ]; then
+          if [[ "$EVENT_NAME" == "workflow_run" ]]; then
             RUN_ID="$EVENT_RUN_ID"
             REF="$EVENT_REF"
             HEAD_SHA="$EVENT_SHA"
@@ -85,13 +89,16 @@ jobs:
             RUN_ID="$INPUT_RUN_ID"
             REF="$INPUT_REF"
             HEAD_SHA="$INPUT_SHA"
-            ROOT_RUN_ID="$INPUT_ROOT_RUN_ID"
+            ROOT_RUN_ID="${INPUT_ROOT_RUN_ID:-$INPUT_RUN_ID}"
           fi
 
-          if [ -z "$RUN_ID" ] || [ -z "$REF" ] || \
-             [ -z "$HEAD_SHA" ] || [ -z "$ROOT_RUN_ID" ]; then
-            echo "ERROR: Missing workflow information."
+          if [[ -z "$RUN_ID" || -z "$REF" ]]; then
+            echo "ERROR: Missing target Run ID or Git ref."
             exit 1
+          fi
+
+          if [[ -z "$ROOT_RUN_ID" ]]; then
+            ROOT_RUN_ID="$RUN_ID"
           fi
 
           echo "Current Run ID: $RUN_ID"
@@ -99,36 +106,54 @@ jobs:
           echo "Ref: $REF"
           echo "SHA: $HEAD_SHA"
 
-          # 2. 控制器最长运行 5 小时 30 分钟
+          echo "======================================"
 
-          DEADLINE=$(( $(date +%s) + 330 * 60 ))
+          # --------------------------------------
+          # Controller time limit
+          # --------------------------------------
 
-          # 3. 控制器续期
+          START_TIME=$SECONDS
+          HANDOFF_AFTER=19800
+          # 5 hours 30 minutes
+
+          # --------------------------------------
+          # Function: hand off controller
+          # --------------------------------------
 
           handoff_controller() {
-            echo "Controller renewal required."
+            echo "======================================"
+            echo "CONTROLLER TIME LIMIT APPROACHING"
+            echo "Starting replacement controller..."
+            echo "======================================"
 
-            gh workflow run ios-runner-retry.yml \
-              --repo "$GITHUB_REPOSITORY" \
+            DISPATCH_OUTPUT="$(gh workflow run ios-runner-retry.yml \
+              --repo "$GH_REPO" \
               --ref "$DEFAULT_BRANCH" \
               -f mode=resume \
               -f target_run_id="$RUN_ID" \
               -f target_ref="$REF" \
               -f target_sha="$HEAD_SHA" \
-              -f root_run_id="$ROOT_RUN_ID"
+              -f root_run_id="$ROOT_RUN_ID" 2>&1)" || {
+                echo "ERROR: Could not start replacement controller."
+                echo "$DISPATCH_OUTPUT"
+                exit 1
+              }
 
+            echo "$DISPATCH_OUTPUT"
             echo "Replacement controller dispatched."
+            exit 0
           }
 
-          # 4. 持续监控
+          # --------------------------------------
+          # Main monitoring loop
+          # --------------------------------------
 
           while true; do
 
-            NOW=$(date +%s)
+            ELAPSED=$((SECONDS - START_TIME))
 
-            if [ "$NOW" -ge "$DEADLINE" ]; then
+            if (( ELAPSED >= HANDOFF_AFTER )); then
               handoff_controller
-              exit 0
             fi
 
             echo ""
@@ -136,111 +161,117 @@ jobs:
             echo "Checking Run ID: $RUN_ID"
             echo "======================================"
 
-            RUN_JSON="$(gh api \
-              "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID")"
+            # Get current workflow run status
 
-            STATUS="$(echo "$RUN_JSON" | jq -r '.status')"
-            CONCLUSION="$(echo "$RUN_JSON" | jq -r '.conclusion // ""')"
+            RUN_INFO="$(gh api \
+              "repos/$GH_REPO/actions/runs/$RUN_ID")"
+
+            STATUS="$(echo "$RUN_INFO" | jq -r '.status // empty')"
+            CONCLUSION="$(echo "$RUN_INFO" | jq -r '.conclusion // empty')"
 
             echo "Status: $STATUS"
             echo "Conclusion: $CONCLUSION"
 
-            # 5. 任务仍在排队或运行
+            # Still running
 
-            if [ "$STATUS" != "completed" ]; then
-              echo "Build is queued or running."
+            if [[ "$STATUS" != "completed" ]]; then
+              echo "Workflow is still running."
               sleep 30
               continue
             fi
 
-            # 6. 编译成功
+            # Build succeeded
 
-            if [ "$CONCLUSION" = "success" ]; then
-              echo "BUILD SUCCESSFUL. Stopping."
+            if [[ "$CONCLUSION" == "success" ]]; then
+              echo "======================================"
+              echo "iOS BUILD SUCCESSFUL"
+              echo "======================================"
               exit 0
             fi
 
-            # 7. 其他非正常结束状态
+            # Only investigate failed/cancelled builds
 
-            if [ "$CONCLUSION" != "failure" ] && \
-               [ "$CONCLUSION" != "cancelled" ]; then
-              echo "Unexpected conclusion: $CONCLUSION"
+            if [[ "$CONCLUSION" != "failure" &&
+                  "$CONCLUSION" != "cancelled" ]]; then
+              echo "Build stopped for another reason:"
+              echo "$CONCLUSION"
               exit 0
             fi
 
-            # 8. 查询 Jobs API
+            # --------------------------------------
+            # Query GitHub Jobs API
+            # --------------------------------------
 
             echo "Querying GitHub Jobs API..."
 
             JOBS_JSON="$(gh api \
-              "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs")"
+              "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100")"
 
             echo "$JOBS_JSON" | jq -r '
               .jobs[] |
               "Job: \(.name)\n" +
               "Conclusion: \(.conclusion)\n" +
-              "Runner ID: \(.runner_id // "null")\n" +
-              "Runner Name: \(.runner_name // "null")\n" +
-              "Started At: \(.started_at // "null")\n" +
+              "Runner ID: \(.runner_id // 0)\n" +
+              "Runner Name: \(.runner_name // "")\n" +
+              "Started At: \(.started_at // "")\n" +
               "------------------------------"
             '
 
-            # 9. 判断 Runner 分配失败
+            # --------------------------------------
+            # Detect unassigned hosted runner
+            # --------------------------------------
 
-            UNASSIGNED="$(echo "$JOBS_JSON" | jq '
+            UNASSIGNED_COUNT="$(echo "$JOBS_JSON" | jq '
               [
                 .jobs[] |
                 select(
-                  (
-                    .conclusion == "failure" or
-                    .conclusion == "cancelled"
-                  ) and
-                  (
-                    .runner_id == null or
-                    .runner_id == 0
-                  ) and
-                  (
-                    (.runner_name // "") == ""
-                  ) and
-                  .started_at != null
+                  (.conclusion == "failure" or .conclusion == "cancelled")
+                  and ((.runner_id // 0) == 0)
+                  and ((.runner_name // "") == "")
+                  and (.started_at != null)
                 )
               ] | length
             ')"
 
             RETRY=false
 
-            if [ "$UNASSIGNED" -gt 0 ]; then
+            if (( UNASSIGNED_COUNT > 0 )); then
               echo "Runner allocation failure detected."
               RETRY=true
             else
 
-              # 10. 检查原始日志
+              # --------------------------------------
+              # Check workflow logs for runner errors
+              # --------------------------------------
 
               echo "Checking workflow logs..."
 
-              gh run view "$RUN_ID" \
-                --repo "$GITHUB_REPOSITORY" \
-                --log > run.log 2>&1 || true
+              LOGS="$(gh run view "$RUN_ID" \
+                --repo "$GH_REPO" \
+                --log 2>&1 || true)"
 
-              if grep -Eiq \
-                'The job was not acquired by Runner of type hosted|not acquired by Runner|Runner of type hosted' \
-                run.log; then
+              if printf '%s\n' "$LOGS" | grep -Eiq \
+                'The job was not acquired by Runner of type hosted|job was not acquired by runner|hosted runner.*unavailable|failed to acquire.*runner|no hosted runner available'; then
 
-                echo "Runner allocation error detected in logs."
+                echo "Runner allocation failure detected in logs."
                 RETRY=true
+              else
+                echo "No runner allocation failure detected."
+                echo "This may be a genuine build or configuration error."
+                echo "Automatic retry stopped."
+                exit 0
               fi
             fi
 
-            # 11. 真正的编译错误，停止
+            # --------------------------------------
+            # Retry after 5 minutes
+            # --------------------------------------
 
-            if [ "$RETRY" != "true" ]; then
-              echo "No Runner allocation failure detected."
-              echo "Treating this as a genuine build failure."
+            if [[ "$RETRY" != "true" ]]; then
               exit 0
             fi
 
-            # 12. 等待 5 分钟
-
+            echo ""
             echo "======================================"
             echo "HOSTED RUNNER UNAVAILABLE"
             echo "Waiting 300 seconds..."
@@ -248,82 +279,99 @@ jobs:
 
             sleep 300
 
-            # 13. 记录派发时间
+            # Check controller time limit again
 
-            DISPATCH_TIME="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+            ELAPSED=$((SECONDS - START_TIME))
 
-            # 14. 重新运行原始 ios.yml
-            # 不需要修改 ios.yml，也不传入任何参数。
+            if (( ELAPSED >= HANDOFF_AFTER )); then
+              handoff_controller
+            fi
 
+            # --------------------------------------
+            # Dispatch new iOS workflow
+            # --------------------------------------
+
+            echo ""
+            echo "======================================"
             echo "Dispatching new iOS IPA workflow..."
+            echo "======================================"
 
-            gh workflow run ios.yml \
-              --repo "$GITHUB_REPOSITORY" \
-              --ref "$REF"
+            DISPATCH_OUTPUT="$(gh workflow run ios.yml \
+              --repo "$GH_REPO" \
+              --ref "$REF" 2>&1)" || {
+                echo "ERROR: Workflow dispatch failed."
+                echo "$DISPATCH_OUTPUT"
+                exit 1
+              }
 
-            echo "Dispatch request submitted."
+            echo "$DISPATCH_OUTPUT"
 
-            # 15. 获取新 Workflow Run ID
+            # --------------------------------------
+            # Extract Run ID directly from URL
+            # --------------------------------------
 
-            NEW_RUN_ID=""
+            NEW_RUN_ID="$(printf '%s\n' "$DISPATCH_OUTPUT" \
+              | grep -oE '/actions/runs/[0-9]+' \
+              | tail -n 1 \
+              | grep -oE '[0-9]+' || true)"
 
-            echo "Waiting for GitHub to register the new run..."
-
-            for ATTEMPT in $(seq 1 120); do
-
-              NOW=$(date +%s)
-
-              if [ "$NOW" -ge "$DEADLINE" ]; then
-                handoff_controller
-                exit 0
-              fi
-
-              RUNS_JSON="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs" \
-                -f event=workflow_dispatch \
-                -F per_page=100)"
-
-              NEW_RUN_ID="$(echo "$RUNS_JSON" | jq -r \
-                --arg sha "$HEAD_SHA" \
-                --arg ref "$REF" \
-                --arg since "$DISPATCH_TIME" \
-                --argjson previous "$RUN_ID" \
-                '[
-                  .workflow_runs[] |
-                  select(
-                    .id > $previous and
-                    .head_sha == $sha and
-                    .head_branch == $ref and
-                    .event == "workflow_dispatch" and
-                    .created_at >= $since
-                  )
-                ] |
-                sort_by(.created_at) |
-                last |
-                .id // empty'
-              )"
-
-              if [ -n "$NEW_RUN_ID" ]; then
-                break
-              fi
-
-              echo "Run not registered. Attempt $ATTEMPT/120"
-              sleep 10
-            done
-
-            if [ -z "$NEW_RUN_ID" ]; then
-              echo "ERROR: New Run ID not found."
-              echo "Stopping to avoid duplicate dispatch."
+            if [[ -z "$NEW_RUN_ID" ]]; then
+              echo "ERROR: Could not extract the new Run ID."
+              echo "Dispatch output:"
+              echo "$DISPATCH_OUTPUT"
               exit 1
             fi
 
-            # 16. 接管新任务
+            echo "======================================"
+            echo "New Run ID: $NEW_RUN_ID"
+            echo "======================================"
+
+            # --------------------------------------
+            # Verify new Run ID through direct API
+            # --------------------------------------
+
+            FOUND=false
+
+            for attempt in $(seq 1 18); do
+
+              echo "Checking new run: attempt $attempt/18"
+
+              if RUN_INFO="$(gh api \
+                "repos/$GH_REPO/actions/runs/$NEW_RUN_ID" 2>&1)"; then
+
+                API_RUN_ID="$(printf '%s' "$RUN_INFO" \
+                  | jq -r '.id // empty')"
+
+                if [[ "$API_RUN_ID" == "$NEW_RUN_ID" ]]; then
+                  FOUND=true
+                  echo "New workflow run successfully registered."
+                  break
+                fi
+              else
+                echo "$RUN_INFO"
+              fi
+
+              sleep 10
+            done
+
+            if [[ "$FOUND" != "true" ]]; then
+              echo "ERROR: New workflow run could not be verified."
+              echo "Run ID: $NEW_RUN_ID"
+              exit 1
+            fi
+
+            # --------------------------------------
+            # Update monitoring target
+            # --------------------------------------
 
             RUN_ID="$NEW_RUN_ID"
 
+            echo ""
             echo "======================================"
-            echo "NEW WORKFLOW REGISTERED"
-            echo "New Run ID: $RUN_ID"
+            echo "Monitoring new Run ID: $RUN_ID"
             echo "======================================"
 
-            # 返回循环顶部，继续监控。
+            # Continue loop. No workflow_run event
+            # is required for subsequent retries.
+
           done
