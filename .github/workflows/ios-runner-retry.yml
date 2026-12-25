@@ -278,8 +278,7 @@ jobs:
                 exit 0
               fi
 
-              RUNS_JSON="$(gh api \
-                "repos/$GITHUB_REPOSITORY/actions/workflows/ios.yml/runs" \
+              RUNS_JSON="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs" \
                 -f event=workflow_dispatch \
                 -F per_page=100)"
 
