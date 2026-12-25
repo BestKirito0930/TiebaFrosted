@@ -2049,6 +2049,8 @@ class _BottomReplyBar extends StatelessWidget {
       ),
     );
   }
+}
+
 /// 窄屏底栏上的排序入口：显示当前排序，点开在它上方弹出菜单。
 class _SortMenuButton extends StatelessWidget {
   const _SortMenuButton({
