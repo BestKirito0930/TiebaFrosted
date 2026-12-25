@@ -1,13 +1,12 @@
 name: iOS Runner Auto Retry
 
 on:
-  # 只接管最初由 push / tag 启动的 iOS 编译任务
   workflow_run:
     workflows: ["iOS IPA"]
     types:
       - completed
 
-  # 控制器续期时使用
+  # 控制器续期使用，不需要修改原始 ios.yml
   workflow_dispatch:
     inputs:
       mode:
@@ -16,16 +15,24 @@ on:
         type: choice
         options:
           - resume
+
       target_run_id:
-        description: "iOS workflow run ID"
+        description: "Current iOS workflow run ID"
         required: true
         type: string
+
       target_ref:
         description: "Original branch or tag"
         required: true
         type: string
+
       target_sha:
         description: "Original commit SHA"
+        required: true
+        type: string
+
+      root_run_id:
+        description: "Original workflow run ID"
         required: true
         type: string
 
@@ -34,21 +41,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-runner-controller-${{ github.event.workflow_run.id || github.event.inputs.target_run_id || github.run_id }}
+  group: ios-runner-controller-${{ github.event.workflow_run.id || inputs.root_run_id || github.run_id }}
   cancel-in-progress: false
 
 jobs:
   monitor:
     name: Monitor and Retry iOS Build
-
-    # 忽略控制器自己派发的 iOS workflow_run 事件
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (
-        github.event_name == 'workflow_run' &&
-        github.event.workflow_run.event != 'workflow_dispatch'
-      )
-
     runs-on: ubuntu-latest
     timeout-minutes: 360
 
@@ -56,6 +54,7 @@ jobs:
       - name: Monitor and retry automatically
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
           EVENT_NAME: ${{ github.event_name }}
           EVENT_RUN_ID: ${{ github.event.workflow_run.id }}
           EVENT_REF: ${{ github.event.workflow_run.head_branch }}
@@ -64,6 +63,7 @@ jobs:
           INPUT_RUN_ID: ${{ inputs.target_run_id }}
           INPUT_REF: ${{ inputs.target_ref }}
           INPUT_SHA: ${{ inputs.target_sha }}
+          INPUT_ROOT_RUN_ID: ${{ inputs.root_run_id }}
 
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
 
@@ -74,42 +74,39 @@ jobs:
           echo "iOS Runner Auto Retry Controller"
           echo "======================================"
 
-          # --------------------------------
-          # 1. 获取需要监控的编译任务
-          # --------------------------------
+          # 1. 初始化任务信息
 
           if [ "$EVENT_NAME" = "workflow_run" ]; then
             RUN_ID="$EVENT_RUN_ID"
             REF="$EVENT_REF"
             HEAD_SHA="$EVENT_SHA"
+            ROOT_RUN_ID="$EVENT_RUN_ID"
           else
             RUN_ID="$INPUT_RUN_ID"
             REF="$INPUT_REF"
             HEAD_SHA="$INPUT_SHA"
+            ROOT_RUN_ID="$INPUT_ROOT_RUN_ID"
           fi
 
-          if [ -z "$RUN_ID" ] || [ -z "$REF" ] || [ -z "$HEAD_SHA" ]; then
+          if [ -z "$RUN_ID" ] || [ -z "$REF" ] || \
+             [ -z "$HEAD_SHA" ] || [ -z "$ROOT_RUN_ID" ]; then
             echo "ERROR: Missing workflow information."
             exit 1
           fi
 
-          echo "Run ID: $RUN_ID"
+          echo "Current Run ID: $RUN_ID"
+          echo "Root Run ID: $ROOT_RUN_ID"
           echo "Ref: $REF"
-          echo "Commit: $HEAD_SHA"
+          echo "SHA: $HEAD_SHA"
 
-          # 每个控制器最多工作 5 小时 30 分钟，
-          # 留出 30 分钟用于交接，避免达到 GitHub 6 小时上限。
+          # 2. 控制器最长运行 5 小时 30 分钟
+
           DEADLINE=$(( $(date +%s) + 330 * 60 ))
 
-          # --------------------------------
-          # 2. 定义控制器续期函数
-          # --------------------------------
+          # 3. 控制器续期
 
           handoff_controller() {
-            echo "======================================"
-            echo "Controller time limit approaching."
-            echo "Starting a replacement controller..."
-            echo "======================================"
+            echo "Controller renewal required."
 
             gh workflow run ios-runner-retry.yml \
               --repo "$GITHUB_REPOSITORY" \
@@ -117,14 +114,13 @@ jobs:
               -f mode=resume \
               -f target_run_id="$RUN_ID" \
               -f target_ref="$REF" \
-              -f target_sha="$HEAD_SHA"
+              -f target_sha="$HEAD_SHA" \
+              -f root_run_id="$ROOT_RUN_ID"
 
-            echo "Controller handoff dispatched."
+            echo "Replacement controller dispatched."
           }
 
-          # --------------------------------
-          # 3. 无限监控循环
-          # --------------------------------
+          # 4. 持续监控
 
           while true; do
 
@@ -137,7 +133,7 @@ jobs:
 
             echo ""
             echo "======================================"
-            echo "Checking iOS workflow: $RUN_ID"
+            echo "Checking Run ID: $RUN_ID"
             echo "======================================"
 
             RUN_JSON="$(gh api \
@@ -149,34 +145,32 @@ jobs:
             echo "Status: $STATUS"
             echo "Conclusion: $CONCLUSION"
 
-            # --------------------------------
-            # 4. 编译仍在排队或运行
-            # --------------------------------
+            # 5. 任务仍在排队或运行
 
             if [ "$STATUS" != "completed" ]; then
-              echo "Build is still running or waiting for Runner."
+              echo "Build is queued or running."
               sleep 30
               continue
             fi
 
-            # --------------------------------
-            # 5. 编译成功，停止
-            # --------------------------------
+            # 6. 编译成功
 
             if [ "$CONCLUSION" = "success" ]; then
-              echo "======================================"
-              echo "BUILD SUCCESSFUL"
-              echo "No more retries required."
-              echo "======================================"
+              echo "BUILD SUCCESSFUL. Stopping."
               exit 0
             fi
 
-            # --------------------------------
-            # 6. 检查失败任务
-            # --------------------------------
+            # 7. 其他非正常结束状态
 
-            echo "Build did not succeed."
-            echo "Querying Jobs API..."
+            if [ "$CONCLUSION" != "failure" ] && \
+               [ "$CONCLUSION" != "cancelled" ]; then
+              echo "Unexpected conclusion: $CONCLUSION"
+              exit 0
+            fi
+
+            # 8. 查询 Jobs API
+
+            echo "Querying GitHub Jobs API..."
 
             JOBS_JSON="$(gh api \
               "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs")"
@@ -191,9 +185,7 @@ jobs:
               "------------------------------"
             '
 
-            # --------------------------------
-            # 7. 判断 Runner 是否分配失败
-            # --------------------------------
+            # 9. 判断 Runner 分配失败
 
             UNASSIGNED="$(echo "$JOBS_JSON" | jq '
               [
@@ -209,12 +201,11 @@ jobs:
                   ) and
                   (
                     (.runner_name // "") == ""
-                  )
+                  ) and
+                  .started_at != null
                 )
               ] | length
             ')"
-
-            echo "Unassigned jobs: $UNASSIGNED"
 
             RETRY=false
 
@@ -223,11 +214,9 @@ jobs:
               RETRY=true
             else
 
-              # --------------------------------
-              # 8. 额外检查错误日志
-              # --------------------------------
+              # 10. 检查原始日志
 
-              echo "Checking original workflow logs..."
+              echo "Checking workflow logs..."
 
               gh run view "$RUN_ID" \
                 --repo "$GITHUB_REPOSITORY" \
@@ -237,27 +226,20 @@ jobs:
                 'The job was not acquired by Runner of type hosted|not acquired by Runner|Runner of type hosted' \
                 run.log; then
 
-                echo "Runner allocation error found in logs."
+                echo "Runner allocation error detected in logs."
                 RETRY=true
               fi
             fi
 
-            # --------------------------------
-            # 9. 真正的编译错误，停止
-            # --------------------------------
+            # 11. 真正的编译错误，停止
 
             if [ "$RETRY" != "true" ]; then
-              echo "======================================"
-              echo "NO RUNNER ALLOCATION FAILURE DETECTED"
-              echo "Stopping automatic retries."
-              echo "Check Flutter / Dart / Swift build errors."
-              echo "======================================"
+              echo "No Runner allocation failure detected."
+              echo "Treating this as a genuine build failure."
               exit 0
             fi
 
-            # --------------------------------
-            # 10. Runner 故障，等待 5 分钟
-            # --------------------------------
+            # 12. 等待 5 分钟
 
             echo "======================================"
             echo "HOSTED RUNNER UNAVAILABLE"
@@ -266,23 +248,22 @@ jobs:
 
             sleep 300
 
-            # --------------------------------
-            # 11. 派发新的 iOS 编译任务
-            # --------------------------------
-
-            echo "Dispatching a new iOS IPA workflow..."
+            # 13. 记录派发时间
 
             DISPATCH_TIME="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+
+            # 14. 重新运行原始 ios.yml
+            # 不需要修改 ios.yml，也不传入任何参数。
+
+            echo "Dispatching new iOS IPA workflow..."
 
             gh workflow run ios.yml \
               --repo "$GITHUB_REPOSITORY" \
               --ref "$REF"
 
-            echo "Workflow dispatch request sent."
+            echo "Dispatch request submitted."
 
-            # --------------------------------
-            # 12. 获取新 Workflow Run ID
-            # --------------------------------
+            # 15. 获取新 Workflow Run ID
 
             NEW_RUN_ID=""
 
@@ -290,18 +271,30 @@ jobs:
 
             for ATTEMPT in $(seq 1 120); do
 
+              NOW=$(date +%s)
+
+              if [ "$NOW" -ge "$DEADLINE" ]; then
+                handoff_controller
+                exit 0
+              fi
+
               RUNS_JSON="$(gh api \
                 "repos/$GITHUB_REPOSITORY/actions/workflows/ios.yml/runs" \
                 -f event=workflow_dispatch \
-                -F per_page=50)"
+                -F per_page=100)"
 
               NEW_RUN_ID="$(echo "$RUNS_JSON" | jq -r \
                 --arg sha "$HEAD_SHA" \
+                --arg ref "$REF" \
                 --arg since "$DISPATCH_TIME" \
+                --argjson previous "$RUN_ID" \
                 '[
                   .workflow_runs[] |
                   select(
+                    .id > $previous and
                     .head_sha == $sha and
+                    .head_branch == $ref and
+                    .event == "workflow_dispatch" and
                     .created_at >= $since
                   )
                 ] |
@@ -314,18 +307,17 @@ jobs:
                 break
               fi
 
-              echo "Run not registered yet. Attempt $ATTEMPT/120"
+              echo "Run not registered. Attempt $ATTEMPT/120"
               sleep 10
             done
 
             if [ -z "$NEW_RUN_ID" ]; then
-              echo "ERROR: Could not locate the newly dispatched workflow."
+              echo "ERROR: New Run ID not found."
+              echo "Stopping to avoid duplicate dispatch."
               exit 1
             fi
 
-            # --------------------------------
-            # 13. 接管新的编译任务
-            # --------------------------------
+            # 16. 接管新任务
 
             RUN_ID="$NEW_RUN_ID"
 
@@ -334,5 +326,5 @@ jobs:
             echo "New Run ID: $RUN_ID"
             echo "======================================"
 
-            # 回到 while 开头，持续监控新任务。
+            # 返回循环顶部，继续监控。
           done
