@@ -18,6 +18,8 @@ class UpdateInfo {
     required this.notes,
     required this.pageUrl,
     required this.downloadUrl,
+    this.fileName = '',
+    this.sha256 = '',
     this.size = 0,
     this.publishedAt = '',
   });
@@ -35,14 +37,43 @@ class UpdateInfo {
 
   /// 直接下载地址：有对应平台安装包的附件时用附件，否则退回 Release 页面。
   final String downloadUrl;
+
+  /// 附件文件名（例如 `TiebaFrosted-1.2.0-arm64.apk`），供内建下载器保存使用。
+  final String fileName;
+
+  /// GitHub Release 附件提供的 SHA-256 摘要（小写 64 位十六进制），空串表示无摘要。
+  final String sha256;
   final int size;
   final String publishedAt;
+
+  /// 点击更新时跳转的目标页面：优先具体版本的 Release 页，缺失时退回 Releases 页。
+  String get targetReleaseUrl =>
+      pageUrl.trim().isNotEmpty ? pageUrl.trim() : FrostedUpdater.releasesPage;
+
+  /// 是否有可以直接下载的安装包附件；没有对应附件时 [downloadUrl] 会退回 Release 页面。
+  bool get hasDirectDownload {
+    final url = downloadUrl.trim();
+    if (url.isEmpty) return false;
+    final page = pageUrl.trim();
+    return page.isEmpty || url != page;
+  }
 
   String get sizeLabel {
     if (size <= 0) return '';
     final mb = size / (1024 * 1024);
     return '${mb.toStringAsFixed(mb >= 10 ? 0 : 1)} MB';
   }
+}
+
+/// 解析 GitHub Release 附件的 `digest` 字段（例如 `sha256:abcdef...`）。
+String parseSha256Digest(String? raw) {
+  if (raw == null) return '';
+  final trimmed = raw.trim().toLowerCase();
+  if (trimmed.isEmpty) return '';
+  final hex = trimmed.startsWith('sha256:')
+      ? trimmed.substring('sha256:'.length).trim()
+      : trimmed;
+  return RegExp(r'^[0-9a-f]{64}$').hasMatch(hex) ? hex : '';
 }
 
 /// 按段比较版本号：`1.1.10` > `1.1.9`；缺失的段按 0 算。
@@ -107,6 +138,8 @@ UpdateInfo? updateInfoFromRelease(
   if (version.isEmpty) return null;
 
   var downloadUrl = '';
+  var fileName = '';
+  var sha256 = '';
   var size = 0;
   final assets = release['assets'];
   final extensions = updateAssetExtensions(platform);
@@ -121,6 +154,8 @@ UpdateInfo? updateInfoFromRelease(
         final url = asset['browser_download_url']?.toString() ?? '';
         if (url.isEmpty) continue;
         downloadUrl = url;
+        fileName = asset['name']?.toString().trim() ?? '';
+        sha256 = parseSha256Digest(asset['digest']?.toString());
         size = int.tryParse(asset['size']?.toString() ?? '') ?? 0;
         break outer;
       }
@@ -138,6 +173,8 @@ UpdateInfo? updateInfoFromRelease(
     notes: release['body']?.toString() ?? '',
     pageUrl: pageUrl,
     downloadUrl: downloadUrl,
+    fileName: fileName,
+    sha256: sha256,
     size: size,
     publishedAt: release['published_at']?.toString() ?? '',
   );
@@ -217,10 +254,7 @@ class FrostedUpdater extends ChangeNotifier {
       );
       latest = pickLatestUpdate(releases, currentVersion);
       if (latest == null) error = null;
-      await _prefs.setInt(
-        _checkedAtKey,
-        DateTime.now().millisecondsSinceEpoch,
-      );
+      await _prefs.setInt(_checkedAtKey, DateTime.now().millisecondsSinceEpoch);
     } on Object catch (e) {
       error = _readableError(e);
     } finally {

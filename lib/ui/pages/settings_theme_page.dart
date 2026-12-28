@@ -4,7 +4,6 @@ import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/platform.dart';
-import '../../data/custom_images.dart';
 import '../../data/native_channels.dart';
 import '../../data/settings.dart';
 import '../palette.dart';
@@ -14,9 +13,9 @@ import '../widgets/common.dart';
 import '../widgets/glyphs.dart';
 import '../widgets/segmented_capsule.dart';
 
-/// 外观与 MD Glass 设置页：双设计语言直切预览 / 深浅色与 AMOLED 纯黑 / 对比度 /
+/// 主题与外观设置页：双设计语言切换 / 深浅色与 AMOLED 纯黑 / 对比度 /
 /// 强调色（含 Monet、色相循环与自定义调色盘）/ 分层配色风格 / 液态玻璃（Prism 专属）/
-/// 全局圆角 / 减少动效 / 字体缩放 / 重温 2.0 欢迎页。
+/// 全局圆角 / 减少动效 / 桌面图标。
 class SettingsThemePage extends StatelessWidget {
   const SettingsThemePage({super.key});
 
@@ -56,13 +55,6 @@ class SettingsThemePage extends StatelessWidget {
       LiquidGlassLevel.ultra => '超高',
     };
 
-    String backgroundSummary(FrostedSettings s) {
-      if (!storedImageExists(s.backgroundImagePath)) return '未设置';
-      final blur = '已设置 · 模糊 ${s.backgroundBlur}';
-      if (!s.backgroundMonet) return blur;
-      return s.backgroundSeed != 0 ? '$blur · Monet 取色' : '$blur · 取色中';
-    }
-
     final availableStyles = isM3
         ? ColorStyle.values
         : const [
@@ -73,7 +65,7 @@ class SettingsThemePage extends StatelessWidget {
           ];
 
     return FrostedPage(
-      title: '外观与 MD Glass',
+      title: '主题与外观',
       body: ListView(
         padding: EdgeInsets.only(
           top: pageTopInset(context) + 4,
@@ -100,6 +92,7 @@ class SettingsThemePage extends StatelessWidget {
           FrostedSettingsGroup(
             children: [
               FrostedListRow(
+                leading: const GlyphIcon(SettingsGlyphs.darkMode, size: 20),
                 title: const Text('AMOLED 纯黑深色'),
                 subtitle: const Text('深色模式下启用纯黑背景与分层容器（双风格共享）'),
                 trailing: Switch(
@@ -109,6 +102,7 @@ class SettingsThemePage extends StatelessWidget {
                 onPressed: () => settings.setPureBlack(!settings.pureBlack),
               ),
               FrostedListRow(
+                leading: const GlyphIcon(SettingsGlyphs.contrast, size: 20),
                 title: const Text('对比度档位'),
                 subtitle: Text('当前：${settings.contrastLevel.label}（双风格共享）'),
                 trailing: const GlyphIcon(Glyphs.chevronForward, size: 16),
@@ -139,6 +133,7 @@ class SettingsThemePage extends StatelessWidget {
           FrostedSettingsGroup(
             children: [
               FrostedListRow(
+                leading: const GlyphIcon(SettingsGlyphs.colorSwatch, size: 20),
                 title: const Text('主题强调色'),
                 subtitle: Text(accentLabel()),
                 trailing: Container(
@@ -205,7 +200,7 @@ class SettingsThemePage extends StatelessWidget {
                 },
               ),
               FrostedListRow(
-                leading: const GlyphIcon(FrostedGlyphs.palette, size: 19),
+                leading: const GlyphIcon(SettingsGlyphs.colorSwatch, size: 20),
                 title: const Text('自定义调色盘'),
                 subtitle: Text(
                   settings.accentPalette.isEmpty
@@ -216,13 +211,7 @@ class SettingsThemePage extends StatelessWidget {
                 onPressed: () => openSettingsPalette(context),
               ),
               FrostedListRow(
-                leading: const GlyphIcon(FrostedGlyphs.image, size: 19),
-                title: const Text('自定义背景'),
-                subtitle: Text(backgroundSummary(settings)),
-                trailing: const GlyphIcon(Glyphs.chevronForward, size: 16),
-                onPressed: () => openBackgroundSettings(context),
-              ),
-              FrostedListRow(
+                leading: const GlyphIcon(SettingsGlyphs.colorSwatch, size: 20),
                 title: Text(isM3 ? '配色风格（M3 独立存档）' : '配色风格（Prism 独立存档）'),
                 subtitle: Text(styleLabel(settings.activeColorStyle)),
                 trailing: const GlyphIcon(Glyphs.chevronForward, size: 16),
@@ -240,37 +229,14 @@ class SettingsThemePage extends StatelessWidget {
                         ),
                     ],
                   );
-                  if (picked != null) await settings.setActiveColorStyle(picked);
+                  if (picked != null) {
+                    await settings.setActiveColorStyle(picked);
+                  }
                 },
               ),
-              if (isM3)
+              if (!isM3) ...[
                 FrostedListRow(
-                  title: const Text('M3 底栏形态'),
-                  subtitle: Text(
-                    '当前：${settings.m3DockLayout.label}（Prism 底栏与液态玻璃参数已保留）',
-                  ),
-                  trailing: const GlyphIcon(Glyphs.chevronForward, size: 16),
-                  onPressed: () async {
-                    final picked = await showFrostedChoices<M3DockLayout>(
-                      context,
-                      title: 'M3 底栏形态',
-                      choices: [
-                        for (final layout in M3DockLayout.values)
-                          FrostedChoice(
-                            value: layout,
-                            label: layout.label,
-                            subtitle: layout == M3DockLayout.fixed
-                                ? '默认：76dp 通栏贴底色调毛玻璃'
-                                : '64dp 悬浮毛玻璃胶囊（与液态玻璃底栏等宽居中对齐）',
-                            selected: settings.m3DockLayout == layout,
-                          ),
-                      ],
-                    );
-                    if (picked != null) await settings.setM3DockLayout(picked);
-                  },
-                )
-              else ...[
-                FrostedListRow(
+                  leading: const GlyphIcon(SettingsGlyphs.glass, size: 20),
                   title: const Text('液态玻璃'),
                   subtitle: Text(
                     '当前档位：${glassLabel(settings.liquidGlass)}（顶栏与底栏共用）',
@@ -312,6 +278,7 @@ class SettingsThemePage extends StatelessWidget {
                   },
                 ),
                 FrostedListRow(
+                  leading: const GlyphIcon(SettingsGlyphs.glass, size: 20),
                   title: const Text('液态玻璃样式'),
                   subtitle: Text(
                     '${dockGlassSummary(glassEnabled: settings.liquidGlass != LiquidGlassLevel.off, style: settings.dockGlassStyle, frost: settings.dockFrostAmount, refraction: settings.dockRefractionAmount)} · 顶栏与底栏同步',
@@ -320,6 +287,7 @@ class SettingsThemePage extends StatelessWidget {
                   onPressed: () => openDockGlassSettings(context),
                 ),
                 FrostedListRow(
+                  leading: const GlyphIcon(SettingsGlyphs.glass, size: 20),
                   title: const Text('顶栏毛玻璃模糊'),
                   subtitle: const Text('顶栏与底部输入栏背景实时模糊'),
                   trailing: Switch(
@@ -330,6 +298,7 @@ class SettingsThemePage extends StatelessWidget {
                       settings.setBlurEffects(!settings.blurEffects),
                 ),
                 FrostedListRow(
+                  leading: const GlyphIcon(SettingsGlyphs.glass, size: 20),
                   title: const Text('顶栏玻璃描边'),
                   subtitle: const Text('暗色模式下顶栏下沿的一圈亮边；关掉更干净，底栏胶囊不受影响'),
                   trailing: Switch(
@@ -350,9 +319,7 @@ class SettingsThemePage extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             FrostedSettingsGroup(
-              children: [
-                _M3GlassControls(settings: settings),
-              ],
+              children: [_M3GlassControls(settings: settings)],
             ),
           ],
           const FrostedSectionTitle('界面形状'),
@@ -363,6 +330,7 @@ class SettingsThemePage extends StatelessWidget {
           FrostedSettingsGroup(
             children: [
               FrostedListRow(
+                leading: const GlyphIcon(SettingsGlyphs.motion, size: 20),
                 title: const Text('减少界面动效'),
                 subtitle: const Text(
                   '页面转场、底栏弹簧、刷新、横幅与液态玻璃过渡改为即时切换；'
@@ -377,18 +345,6 @@ class SettingsThemePage extends StatelessWidget {
               ),
             ],
           ),
-          const FrostedSectionTitle('排版与字号'),
-          FrostedSettingsGroup(
-            children: [
-              FrostedListRow(
-                leading: const GlyphIcon(FrostedGlyphs.sort, size: 19),
-                title: const Text('字体与字号'),
-                subtitle: const Text('标题 / 楼主名 / 正文 / 回复 / 楼中楼 分类调节，含预览'),
-                trailing: const GlyphIcon(Glyphs.chevronForward, size: 16),
-                onPressed: () => openSettingsFont(context),
-              ),
-            ],
-          ),
           if (frostedIsAndroid) ...[
             const FrostedSectionTitle('桌面图标'),
             const Padding(
@@ -396,18 +352,6 @@ class SettingsThemePage extends StatelessWidget {
               child: _AppIconPickerCard(),
             ),
           ],
-          const FrostedSectionTitle('2.0 指南'),
-          FrostedSettingsGroup(
-            children: [
-              FrostedListRow(
-                leading: const GlyphIcon(Glyphs.sparkles, size: 19),
-                title: const Text('重温 2.0 欢迎页与使用指南'),
-                subtitle: const Text('重新体验 MD Glass 双风格实时对比与效率小贴士'),
-                trailing: const GlyphIcon(Glyphs.chevronForward, size: 16),
-                onPressed: () => openV2Onboarding(context),
-              ),
-            ],
-          ),
         ],
       ),
     );
@@ -504,7 +448,11 @@ class _StyleOptionTile extends StatelessWidget {
           children: [
             Row(
               children: [
-                GlyphIcon(icon, size: 17, color: selected ? scheme.primary : fg),
+                GlyphIcon(
+                  icon,
+                  size: 17,
+                  color: selected ? scheme.primary : fg,
+                ),
                 const Spacer(),
                 if (selected)
                   GlyphIcon(Glyphs.check, size: 16, color: scheme.primary),
@@ -627,14 +575,8 @@ class _IconTile extends StatelessWidget {
         const Color(0xFFFFFFFF),
         const Color(0xFF2F88F0),
       ),
-      AppIconVariant.dark => (
-        const Color(0xFF000000),
-        const Color(0xFFE8F2FF),
-      ),
-      AppIconVariant.mono => (
-        const Color(0xFFE6EAF0),
-        const Color(0xFF181C22),
-      ),
+      AppIconVariant.dark => (const Color(0xFF000000), const Color(0xFFE8F2FF)),
+      AppIconVariant.mono => (const Color(0xFFE6EAF0), const Color(0xFF181C22)),
     };
     return FrostedTapSurface(
       onPressed: onTap,
@@ -677,10 +619,12 @@ class _IconTile extends StatelessWidget {
               variant.label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: AppTextStyle.caption2.of(context).copyWith(
-                color: selected ? scheme.primary : scheme.onSurface,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-              ),
+              style: AppTextStyle.caption2
+                  .of(context)
+                  .copyWith(
+                    color: selected ? scheme.primary : scheme.onSurface,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                  ),
             ),
           ],
         ),
@@ -1008,10 +952,12 @@ class _M3GlassControls extends StatelessWidget {
                 const Spacer(),
                 Text(
                   '$opacityPct%',
-                  style: AppTextStyle.subheadline.of(context).copyWith(
-                    color: scheme.primary,
-                    fontWeight: FontWeight.w600,
-                  ),
+                  style: AppTextStyle.subheadline
+                      .of(context)
+                      .copyWith(
+                        color: scheme.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
                 ),
               ],
             ),
@@ -1043,10 +989,12 @@ class _M3GlassControls extends StatelessWidget {
                 const Spacer(),
                 Text(
                   '$blurPct%',
-                  style: AppTextStyle.subheadline.of(context).copyWith(
-                    color: scheme.primary,
-                    fontWeight: FontWeight.w600,
-                  ),
+                  style: AppTextStyle.subheadline
+                      .of(context)
+                      .copyWith(
+                        color: scheme.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
                 ),
               ],
             ),
@@ -1058,10 +1006,7 @@ class _M3GlassControls extends StatelessWidget {
               label: '$blurPct%',
               onChanged: settings.setM3GlassBlur,
             ),
-            Text(
-              '仅作用于顶栏、底栏、弹窗与弹层；滚动列表卡片永不挂独立模糊。',
-              style: caption,
-            ),
+            Text('仅作用于顶栏、底栏、弹窗与弹层；滚动列表卡片永不挂独立模糊。', style: caption),
           ],
         ],
       ),

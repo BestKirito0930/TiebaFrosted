@@ -38,7 +38,7 @@ import 'widgets/remote_image.dart';
 /// 四格页面常驻 IndexedStack 保活（首次切换不触发重载），
 /// 「首页」「动态」「消息」支持双击底栏图标回顶并手动刷新。
 /// 四格的先后由「设置 → 底栏项目排序」决定，选中态按 [DockTab] 身份跟踪，
-/// 因此重排后当前页不会跳到别的格子上；「设置 → 自定义显示」可以整格收起
+/// 因此重排后当前页不会跳到别的格子上；「设置 → 浏览与显示」可以整格收起
 /// 「动态」入口，此时底栏只剩三格，动态信息流也不再构建。
 class FrostedShell extends StatefulWidget {
   const FrostedShell({super.key});
@@ -120,7 +120,9 @@ class _FrostedShellState extends State<FrostedShell>
       if (mounted) unawaited(openTiebaUrl(context, link));
     });
     // 桌面快捷键（Ctrl+R / Ctrl+1…4）：顶层只负责按键，动标签页还得主壳来。
-    _shortcutSub = DesktopShortcutBus.instance.commands.listen(_onDesktopCommand);
+    _shortcutSub = DesktopShortcutBus.instance.commands.listen(
+      _onDesktopCommand,
+    );
   }
 
   /// 桌面快捷键落地的部分：刷新当前标签页 / 按序号切标签。
@@ -252,6 +254,7 @@ class _FrostedShellState extends State<FrostedShell>
 
   /// 冷启动静默检查一次更新；有新版本就弹一条横幅（同一版本只提醒一次）。
   Future<void> _notifyUpdateIfAny() async {
+    if (!context.read<FrostedSettings>().autoCheckUpdates) return;
     final updater = context.read<FrostedUpdater>();
     await updater.check();
     if (!mounted || !updater.hasUpdate || !updater.shouldNotify) return;
@@ -260,7 +263,7 @@ class _FrostedShellState extends State<FrostedShell>
     if (!mounted) return;
     showFrostedToast(
       context,
-      '发现新版本 v${info.version}，可在「设置 → 检查更新」里查看',
+      '发现新版本 v${info.version}，可在「设置 → 应用更新」里查看',
       level: BannerLevel.info,
     );
   }

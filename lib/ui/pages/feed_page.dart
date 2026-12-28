@@ -28,7 +28,7 @@ import 'explore_page.dart';
 
 /// 动态页：原首页的「推荐」与「关注」两条流合并到底栏一格，顶栏分段切换。
 ///
-/// 顶栏分段之外还能左右滑动切页（可在「设置 → 使用习惯」关掉）；双击底栏「动态」
+/// 顶栏分段之外还能左右滑动切页（可在「设置 → 互动与习惯」关掉）；双击底栏「动态」
 /// 会把当前那条流刷新并回到顶部。
 ///
 /// 刷新时保留已经加载过的旧帖：新抓到的帖子排在上方，旧帖第一条前面画
@@ -653,9 +653,7 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
       ];
       if (_recMarkerId == '$tid') _recMarkerId = null;
     });
-    unawaited(
-      TabSnapshotCache.instance.saveFeedRec(_accountKey, _recThreads),
-    );
+    unawaited(TabSnapshotCache.instance.saveFeedRec(_accountKey, _recThreads));
     showFrostedToast(context, '已减少此类推荐');
     final repo = context.read<TiebaRepo>();
     if (!repo.isLoggedIn) return;
@@ -775,11 +773,19 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
             child: IndexedStack(
               index: _tab,
               children: [
-                _buildRecTab(context),
-                _buildConcernTab(context, isLoggedIn),
-                _exploreMounted
-                    ? ExploreView(key: _exploreKey)
-                    : const SizedBox.shrink(),
+                // IndexedStack 不会自动停掉非当前分栏的 Ticker：显式按分栏包 TickerMode，
+                // 让后台分栏里的内联视频随切页暂停并释放控制器。
+                TickerMode(enabled: _tab == 0, child: _buildRecTab(context)),
+                TickerMode(
+                  enabled: _tab == 1,
+                  child: _buildConcernTab(context, isLoggedIn),
+                ),
+                TickerMode(
+                  enabled: _tab == 2,
+                  child: _exploreMounted
+                      ? ExploreView(key: _exploreKey)
+                      : const SizedBox.shrink(),
+                ),
               ],
             ),
           ),

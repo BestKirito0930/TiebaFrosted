@@ -50,6 +50,9 @@ import 'pages/settings_dock_page.dart';
 import 'pages/settings_dock_style_page.dart';
 import 'pages/settings_font_page.dart';
 import 'pages/settings_habit_page.dart';
+import 'pages/settings_layout_page.dart';
+import 'pages/settings_notice_page.dart';
+import 'pages/settings_update_page.dart';
 import 'pages/settings_more_page.dart';
 import 'pages/settings_oksign_page.dart';
 import 'pages/settings_palette_page.dart';
@@ -175,7 +178,7 @@ Future<bool?> openReply(
   List<TiebaUser> mentionCandidates = const [],
 }) async {
   if (context.read<FrostedSettings>().hideReplyComposer) {
-    showFrostedToast(context, '回帖入口已隐藏，可在「设置 → 自定义显示」重新开启');
+    showFrostedToast(context, '回帖入口已隐藏，可在「设置 → 浏览与显示 → 隐藏回帖功能」重新开启');
     return null;
   }
   final warning = await showWriteWarning(
@@ -426,11 +429,7 @@ Future<void> openThreadPreviewImages(
 }) {
   final threadId = thread.effectiveId;
   if (threadId <= 0 || images.isEmpty) {
-    return openImageViewer(
-      context,
-      images: images,
-      initialIndex: initialIndex,
-    );
+    return openImageViewer(context, images: images, initialIndex: initialIndex);
   }
   TiebaRepo? repo;
   try {
@@ -439,11 +438,7 @@ Future<void> openThreadPreviewImages(
     repo = null;
   }
   if (repo == null) {
-    return openImageViewer(
-      context,
-      images: images,
-      initialIndex: initialIndex,
-    );
+    return openImageViewer(context, images: images, initialIndex: initialIndex);
   }
   final activeRepo = repo;
   final pager = ThreadImageFeedPager(
@@ -521,6 +516,15 @@ Future<void> openSettingsBlock(BuildContext context) =>
 
 Future<void> openSettingsHabit(BuildContext context) =>
     pushPage(context, const SettingsHabitPage());
+
+Future<void> openSettingsLayout(BuildContext context) =>
+    pushPage(context, const SettingsLayoutPage());
+
+Future<void> openSettingsNotice(BuildContext context) =>
+    pushPage(context, const SettingsNoticePage());
+
+Future<void> openSettingsUpdate(BuildContext context) =>
+    pushPage(context, const SettingsUpdatePage());
 
 Future<void> openSettingsOkSign(BuildContext context) =>
     pushPage(context, const SettingsOkSignPage());
@@ -929,9 +933,9 @@ class _DislikeReasonsDialogState extends State<_DislikeReasonsDialog> {
               for (final r in widget.reasons)
                 if (_selectedIds.contains(r.id)) r,
             ];
-            Navigator.of(context).pop(
-              chosen.isEmpty ? [widget.reasons.first] : chosen,
-            );
+            Navigator.of(
+              context,
+            ).pop(chosen.isEmpty ? [widget.reasons.first] : chosen);
           },
           child: const Text('减少推荐'),
         ),
@@ -963,10 +967,12 @@ class _DislikeReasonsDialogState extends State<_DislikeReasonsDialog> {
                     ),
                     child: Text(
                       r.reason,
-                      style: AppTextStyle.footnote.of(inner).copyWith(
-                        color: active ? scheme.onPrimary : scheme.onSurface,
-                        fontWeight: FontWeight.w500,
-                      ),
+                      style: AppTextStyle.footnote
+                          .of(inner)
+                          .copyWith(
+                            color: active ? scheme.onPrimary : scheme.onSurface,
+                            fontWeight: FontWeight.w500,
+                          ),
                     ),
                   ),
                 );

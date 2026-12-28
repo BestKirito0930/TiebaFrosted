@@ -89,12 +89,12 @@ class SettingsDockStylePage extends StatelessWidget {
               FrostedListRow(
                 leading: GlyphIcon(FrostedGlyphs.palette, size: 19),
                 title: Text('玻璃效果照常生效'),
-                subtitle: Text('「外观与 MD Glass」里的磨砂与折射会同时作用在两种 Prism 样式上'),
+                subtitle: Text('「主题与外观」里的磨砂与折射会同时作用在两种 Prism 样式上'),
               ),
               FrostedListRow(
                 leading: GlyphIcon(FrostedGlyphs.clock, size: 19),
                 title: Text('滚动时是否收起底栏'),
-                subtitle: Text('开关在「设置 → 使用习惯 → 滚动时自动隐藏底栏」，两种样式都适用'),
+                subtitle: Text('开关在「设置 → 布局与导航 → 滚动时自动隐藏底栏」，两种样式都适用'),
               ),
             ],
           ),

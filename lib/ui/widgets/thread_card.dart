@@ -14,6 +14,7 @@ import '../theme.dart';
 import 'author_remark.dart';
 import 'common.dart';
 import 'glyphs.dart';
+import 'inline_video.dart';
 import 'origin_thread_card.dart';
 import 'press_scale.dart';
 import 'remote_image.dart';
@@ -129,7 +130,8 @@ class ThreadCard extends StatelessWidget {
             forumFirstOnHeader: s.cardHeaderForumFirst,
           ),
         );
-    final isRead = dimReadThreads && _isThreadReadOf(context, thread.effectiveId);
+    final isRead =
+        dimReadThreads && _isThreadReadOf(context, thread.effectiveId);
     final titleColor = isRead ? scheme.onSurfaceVariant : scheme.onSurface;
     // 头部两种排法：默认「左上头像 + 昵称 + 时间，右上吧名胶囊」，开关打开后
     // 换成「左上吧名 + 时间，右上用户名胶囊」。两种排法里，左边那块永远进左边
@@ -218,7 +220,8 @@ class ThreadCard extends StatelessWidget {
                                     .copyWith(color: scheme.onSurface),
                               ),
                             ),
-                            if (!forumFirst && authorName != thread.author.displayName) ...[
+                            if (!forumFirst &&
+                                authorName != thread.author.displayName) ...[
                               const SizedBox(width: 4),
                               AuthorRemarkMark(color: scheme.onSurfaceVariant),
                             ],
@@ -321,7 +324,8 @@ class ThreadCard extends StatelessWidget {
                     .copyWith(color: scheme.onSurfaceVariant),
               ),
             ],
-            if (thread.isShare && (thread.originThread?.hasAnyInfo ?? false)) ...[
+            if (thread.isShare &&
+                (thread.originThread?.hasAnyInfo ?? false)) ...[
               const SizedBox(height: 10),
               OriginThreadCard(
                 origin: thread.originThread!,
@@ -340,7 +344,8 @@ class ThreadCard extends StatelessWidget {
               ),
             ] else if (!hideMedia && thread.video != null) ...[
               const SizedBox(height: 10),
-              // 16:9 的封面别跟着宽内容列一路放大，并跟随信息流预览图大小档位。
+              // 16:9 的预览别跟着宽内容列一路放大，并跟随信息流预览图大小档位。
+              // 视频在卡片内直接内联播放：静音自动播，离屏暂停并释放，点画面切播放/暂停。
               ConstrainedBox(
                 constraints: BoxConstraints(
                   maxWidth: switch (feedImageSize) {
@@ -349,40 +354,15 @@ class ThreadCard extends StatelessWidget {
                     FeedImageSize.large => mediaMaxWidth,
                   },
                 ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(context.corner(AppCorner.md)),
-                  child: AspectRatio(
-                    aspectRatio: feedImageSize == FeedImageSize.large
-                        ? 16 / 10
-                        : 16 / 9,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        RemoteImage(
-                          url: thread.video!.thumbnailUrl,
-                          cacheWidth: 768,
-                          fit: BoxFit.cover,
-                        ),
-                        const ColoredBox(color: Color(0x3D000000)),
-                        Center(
-                          child: Container(
-                            width: 44,
-                            height: 44,
-                            alignment: Alignment.center,
-                            decoration: const ShapeDecoration(
-                              color: Color(0x99000000),
-                              shape: AppShape.full,
-                            ),
-                            child: const GlyphIcon(
-                              FrostedGlyphs.play,
-                              size: 22,
-                              color: Color(0xFFFFFFFF),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                child: InlineVideo(
+                  key: ValueKey('inline-video-${thread.effectiveId}'),
+                  url: thread.video!.videoUrl,
+                  thumbnailUrl: thread.video!.thumbnailUrl,
+                  aspectRatio: feedImageSize == FeedImageSize.large
+                      ? 16 / 10
+                      : 16 / 9,
+                  durationSeconds: thread.video!.duration,
+                  onOpenDetail: onTap,
                 ),
               ),
             ] else if (!hideMedia && thread.images.isNotEmpty) ...[
@@ -467,7 +447,9 @@ class _CardTitleMark extends StatelessWidget {
   Widget build(BuildContext context) {
     if (avatarUrl.trim().isNotEmpty) return Avatar(url: avatarUrl, size: size);
     final scheme = context.colorScheme;
-    final initial = label.isEmpty ? '吧' : String.fromCharCode(label.runes.first);
+    final initial = label.isEmpty
+        ? '吧'
+        : String.fromCharCode(label.runes.first);
     return Container(
       width: size,
       height: size,
@@ -521,7 +503,9 @@ class _HeaderCapsule extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
     final color = emphasized ? scheme.primary : scheme.onSurface;
-    final leading = avatarUrl == null ? null : Avatar(url: avatarUrl!, size: 18);
+    final leading = avatarUrl == null
+        ? null
+        : Avatar(url: avatarUrl!, size: 18);
     final detailText = detail;
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 190),
@@ -570,7 +554,8 @@ class _HeaderCapsule extends StatelessWidget {
   }
 }
 
-class _ActionPill extends StatelessWidget {  const _ActionPill({
+class _ActionPill extends StatelessWidget {
+  const _ActionPill({
     required this.tooltip,
     required this.glyph,
     required this.label,

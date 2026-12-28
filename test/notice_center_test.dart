@@ -74,14 +74,8 @@ _env() async {
   final api = TiebaApi(
     device: TiebaDevice.ephemeral(),
     dio: dio,
-    credentialProvider: () => (
-      bduss: '',
-      stoken: '',
-      tbs: '',
-      uid: '',
-      zid: '',
-      webCookie: '',
-    ),
+    credentialProvider: () =>
+        (bduss: '', stoken: '', tbs: '', uid: '', zid: '', webCookie: ''),
   );
   final repo = TiebaRepo(
     api: api,
@@ -248,10 +242,7 @@ void main() {
         atLoader: () async => _page(const []),
       );
       await center!.refresh(announce: false);
-      expect(center!.items.map((item) => item.id), [
-        'like:12:7',
-        'like:11:7',
-      ]);
+      expect(center!.items.map((item) => item.id), ['like:12:7', 'like:11:7']);
 
       // 已读标记照样落盘：新开一个中心不会再数一遍。
       expect(center!.markSeen('like:11:7'), isTrue);
@@ -265,10 +256,7 @@ void main() {
       );
       addTearDown(restored.dispose);
       expect(restored.isUnread('like:11:7'), isFalse);
-      expect(restored.items.map((item) => item.id), [
-        'like:12:7',
-        'like:11:7',
-      ]);
+      expect(restored.items.map((item) => item.id), ['like:12:7', 'like:11:7']);
     });
 
     test('关掉点赞通知后不再拉取点赞，其余两类照常', () async {
@@ -298,17 +286,19 @@ void main() {
     test('点赞通知也会触发系统通知与横幅', () async {
       final headsUp = <List<NoticeItem>>[];
       final sysFresh = <List<NoticeItem>>[];
-      center = NoticeCenter(
-        repo: repo,
-        settings: settings,
-        store: store,
-        replyLoader: () async => _page(const []),
-        likeLoader: () async =>
-            _page([_notice(postId: 51, time: 600, name: '赞我的人', userId: 9)]),
-        atLoader: () async => _page(const []),
-      )
-        ..onHeadsUp = headsUp.add
-        ..onSystemNotify = sysFresh.add;
+      center =
+          NoticeCenter(
+              repo: repo,
+              settings: settings,
+              store: store,
+              replyLoader: () async => _page(const []),
+              likeLoader: () async => _page([
+                _notice(postId: 51, time: 600, name: '赞我的人', userId: 9),
+              ]),
+              atLoader: () async => _page(const []),
+            )
+            ..onHeadsUp = headsUp.add
+            ..onSystemNotify = sysFresh.add;
 
       await center!.refresh();
       expect(headsUp.single.single.action, '赞了你的帖子');
@@ -326,17 +316,19 @@ void main() {
       await settings.setNotifyReplies(false);
       await settings.setNotifyAt(false);
       final scheduled = <int>[];
-      center = NoticeCenter(
-        repo: repo,
-        settings: settings,
-        store: store,
-        replyLoader: () async => _page(const []),
-        likeLoader: () async => _page(const []),
-        atLoader: () async => _page(const []),
-      )..syncBackgroundSchedule = (minutes) async {
-          scheduled.add(minutes);
-          return true;
-        };
+      center =
+          NoticeCenter(
+              repo: repo,
+              settings: settings,
+              store: store,
+              replyLoader: () async => _page(const []),
+              likeLoader: () async => _page(const []),
+              atLoader: () async => _page(const []),
+            )
+            ..syncBackgroundSchedule = (minutes) async {
+              scheduled.add(minutes);
+              return true;
+            };
       center!.bootstrap();
       expect(scheduled.last, 15);
 
@@ -347,26 +339,26 @@ void main() {
     test('点赞人藏在深层嵌套里也能挖出来', () {
       // 真机上两轮都没取到：说明字段既不在顶层也不在 replyer 下。
       // 这里模拟「操作人信息埋在更深一层」的形态。
-      final page = TiebaApi.decodeNoticeList({
-        'agree_list': [
-          {
-            'post_id': 81,
-            'thread_id': 9081,
-            'time': 1100,
-            'agree_info': {
-              'user_basic': {
-                'name_show': '深层昵称',
-                'portrait': 'tb.1.deep',
-                'user_id': 31,
+      final page = TiebaApi.decodeNoticeList(
+        {
+          'agree_list': [
+            {
+              'post_id': 81,
+              'thread_id': 9081,
+              'time': 1100,
+              'agree_info': {
+                'user_basic': {
+                  'name_show': '深层昵称',
+                  'portrait': 'tb.1.deep',
+                  'user_id': 31,
+                },
               },
+              'thread_info': {'thread_name': '深层标题', 'forum_name': 'deepforum'},
             },
-            'thread_info': {
-              'thread_name': '深层标题',
-              'forum_name': 'deepforum',
-            },
-          },
-        ],
-      }, const ['agree_list']);
+          ],
+        },
+        const ['agree_list'],
+      );
 
       final item = page.items.single;
       expect(item.userName, '深层昵称');
@@ -375,20 +367,23 @@ void main() {
     });
 
     test('深层搜索不会把被赞帖子的作者当成点赞人', () {
-      final page = TiebaApi.decodeNoticeList({
-        'agree_list': [
-          {
-            'post_id': 82,
-            'thread_id': 9082,
-            'user_id': 32,
-            'user_name': '真正的点赞人',
-            'thread_info': {
-              'author': {'name_show': '帖子作者', 'portrait': 'tb.author'},
-              'thread_name': '标题',
+      final page = TiebaApi.decodeNoticeList(
+        {
+          'agree_list': [
+            {
+              'post_id': 82,
+              'thread_id': 9082,
+              'user_id': 32,
+              'user_name': '真正的点赞人',
+              'thread_info': {
+                'author': {'name_show': '帖子作者', 'portrait': 'tb.author'},
+                'thread_name': '标题',
+              },
             },
-          },
-        ],
-      }, const ['agree_list']);
+          ],
+        },
+        const ['agree_list'],
+      );
 
       final item = page.items.single;
       expect(item.userName, '真正的点赞人');
@@ -398,21 +393,24 @@ void main() {
     test('agreeme 的扁平字段也能解出点赞人和被赞帖子', () {
       // 实测 agreeme 条目里没有任何 replyer / agree_user 对象：点赞人、帖子
       // 标题、吧名全是扁平字段，旧解包会全落到空串，卡片只剩「贴吧用户」。
-      final page = TiebaApi.decodeNoticeList({
-        'agree_list': [
-          {
-            'post_id': 71,
-            'thread_id': 9071,
-            'thread_name': '被赞的帖子标题',
-            'forum_name': 'frosted',
-            'user_id': 23,
-            'user_name': '点赞的人',
-            'user_portrait': 'tb.1.abc',
-            'time': 800,
-          },
-        ],
-        'page': {'has_more': '0'},
-      }, const ['agree_list', 'reply_list']);
+      final page = TiebaApi.decodeNoticeList(
+        {
+          'agree_list': [
+            {
+              'post_id': 71,
+              'thread_id': 9071,
+              'thread_name': '被赞的帖子标题',
+              'forum_name': 'frosted',
+              'user_id': 23,
+              'user_name': '点赞的人',
+              'user_portrait': 'tb.1.abc',
+              'time': 800,
+            },
+          ],
+          'page': {'has_more': '0'},
+        },
+        const ['agree_list', 'reply_list'],
+      );
 
       final item = page.items.single;
       expect(item.userName, '点赞的人');
@@ -426,19 +424,22 @@ void main() {
     });
 
     test('点赞人字段也认 name / portrait 这种短名', () {
-      final page = TiebaApi.decodeNoticeList({
-        'agree_list': [
-          {
-            'pid': 72,
-            'tid': 9072,
-            'thread_title': '另一个标题',
-            'uid': 24,
-            'name_show': '短名昵称',
-            'portrait': 'tb.1.def',
-            'create_time': 900,
-          },
-        ],
-      }, const ['agree_list']);
+      final page = TiebaApi.decodeNoticeList(
+        {
+          'agree_list': [
+            {
+              'pid': 72,
+              'tid': 9072,
+              'thread_title': '另一个标题',
+              'uid': 24,
+              'name_show': '短名昵称',
+              'portrait': 'tb.1.def',
+              'create_time': 900,
+            },
+          ],
+        },
+        const ['agree_list'],
+      );
 
       final item = page.items.single;
       expect(item.userName, '短名昵称');
@@ -451,19 +452,22 @@ void main() {
     });
 
     test('扁平字段与嵌套对象同时存在时优先用嵌套对象', () {
-      final page = TiebaApi.decodeNoticeList({
-        'reply_list': [
-          {
-            'post_id': 73,
-            'thread_id': 9073,
-            'title': '主标题',
-            'fname': '主吧名',
-            'user_name': '扁平名不该用',
-            'replyer': {'id': 25, 'name': '嵌套用户名', 'portrait': 'tb.1.ghi'},
-            'time': 1000,
-          },
-        ],
-      }, const ['reply_list']);
+      final page = TiebaApi.decodeNoticeList(
+        {
+          'reply_list': [
+            {
+              'post_id': 73,
+              'thread_id': 9073,
+              'title': '主标题',
+              'fname': '主吧名',
+              'user_name': '扁平名不该用',
+              'replyer': {'id': 25, 'name': '嵌套用户名', 'portrait': 'tb.1.ghi'},
+              'time': 1000,
+            },
+          ],
+        },
+        const ['reply_list'],
+      );
 
       final item = page.items.single;
       expect(item.userName, '嵌套用户名');
@@ -566,21 +570,22 @@ void main() {
       final scheduledIntervals = <int>[];
       var cleared = 0;
 
-      center = NoticeCenter(
-        repo: repo,
-        settings: settings,
-        store: store,
-        replyLoader: () async => _page([_notice(postId: 31, time: 500)]),
-        atLoader: () async => _page(const []),
-      )
-        ..onSystemNotify = sysFresh.add
-        ..onClearSystemNotices = (() {
-          cleared++;
-        })
-        ..syncBackgroundSchedule = (minutes) async {
-          scheduledIntervals.add(minutes);
-          return true;
-        };
+      center =
+          NoticeCenter(
+              repo: repo,
+              settings: settings,
+              store: store,
+              replyLoader: () async => _page([_notice(postId: 31, time: 500)]),
+              atLoader: () async => _page(const []),
+            )
+            ..onSystemNotify = sysFresh.add
+            ..onClearSystemNotices = (() {
+              cleared++;
+            })
+            ..syncBackgroundSchedule = (minutes) async {
+              scheduledIntervals.add(minutes);
+              return true;
+            };
 
       center!.bootstrap();
       expect(scheduledIntervals.last, 15);
@@ -635,10 +640,12 @@ void main() {
       final env = await _env();
       settings = env.settings;
       store = env.store;
-      final list = items ?? [
-        _notice(postId: 11, time: 100, name: '小明'),
-        _notice(postId: 22, time: 200, name: '小红'),
-      ];
+      final list =
+          items ??
+          [
+            _notice(postId: 11, time: 100, name: '小明'),
+            _notice(postId: 22, time: 200, name: '小红'),
+          ];
       center = NoticeCenter(
         repo: env.repo,
         settings: settings,
@@ -783,14 +790,8 @@ void main() {
       final api = TiebaApi(
         device: TiebaDevice.ephemeral(),
         dio: dio,
-        credentialProvider: () => (
-          bduss: '',
-          stoken: '',
-          tbs: '',
-          uid: '',
-          zid: '',
-          webCookie: '',
-        ),
+        credentialProvider: () =>
+            (bduss: '', stoken: '', tbs: '', uid: '', zid: '', webCookie: ''),
       );
       final repo = TiebaRepo(
         api: api,
@@ -819,6 +820,14 @@ void main() {
       expect(settings.notifyInterval, NotifyInterval.fifteen);
 
       openSettings(tester.element(find.text('首页')));
+      await tester.pumpAndSettle();
+      final noticeEntry = find.text('通知与提醒');
+      await tester.scrollUntilVisible(
+        noticeEntry,
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.tap(noticeEntry);
       await tester.pumpAndSettle();
 
       final replyRow = find.text('回复通知');

@@ -101,14 +101,8 @@ Future<Widget> _buildSettingsHost(FrostedSettings settings) async {
   final api = TiebaApi(
     device: TiebaDevice.ephemeral(),
     dio: dio,
-    credentialProvider: () => (
-      bduss: '',
-      stoken: '',
-      tbs: '',
-      uid: '',
-      zid: '',
-      webCookie: '',
-    ),
+    credentialProvider: () =>
+        (bduss: '', stoken: '', tbs: '', uid: '', zid: '', webCookie: ''),
   );
   final repo = TiebaRepo(
     api: api,
@@ -121,7 +115,9 @@ Future<Widget> _buildSettingsHost(FrostedSettings settings) async {
     providers: [
       ChangeNotifierProvider<FrostedSettings>.value(value: settings),
       ChangeNotifierProvider<FrostedStore>.value(value: store),
-      ChangeNotifierProvider<FrostedUpdater>.value(value: FrostedUpdater(prefs)),
+      ChangeNotifierProvider<FrostedUpdater>.value(
+        value: FrostedUpdater(prefs),
+      ),
       ChangeNotifierProvider<NoticeCenter>(
         create: (_) =>
             NoticeCenter(repo: repo, settings: settings, store: store),
@@ -167,8 +163,7 @@ Widget _prism(FrostedSettings settings, Widget home) {
 List<String> _dockLabels(WidgetTester tester) {
   const labels = ['首页', '动态', '消息', '我的'];
   final found = [
-    for (final label in labels)
-      (label, tester.getCenter(_dockText(label)).dx),
+    for (final label in labels) (label, tester.getCenter(_dockText(label)).dx),
   ]..sort((a, b) => a.$2.compareTo(b.$2));
   return [for (final f in found) f.$1];
 }
@@ -179,12 +174,11 @@ Finder _dockText(String label) => find.descendant(
   matching: find.text(label),
 );
 
-IndexedStack _shellStack(WidgetTester tester) => tester.widgetList<IndexedStack>(
-  find.byType(IndexedStack),
-).firstWhere((s) => s.children.length == 4);
+IndexedStack _shellStack(WidgetTester tester) => tester
+    .widgetList<IndexedStack>(find.byType(IndexedStack))
+    .firstWhere((s) => s.children.length == 4);
 
-Widget _unwrapTab(Widget child) =>
-    child is TickerMode ? child.child : child;
+Widget _unwrapTab(Widget child) => child is TickerMode ? child.child : child;
 
 void main() {
   group('DockTab 顺序工具', () {
@@ -290,7 +284,9 @@ void main() {
       '回复我、赞我、@我 与私信',
       '个人主页、收藏与设置入口',
     ];
-    final tops = [for (final hint in hints) tester.getCenter(find.text(hint)).dy];
+    final tops = [
+      for (final hint in hints) tester.getCenter(find.text(hint)).dy,
+    ];
     expect(tops, orderedEquals([...tops]..sort()));
     for (var i = 0; i < labels.length; i++) {
       expect(
@@ -360,14 +356,19 @@ void main() {
     await tester.pumpWidget(await _buildSettingsHost(settings));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('底栏项目排序'));
+    await tester.tap(find.text('布局与导航'));
+    await tester.pumpAndSettle();
+    final sortRow = find.text('底栏项目排序');
+    await tester.scrollUntilVisible(
+      sortRow,
+      160,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.tap(sortRow);
     await tester.pumpAndSettle();
 
     expect(find.byType(SettingsDockPage), findsOneWidget);
-    expect(
-      find.text('预览如上。按住任意一行拖动即可换位，松手后底栏立即按新顺序排列。'),
-      findsOneWidget,
-    );
+    expect(find.text('预览如上。按住任意一行拖动即可换位，松手后底栏立即按新顺序排列。'), findsOneWidget);
   });
 
   testWidgets('底栏按设置顺序排列页面，重排后当前页不跳格', (tester) async {
@@ -390,7 +391,10 @@ void main() {
     await tester.tap(_dockText('动态'));
     await tester.pumpAndSettle();
     final feedStack = _shellStack(tester);
-    expect(_unwrapTab(feedStack.children[feedStack.index ?? 0]), isA<FeedPage>());
+    expect(
+      _unwrapTab(feedStack.children[feedStack.index ?? 0]),
+      isA<FeedPage>(),
+    );
 
     await settings.setDockTabs(const [
       DockTab.home,

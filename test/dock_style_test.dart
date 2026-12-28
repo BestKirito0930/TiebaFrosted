@@ -679,7 +679,7 @@ void main() {
       final settings = await _settings();
       await tester.pumpWidget(await _settingsHost(settings));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('外观与 MD Glass'));
+      await tester.tap(find.text('主题与外观'));
       await tester.pumpAndSettle();
 
       final slider = find.byType(Slider);
@@ -768,6 +768,8 @@ void main() {
       await tester.pumpWidget(await _settingsHost(settings));
       await tester.pumpAndSettle();
 
+      await tester.tap(find.text('布局与导航'));
+      await tester.pumpAndSettle();
       expect(find.text('底栏样式'), findsOneWidget);
       expect(find.text('悬浮式 · 胶囊浮在内容上，四周留白'), findsOneWidget);
 

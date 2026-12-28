@@ -43,6 +43,7 @@ class MainActivity : FlutterActivity() {
     private val deepLinkChannel = "frosted/deeplink"
     private val pipChannel = "frosted/pip"
     private val predictiveBackChannel = "frosted/predictive_back"
+    private val updaterChannel = "frosted/updater"
     private val storageRequestCode = 0x4d46
     private val pickDocRequestCode = 0x4d47
     private val saveDocRequestCode = 0x4d48
@@ -402,6 +403,24 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, updaterChannel)
+            .setMethodCallHandler { call, result ->
+                try {
+                    when (call.method) {
+                        "canRequestPackageInstalls" ->
+                            result.success(canRequestPackageInstalls())
+                        "openInstallPermissionSettings" ->
+                            result.success(openInstallPermissionSettings())
+                        "installApk" -> {
+                            val path = call.argument<String>("path").orEmpty()
+                            result.success(installDownloadedApk(path))
+                        }
+                        else -> result.notImplemented()
+                    }
+                } catch (t: Throwable) {
+                    result.error("update_install_failed", t.message ?: "调起安装器失败", null)
+                }
+            }
         installPredictiveBackLayoutListener()
 
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, deepLinkChannel)
@@ -598,6 +617,50 @@ class MainActivity : FlutterActivity() {
         }
         startActivity(Intent.createChooser(intent, "分享图片"))
         return true
+    }
+
+    private fun canRequestPackageInstalls(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            packageManager.canRequestPackageInstalls()
+        } else {
+            true
+        }
+    }
+
+    private fun openInstallPermissionSettings(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+        return try {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:$packageName"),
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun installDownloadedApk(path: String): String {
+        if (path.isBlank()) throw IllegalArgumentException("安装包路径为空")
+        if (!canRequestPackageInstalls()) return "need_permission"
+        val updatesDir = File(cacheDir, "updates").canonicalFile
+        val apkFile = File(path).canonicalFile
+        if (!apkFile.path.startsWith(updatesDir.path + File.separator)) {
+            throw IllegalArgumentException("非法安装包路径")
+        }
+        if (!apkFile.isFile || apkFile.length() <= 0L) {
+            throw IllegalArgumentException("安装包不存在或为空")
+        }
+        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apkFile)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(intent)
+        return "launched"
     }
 
     private fun saveToGallery(result: MethodChannel.Result, action: () -> String) {

@@ -401,7 +401,7 @@ class _MePageState extends State<MePage> {
                               FrostedGlyphs.palette,
                               size: 19,
                             ),
-                            title: const Text('外观与 MD Glass'),
+                            title: const Text('主题与外观'),
                             trailing: const GlyphIcon(
                               Glyphs.chevronForward,
                               size: 16,
@@ -690,7 +690,7 @@ class _MePageState extends State<MePage> {
                                         FrostedGlyphs.palette,
                                         size: 19,
                                       ),
-                                      title: const Text('外观与 MD Glass'),
+                                      title: const Text('主题与外观'),
                                       trailing: const GlyphIcon(
                                         Glyphs.chevronForward,
                                         size: 16,
@@ -1227,7 +1227,7 @@ class _GuestMeView extends StatelessWidget {
                                 FrostedGlyphs.palette,
                                 size: 19,
                               ),
-                              title: const Text('外观与 MD Glass'),
+                              title: const Text('主题与外观'),
                               trailing: const GlyphIcon(
                                 Glyphs.chevronForward,
                                 size: 16,

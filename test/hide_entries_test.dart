@@ -48,11 +48,7 @@ Future<FrostedSettings> _settings([Map<String, Object> seed = const {}]) async {
 
 Future<TiebaFrostedApp> _buildApp(FrostedSettings settings, LocalDb db) async {
   final prefs = await SharedPreferences.getInstance();
-  final store = FrostedStore(
-    db: db,
-    prefs: prefs,
-    cookies: CookieVault(),
-  );
+  final store = FrostedStore(db: db, prefs: prefs, cookies: CookieVault());
   await store.init();
   final dio = Dio()..httpClientAdapter = _EmptyAdapter();
   final api = TiebaApi(
@@ -116,9 +112,7 @@ Widget _prism(FrostedSettings settings, Widget home) {
 
 Future<Widget> _buildCustomPageHost(FrostedSettings settings) async {
   return MultiProvider(
-    providers: [
-      ChangeNotifierProvider<FrostedSettings>.value(value: settings),
-    ],
+    providers: [ChangeNotifierProvider<FrostedSettings>.value(value: settings)],
     child: _prism(settings, const SettingsCustomPage()),
   );
 }
@@ -139,12 +133,11 @@ Finder _dockText(String label) => find.descendant(
   matching: find.text(label),
 );
 
-Widget _unwrapTab(Widget child) =>
-    child is TickerMode ? child.child : child;
+Widget _unwrapTab(Widget child) => child is TickerMode ? child.child : child;
 
-IndexedStack _shellStack(WidgetTester tester) => tester.widgetList<IndexedStack>(
-  find.byType(IndexedStack),
-).firstWhere((s) => s.children.any((c) => _unwrapTab(c) is HomePage));
+IndexedStack _shellStack(WidgetTester tester) => tester
+    .widgetList<IndexedStack>(find.byType(IndexedStack))
+    .firstWhere((s) => s.children.any((c) => _unwrapTab(c) is HomePage));
 
 void main() {
   group('FrostedSettings 入口开关', () {
@@ -230,9 +223,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     final settings = await _settings();
-    await tester.pumpWidget(
-      await _buildApp(settings, LocalDb.inMemory()),
-    );
+    await tester.pumpWidget(await _buildApp(settings, LocalDb.inMemory()));
     await tester.pumpAndSettle();
 
     expect(_dockLabels(tester), ['首页', '动态', '消息', '我的']);
@@ -264,9 +255,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     final settings = await _settings({'hide_reply_composer': true});
-    await tester.pumpWidget(
-      await _buildApp(settings, LocalDb.inMemory()),
-    );
+    await tester.pumpWidget(await _buildApp(settings, LocalDb.inMemory()));
     await tester.pumpAndSettle();
 
     final navContext = tester.element(find.text('首页'));
@@ -281,6 +270,6 @@ void main() {
     expect(result, isNull);
     expect(find.byType(ReplyPage), findsNothing);
     expect(find.byType(ReplySheet), findsNothing);
-    expect(find.text('回帖入口已隐藏，可在「设置 → 自定义显示」重新开启'), findsOneWidget);
+    expect(find.text('回帖入口已隐藏，可在「设置 → 浏览与显示 → 隐藏回帖功能」重新开启'), findsOneWidget);
   });
 }

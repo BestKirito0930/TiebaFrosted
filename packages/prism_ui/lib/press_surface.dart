@@ -536,13 +536,50 @@ class _PressTapRecognizer extends TapGestureRecognizer {
   _PressTapRecognizer({super.debugOwner});
 
   VoidCallback? onRejected;
+  bool _released = false;
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    if (state == GestureRecognizerState.ready) {
+      _released = false;
+    }
+    super.addAllowedPointer(event);
+  }
+
+  void _reject() {
+    if (_released) {
+      return;
+    }
+    _released = true;
+    onRejected?.call();
+  }
+
+  @override
+  void handleTapUp({
+    required PointerDownEvent down,
+    required PointerUpEvent up,
+  }) {
+    _released = true;
+    super.handleTapUp(down: down, up: up);
+  }
 
   @override
   void rejectGesture(int pointer) {
     final pressed = pointer == primaryPointer;
     super.rejectGesture(pointer);
     if (pressed) {
-      onRejected?.call();
+      _reject();
+    }
+  }
+
+  /// A lone recognizer wins the arena on pointer down. Dragging past the slop
+  /// then stops tracking without [rejectGesture], so report that press here
+  /// or the surface stays pressed after a long press dragged off it.
+  @override
+  void didStopTrackingLastPointer(int pointer) {
+    super.didStopTrackingLastPointer(pointer);
+    if (!_released) {
+      _reject();
     }
   }
 }

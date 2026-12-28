@@ -5,7 +5,8 @@ import 'package:tieba_frosted/data/updater.dart';
 Map<String, dynamic> release({
   required String tag,
   String? body,
-  String? htmlUrl = 'https://github.com/ashshay/TiebaFrosted/releases/tag/v1.2.0',
+  String? htmlUrl =
+      'https://github.com/ashshay/TiebaFrosted/releases/tag/v1.2.0',
   List<Map<String, dynamic>> assets = const [],
 }) => {
   'tag_name': tag,
@@ -44,7 +45,10 @@ void main() {
     test('老版两位写法 v1.02 按 1.0.2 解释，不会盖过 1.1.2', () {
       expect(normalizeVersionTag('v1.02'), '1.0.2');
       expect(normalizeVersionTag('v1.01'), '1.0.1');
-      expect(compareVersions(normalizeVersionTag('v1.02'), '1.1.2'), lessThan(0));
+      expect(
+        compareVersions(normalizeVersionTag('v1.02'), '1.1.2'),
+        lessThan(0),
+      );
       // 正常的两段号不受影响
       expect(normalizeVersionTag('v1.10'), '1.10');
     });
@@ -170,9 +174,7 @@ void main() {
 
   group('Release 说明转纯文本', () {
     test('去掉标题井号与粗体标记，列表换成点号', () {
-      final text = plainReleaseNotes(
-        '# v1.2.0\n\n- **修复**：讨论列表\n- 新增检查更新\n',
-      );
+      final text = plainReleaseNotes('# v1.2.0\n\n- **修复**：讨论列表\n- 新增检查更新\n');
       expect(text, contains('v1.2.0'));
       expect(text, contains('修复：讨论列表'));
       expect(text, contains('· 新增检查更新'));
@@ -183,6 +185,43 @@ void main() {
     test('按行数截断', () {
       final raw = List.generate(30, (i) => '- 第 $i 行').join('\n');
       expect(plainReleaseNotes(raw, maxLines: 5).split('\n'), hasLength(5));
+    });
+  });
+
+  group('附件元数据与下载判定', () {
+    const hex =
+        '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+
+    test('解析附件文件名与 SHA-256 摘要，并识别可直链下载的安装包', () {
+      final info = updateInfoFromRelease(
+        release(
+          tag: 'v1.2.0',
+          assets: [
+            {
+              'name': 'TiebaFrosted-1.2.0-arm64.apk',
+              'browser_download_url':
+                  'https://example.com/TiebaFrosted-1.2.0-arm64.apk',
+              'size': 2048,
+              'digest': 'sha256:$hex',
+            },
+          ],
+        ),
+      );
+      expect(info!.fileName, 'TiebaFrosted-1.2.0-arm64.apk');
+      expect(info.sha256, hex);
+      expect(info.hasDirectDownload, isTrue);
+      expect(info.targetReleaseUrl, contains('/releases/tag/v1.2.0'));
+      expect(parseSha256Digest('sha256:$hex'), hex);
+      expect(parseSha256Digest('bad-digest'), '');
+      expect(parseSha256Digest(null), '');
+    });
+
+    test('没有当前平台附件时退回发布页，不视为安装包直链', () {
+      final info = updateInfoFromRelease(release(tag: 'v1.2.0'))!;
+      expect(info.fileName, '');
+      expect(info.sha256, '');
+      expect(info.hasDirectDownload, isFalse);
+      expect(info.targetReleaseUrl, info.pageUrl);
     });
   });
 }

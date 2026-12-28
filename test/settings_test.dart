@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/prism_ui.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tieba_frosted/app.dart';
 import 'package:tieba_frosted/core/device.dart';
@@ -15,8 +16,11 @@ import 'package:tieba_frosted/data/repo.dart';
 import 'package:tieba_frosted/data/settings.dart';
 import 'package:tieba_frosted/data/store.dart';
 import 'package:tieba_frosted/data/updater.dart';
+import 'package:tieba_frosted/ui/pages/settings_page.dart';
+import 'package:tieba_frosted/ui/pages/settings_update_page.dart';
 import 'package:tieba_frosted/ui/routes.dart';
-import 'package:tieba_frosted/ui/pages/settings_font_page.dart';
+import 'package:tieba_frosted/ui/settings_index.dart';
+import 'package:tieba_frosted/ui/widgets/common.dart';
 import 'package:tieba_frosted/ui/theme.dart';
 import 'package:tieba_frosted/ui/widgets/comment_style_preview.dart';
 import 'package:tieba_frosted/ui/widgets/preview_sample.dart';
@@ -31,7 +35,10 @@ void main() {
     tester.view.physicalSize = const Size(412, 915);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
-    SharedPreferences.setMockInitialValues({'v2_welcome_shown': true, ...initialPrefs});
+    SharedPreferences.setMockInitialValues({
+      'v2_welcome_shown': true,
+      ...initialPrefs,
+    });
     final prefs = await SharedPreferences.getInstance();
     final settings = FrostedSettings(prefs);
     final db = LocalDb.inMemory();
@@ -67,9 +74,7 @@ void main() {
     return settings;
   }
 
-  testWidgets('SettingsHabitPage uses 动态默认页 and FeedPage honors it', (
-    tester,
-  ) async {
+  testWidgets('互动与习惯设置动态默认页且 FeedPage 遵循', (tester) async {
     final settings = await bootApp(tester);
 
     final navContext = tester.element(find.text('首页'));
@@ -86,17 +91,28 @@ void main() {
     await tester.pumpAndSettle();
     expect(settings.defaultFeedTab, 1);
 
-    // 整行点击与直接点 Switch 都只切换一次
+    // 「默认加载原图」已迁到「浏览与显示」，整行点击与 Switch 都只切换一次。
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    openSettingsCustom(tester.element(find.text('首页')));
+    await tester.pumpAndSettle();
     final beforeOrigin = settings.loadOriginImage;
-    await tester.tap(find.text('默认加载原图'));
+    final originRow = find.text('默认加载原图');
+    await tester.ensureVisible(originRow);
+    await tester.pumpAndSettle();
+    await tester.tap(originRow);
     await tester.pumpAndSettle();
     expect(settings.loadOriginImage, !beforeOrigin);
-
-    await tester.tap(find.byType(Switch).first);
+    await tester.tap(
+      find.descendant(
+        of: find.ancestor(of: originRow, matching: find.byType(ListRow)),
+        matching: find.byType(Switch),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(settings.loadOriginImage, beforeOrigin);
 
-    // 返回主壳后首次进入「动态」，直接落在「关注」分栏
+    // 返回主壳后首次进入「动态」，直接落在「关注」分栏。
     await tester.tap(find.byTooltip('返回'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('动态'));
@@ -104,12 +120,12 @@ void main() {
     expect(find.text('登录后查看关注动态'), findsOneWidget);
   });
 
-  testWidgets('使用习惯里的预测性返回开关会落盘', (tester) async {
+  testWidgets('布局与导航里的预测性返回开关会落盘', (tester) async {
     final settings = await bootApp(tester);
     expect(settings.predictiveBack, isTrue);
 
     final navContext = tester.element(find.text('首页'));
-    openSettingsHabit(navContext);
+    openSettingsLayout(navContext);
     await tester.pumpAndSettle();
 
     final row = find.text('预测性返回手势');
@@ -129,7 +145,7 @@ void main() {
     expect(settings.predictiveBack, isTrue);
   });
 
-  testWidgets('使用习惯里的「自动隐藏顶栏」与「顶栏不隐藏」都会落盘', (tester) async {
+  testWidgets('布局与导航里的滚动显隐开关都会落盘', (tester) async {
     final settings = await bootApp(tester);
     expect(settings.autoHideBars, isTrue);
     expect(settings.keepTopBar, isFalse);
@@ -137,7 +153,7 @@ void main() {
     expect(settings.topBarHidesOnScroll, isTrue);
 
     final navContext = tester.element(find.text('首页'));
-    openSettingsHabit(navContext);
+    openSettingsLayout(navContext);
     await tester.pumpAndSettle();
 
     final row = find.text('滚动时自动隐藏顶栏');
@@ -231,7 +247,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(settings.darkMode, 2);
     expect(
-      Theme.of(tester.element(find.text('外观与 MD Glass'))).brightness,
+      Theme.of(tester.element(find.text('主题与外观'))).brightness,
       Brightness.dark,
     );
 
@@ -239,14 +255,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(settings.darkMode, 1);
     expect(
-      Theme.of(tester.element(find.text('外观与 MD Glass'))).brightness,
+      Theme.of(tester.element(find.text('主题与外观'))).brightness,
       Brightness.light,
     );
 
     // 2. Monet 默认下切换 ColorStyle 也能实际改变 primary / surfaceContainer
-    final softScheme = Theme.of(
-      tester.element(find.text('外观与 MD Glass')),
-    ).colorScheme;
+    final softScheme = Theme.of(tester.element(find.text('主题与外观'))).colorScheme;
     await tester.scrollUntilVisible(
       find.text('配色风格（Prism 独立存档）'),
       160,
@@ -258,7 +272,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(settings.colorStyle, ColorStyle.vivid);
     final vividScheme = Theme.of(
-      tester.element(find.text('外观与 MD Glass')),
+      tester.element(find.text('主题与外观')),
     ).colorScheme;
     expect(vividScheme.primary, isNot(softScheme.primary));
 
@@ -301,9 +315,9 @@ void main() {
     await tester.tap(find.text('超高'));
     await tester.pumpAndSettle();
     expect(settings.liquidGlass, LiquidGlassLevel.ultra);
-    expect(LiquidGlassScope.of(tester.element(find.text('外观与 MD Glass'))), isTrue);
+    expect(LiquidGlassScope.of(tester.element(find.text('主题与外观'))), isTrue);
     expect(
-      LiquidGlassScope.qualityOf(tester.element(find.text('外观与 MD Glass'))),
+      LiquidGlassScope.qualityOf(tester.element(find.text('主题与外观'))),
       LiquidGlassQuality.ultra,
     );
 
@@ -312,7 +326,7 @@ void main() {
     await tester.tap(find.text('关闭'));
     await tester.pumpAndSettle();
     expect(settings.liquidGlass, LiquidGlassLevel.off);
-    expect(LiquidGlassScope.of(tester.element(find.text('外观与 MD Glass'))), isFalse);
+    expect(LiquidGlassScope.of(tester.element(find.text('主题与外观'))), isFalse);
 
     // 5. 顶栏毛玻璃模糊：整行点击与直接点 Switch 均生效且不重复触发
     await tester.scrollUntilVisible(
@@ -342,22 +356,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(settings.blurEffects, beforeBlur);
 
-    // 6. 排版缩放已拆到「字体与字号」页，这里只验证入口可达
-    await tester.scrollUntilVisible(
-      find.text('字体与字号'),
-      240,
-      scrollable: find.byType(Scrollable).first,
-    );
-    final fontRow = find.text('字体与字号');
-    await tester.ensureVisible(fontRow);
-    await tester.pumpAndSettle();
-    await tester.tap(fontRow);
-    await tester.pumpAndSettle();
-    expect(find.byType(Slider), findsNWidgets(2)); // 全局字号 + 全局阅读行距
-    expect(find.byType(SettingsFontPage), findsOneWidget);
+    // 6. 主题页已去掉重复的字体、背景与 2.0 指南入口。
+    expect(find.text('字体与字号'), findsNothing);
+    expect(find.text('自定义背景'), findsNothing);
+    expect(find.text('重温 2.0 欢迎页与使用指南'), findsNothing);
   });
 
-  testWidgets('一级设置里的「平板模式」开关钉住形态并落盘', (tester) async {
+  testWidgets('布局与导航里的「平板模式」开关钉住形态并落盘', (tester) async {
     final settings = await bootApp(tester);
     expect(settings.tabletLayout, TabletLayout.auto);
     // 手机形态：底栏在、侧栏不在。
@@ -366,9 +371,11 @@ void main() {
 
     openSettings(tester.element(find.text('首页')));
     await tester.pumpAndSettle();
+    expect(find.text('平板模式'), findsNothing, reason: '一级页只保留导航入口');
+    await tester.tap(find.text('布局与导航'));
+    await tester.pumpAndSettle();
 
     final row = find.text('平板模式');
-    // 只断言可见、不 ensureVisible：它会把行顶到视口最上沿，正好被浮空顶栏盖住。
     expect(row, findsOneWidget);
     expect(find.textContaining('跟随屏幕'), findsOneWidget);
 
@@ -387,14 +394,18 @@ void main() {
     );
     expect(find.textContaining('已强制平板'), findsOneWidget);
 
-    // 回到主壳：手机宽度上也换成了侧栏，底栏没了。
+    // 回到主壳：先退出布局页，再退出设置页；手机宽度上也换成了侧栏，底栏没了。
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('返回'));
     await tester.pumpAndSettle();
     expect(find.byType(NavigationSidebar), findsOneWidget);
     expect(find.byType(NavigationDock), findsNothing);
 
-    // 点整行可以在三态里选回「跟随屏幕」。
+    // 再次进入布局页，点整行可以在三态里选回「跟随屏幕」。
     openSettings(tester.element(find.byType(NavigationSidebar)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('布局与导航'));
     await tester.pumpAndSettle();
     final rowAgain = find.text('平板模式');
     expect(rowAgain, findsOneWidget);
@@ -459,6 +470,113 @@ void main() {
       (await SharedPreferences.getInstance()).getDouble('comment_spacing'),
       settings.commentSpacing,
     );
+  });
+
+  testWidgets('一级设置：账号卡 + 四组十四个入口，重复项清零', (tester) async {
+    await bootApp(tester);
+    openSettings(tester.element(find.text('首页')));
+    await tester.pumpAndSettle();
+
+    final settingsPage = find.byType(SettingsPage, skipOffstage: false);
+    Finder inSettings(String value) => find.descendant(
+      of: settingsPage,
+      matching: find.text(value, skipOffstage: false),
+    );
+
+    expect(inSettings('添加贴吧账号'), findsOneWidget);
+    for (final group in ['外观与布局', '内容与体验', '通知与数据', '系统与关于']) {
+      expect(inSettings(group), findsOneWidget, reason: group);
+    }
+    expect(
+      find.descendant(
+        of: find.byType(SettingsPage, skipOffstage: false),
+        matching: find.byType(FrostedListRow, skipOffstage: false),
+      ),
+      findsNWidgets(14),
+    );
+    for (final entry in [
+      '主题与外观',
+      '背景与头图',
+      '字体与排版',
+      '布局与导航',
+      '浏览与显示',
+      '评论区样式',
+      '互动与习惯',
+      '屏蔽与净化',
+      '自动签到',
+      '通知与提醒',
+      '数据、缓存与网络',
+      '应用更新',
+      '关于 TiebaFrosted',
+      '捐赠与支持',
+    ]) {
+      expect(inSettings(entry), findsOneWidget, reason: entry);
+    }
+    // 原来一级页平铺/重复的设置项不再出现。
+    for (final removed in [
+      '自定义背景',
+      '字体与字号',
+      '同时显示用户名与昵称',
+      '平板模式',
+      '底栏样式',
+      '底栏项目排序',
+      '回复通知',
+      '系统通知栏提醒',
+      '使用习惯',
+      '检查更新',
+    ]) {
+      expect(inSettings(removed), findsNothing, reason: removed);
+    }
+    expect(searchSettingsIndex('pb').any((e) => e.title == '平板模式'), isTrue);
+    expect(searchSettingsIndex('pbms').any((e) => e.title == '平板模式'), isTrue);
+    expect(searchSettingsIndex('ch').any((e) => e.title == '主题与外观'), isTrue);
+    expect(searchSettingsIndex('wt').any((e) => e.title == '浏览与显示'), isTrue);
+    expect(searchSettingsIndex('正文摘要').any((e) => e.title == '浏览与显示'), isTrue);
+    expect(
+      searchSettingsIndex('清理缓存').any((e) => e.title == '数据、缓存与网络'),
+      isTrue,
+    );
+    expect(searchSettingsIndex('gx').any((e) => e.title == '应用更新'), isTrue);
+    expect(searchSettingsIndex('tz').any((e) => e.title == '通知与提醒'), isTrue);
+  });
+
+  testWidgets('应用更新二级页：自动检查落盘与下载管理入口', (tester) async {
+    final settings = await bootApp(tester);
+    expect(settings.autoCheckUpdates, isTrue);
+    openSettingsUpdate(tester.element(find.text('首页')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('应用更新'), findsOneWidget);
+    expect(find.text('自动检查更新'), findsOneWidget);
+    expect(find.text('检查更新'), findsOneWidget);
+    expect(find.text('GitHub 发布页'), findsOneWidget);
+    final updater = Provider.of<FrostedUpdater>(
+      tester.element(find.byType(SettingsUpdatePage)),
+      listen: false,
+    );
+    updater.latest = const UpdateInfo(
+      version: '9.9.9',
+      tag: 'v9.9.9',
+      name: 'TiebaFrosted 9.9.9',
+      notes: '# 更新\n- 内联视频\n- 新设置页',
+      pageUrl: 'https://github.com/ashshay/TiebaFrosted/releases/tag/v9.9.9',
+      downloadUrl: 'https://example.com/tiebafrosted-9.9.9.apk',
+      fileName: 'tiebafrosted-9.9.9.apk',
+      size: 1048576,
+    );
+    await tester.tap(find.text('自动检查更新'));
+    await tester.pumpAndSettle();
+    expect(settings.autoCheckUpdates, isFalse);
+    expect(
+      (await SharedPreferences.getInstance()).getBool('auto_check_updates'),
+      isFalse,
+    );
+    expect(find.text('发现新版本'), findsOneWidget);
+    expect(find.text('v9.9.9'), findsOneWidget);
+    expect(find.text('下载更新 v9.9.9'), findsOneWidget);
+    await tester.tap(find.text('自动检查更新'));
+    await tester.pumpAndSettle();
+    expect(settings.autoCheckUpdates, isTrue);
   });
 }
 

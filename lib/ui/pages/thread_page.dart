@@ -1152,7 +1152,7 @@ class _ThreadPageState extends State<ThreadPage> {
 
   Future<void> _openReplyEditor({TiebaPost? quotePost}) async {
     if (context.read<FrostedSettings>().hideReplyComposer) {
-      showFrostedToast(context, '回帖入口已隐藏，可在「设置 → 自定义显示」重新开启');
+      showFrostedToast(context, '回帖入口已隐藏，可在「设置 → 浏览与显示 → 隐藏回帖功能」重新开启');
       return;
     }
     if (!await ensureLoggedIn(context, reason: '登录后即可回复帖子')) return;

@@ -133,7 +133,7 @@ class _Preview extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 4),
             child: Text(
               feedHidden
-                  ? '预览如上（「动态」入口已在「设置 → 自定义显示」里收起，这一格不会出现在底栏，'
+                  ? '预览如上（「动态」入口已在「设置 → 浏览与显示」里收起，这一格不会出现在底栏，'
                         '顺序仍然保留）。按住任意一行拖动即可换位。'
                   : '预览如上。按住任意一行拖动即可换位，松手后底栏立即按新顺序排列。',
               style: AppTextStyle.caption1

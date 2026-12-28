@@ -49,14 +49,8 @@ _makeEnv([Map<String, Object> seed = const {}]) async {
       lastUpdateTime: 1700000000000,
       activeTimestamp: 1700000000000,
     ),
-    credentialProvider: () => (
-      bduss: '',
-      stoken: '',
-      tbs: '',
-      uid: '',
-      zid: '',
-      webCookie: '',
-    ),
+    credentialProvider: () =>
+        (bduss: '', stoken: '', tbs: '', uid: '', zid: '', webCookie: ''),
   );
   final repo = TiebaRepo(
     api: api,
@@ -65,13 +59,7 @@ _makeEnv([Map<String, Object> seed = const {}]) async {
     db: db,
     mediaSaver: MediaSaver(dio),
   );
-  return (
-    prefs: prefs,
-    settings: settings,
-    db: db,
-    store: store,
-    repo: repo,
-  );
+  return (prefs: prefs, settings: settings, db: db, store: store, repo: repo);
 }
 
 class _FakeStoreRepo extends TiebaRepo {
@@ -98,7 +86,10 @@ void main() {
     test('支持中文、别名与拼音首字母匹配', () {
       expect(searchSettingsIndex('hj').any((e) => e.title == '阅读行距'), isTrue);
       expect(searchSettingsIndex('无痕').any((e) => e.title == '无痕浏览模式'), isTrue);
-      expect(searchSettingsIndex('bf').any((e) => e.title == '更多设置'), isTrue);
+      expect(
+        searchSettingsIndex('bf').any((e) => e.title == '数据、缓存与网络'),
+        isTrue,
+      );
       expect(
         searchSettingsIndex('ip').any((e) => e.title == '隐藏 IP 属地'),
         isTrue,
@@ -125,10 +116,7 @@ void main() {
           cookie: 'BDUSS=TOP_SECRET_BDUSS',
         ),
       );
-      await env.store.addBlockRule(
-        type: BlockRuleType.keyword,
-        value: '水贴关键词',
-      );
+      await env.store.addBlockRule(type: BlockRuleType.keyword, value: '水贴关键词');
       await env.db.setTopForum('flutter', true);
       await env.store.setRemark(uid: 123, remark: '老铁');
 
@@ -209,8 +197,9 @@ void main() {
       expect(env.settings.storeDefaultSeeLz, isFalse);
       await env.settings.setStoreDefaultSeeLz(true);
       expect(
-        FrostedSettings(await SharedPreferences.getInstance())
-            .storeDefaultSeeLz,
+        FrostedSettings(
+          await SharedPreferences.getInstance(),
+        ).storeDefaultSeeLz,
         isTrue,
       );
     });

@@ -3,14 +3,13 @@ import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../../core/platform.dart';
 import '../../data/settings.dart';
 import '../nav.dart';
 import '../pages/sticker_manage_page.dart';
 import '../widgets/common.dart';
 import '../widgets/segmented_capsule.dart';
 
-/// 使用习惯设置页。
+/// 互动与习惯：默认排序、快捷操作、隐私、风险提示与表情管理。
 class SettingsHabitPage extends StatelessWidget {
   const SettingsHabitPage({super.key});
 
@@ -19,14 +18,13 @@ class SettingsHabitPage extends StatelessWidget {
     final settings = context.watch<FrostedSettings>();
 
     return FrostedPage(
-      title: '使用习惯',
+      title: '互动与习惯',
       body: ListView(
         padding: EdgeInsets.only(
           top: pageTopInset(context) + 4,
           bottom: MediaQuery.paddingOf(context).bottom + 24,
         ),
         children: [
-          // 「动态」入口被收起后就没有默认分栏可停，整块不显示。
           if (settings.hasFeedEntry) ...[
             const FrostedSectionTitle('动态默认页'),
             Padding(
@@ -66,45 +64,16 @@ class SettingsHabitPage extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(18, 8, 18, 0),
             child: Text(
               '进入帖子时楼层按这个顺序排列，帖子内底栏仍可随时临时切换。',
-              style: AppTextStyle.caption1.of(context).copyWith(
-                color: context.colorScheme.onSurfaceVariant,
-              ),
+              style: AppTextStyle.caption1
+                  .of(context)
+                  .copyWith(color: context.colorScheme.onSurfaceVariant),
             ),
           ),
-          const FrostedSectionTitle('浏览与交互'),
+          const FrostedSectionTitle('互动与偏好'),
           FrostedSettingsGroup(
             children: [
               FrostedListRow(
-                title: const Text('默认加载原图'),
-                subtitle: const Text('上传与看图时优先使用原图'),
-                trailing: Switch(
-                  value: settings.loadOriginImage,
-                  onChanged: settings.setLoadOriginImage,
-                ),
-                onPressed: () =>
-                    settings.setLoadOriginImage(!settings.loadOriginImage),
-              ),
-              FrostedListRow(
-                title: const Text('卡片显示正文摘要'),
-                trailing: Switch(
-                  value: settings.showThreadAbstract,
-                  onChanged: settings.setShowThreadAbstract,
-                ),
-                onPressed: () => settings.setShowThreadAbstract(
-                  !settings.showThreadAbstract,
-                ),
-              ),
-              FrostedListRow(
-                title: const Text('单行显示帖子标题'),
-                trailing: Switch(
-                  value: settings.showSingleLineTitle,
-                  onChanged: settings.setShowSingleLineTitle,
-                ),
-                onPressed: () => settings.setShowSingleLineTitle(
-                  !settings.showSingleLineTitle,
-                ),
-              ),
-              FrostedListRow(
+                leading: const GlyphIcon(ActionGlyphs.heart, size: 20),
                 title: const Text('点赞前二次确认'),
                 subtitle: const Text('防止滑动信息流误触点赞'),
                 trailing: Switch(
@@ -114,19 +83,9 @@ class SettingsHabitPage extends StatelessWidget {
                 onPressed: () =>
                     settings.setConfirmBeforeLike(!settings.confirmBeforeLike),
               ),
-              FrostedListRow(
-                title: const Text('首页显示「经过贴吧」'),
-                subtitle: const Text('顶部横滑展示最近进过的吧'),
-                trailing: Switch(
-                  value: settings.homeShowHistoryForum,
-                  onChanged: settings.setHomeShowHistoryForum,
-                ),
-                onPressed: () => settings.setHomeShowHistoryForum(
-                  !settings.homeShowHistoryForum,
-                ),
-              ),
               if (settings.hasFeedEntry)
                 FrostedListRow(
+                  leading: const GlyphIcon(ActionGlyphs.refresh, size: 20),
                   title: const Text('推荐页自动刷新'),
                   subtitle: Text(
                     settings.feedAutoRefresh == FeedAutoRefresh.off
@@ -140,6 +99,7 @@ class SettingsHabitPage extends StatelessWidget {
                 ),
               if (settings.hasFeedEntry)
                 FrostedListRow(
+                  leading: const GlyphIcon(ActionGlyphs.arrowForward, size: 20),
                   title: const Text('左右滑动切换动态页'),
                   subtitle: const Text('在推荐、关注、热榜之间横滑切换'),
                   trailing: Switch(
@@ -150,90 +110,7 @@ class SettingsHabitPage extends StatelessWidget {
                       settings.setSwipeSwitchFeed(!settings.swipeSwitchFeed),
                 ),
               FrostedListRow(
-                title: const Text('长按底栏「我的」快速切号'),
-                trailing: Switch(
-                  value: settings.quickSwitchAccount,
-                  onChanged: settings.setQuickSwitchAccount,
-                ),
-                onPressed: () => settings.setQuickSwitchAccount(
-                  !settings.quickSwitchAccount,
-                ),
-              ),
-              FrostedListRow(
-                title: const Text('发贴回贴风险提示'),
-                subtitle: const Text('提交前提示第三方客户端的风险，可一键改用官方客户端'),
-                trailing: Switch(
-                  value: settings.postOrReplyWarning,
-                  onChanged: settings.setPostOrReplyWarning,
-                ),
-                onPressed: () => settings.setPostOrReplyWarning(
-                  !settings.postOrReplyWarning,
-                ),
-              ),
-              FrostedListRow(
-                title: const Text('发私信风险提示'),
-                subtitle: const Text('发送前提示第三方客户端的风险，可一键改用官方客户端'),
-                trailing: Switch(
-                  value: settings.privateMessageWarning,
-                  onChanged: settings.setPrivateMessageWarning,
-                ),
-                onPressed: () => settings.setPrivateMessageWarning(
-                  !settings.privateMessageWarning,
-                ),
-              ),
-              FrostedListRow(
-                title: const Text('滚动时自动隐藏顶栏'),
-                subtitle: const Text('向下浏览时收起顶栏，回滑或到顶时重新出现'),
-                trailing: Switch(
-                  value: settings.autoHideBars,
-                  onChanged: settings.setAutoHideBars,
-                ),
-                onPressed: () =>
-                    settings.setAutoHideBars(!settings.autoHideBars),
-              ),
-              FrostedListRow(
-                title: const Text('滚动时自动隐藏底栏'),
-                subtitle: const Text('底栏跟着向下滑走，回滑或到顶时回来；关掉则底栏常驻'),
-                trailing: Switch(
-                  value: settings.autoHideBottomBar,
-                  onChanged: settings.setAutoHideBottomBar,
-                ),
-                onPressed: () =>
-                    settings.setAutoHideBottomBar(!settings.autoHideBottomBar),
-              ),
-              FrostedListRow(
-                title: const Text('顶栏不隐藏'),
-                subtitle: const Text('开启后无论怎么滚动，顶栏都常驻（优先于上一项）'),
-                trailing: Switch(
-                  value: settings.keepTopBar,
-                  onChanged: settings.setKeepTopBar,
-                ),
-                onPressed: () => settings.setKeepTopBar(!settings.keepTopBar),
-              ),
-              // 预测性返回是 Android 13+ 的系统能力，桌面没有系统返回键也没有
-              // 边缘手势，这一项留着只会误导。
-              if (frostedIsAndroid)
-                FrostedListRow(
-                  title: const Text('预测性返回手势'),
-                  subtitle: const Text('滑出页面时实时预览上一页，松手才返回（兼容 Android 13+ 与国产 ROM）'),
-                  trailing: Switch(
-                    value: settings.predictiveBack,
-                    onChanged: settings.setPredictiveBack,
-                  ),
-                  onPressed: () =>
-                      settings.setPredictiveBack(!settings.predictiveBack),
-                ),
-              FrostedListRow(
-                title: const Text('已读帖子标题变灰'),
-                subtitle: const Text('在信息流与吧内列表中弱化已经点开过的帖子标题'),
-                trailing: Switch(
-                  value: settings.dimReadThreads,
-                  onChanged: settings.setDimReadThreads,
-                ),
-                onPressed: () =>
-                    settings.setDimReadThreads(!settings.dimReadThreads),
-              ),
-              FrostedListRow(
+                leading: const GlyphIcon(SettingsGlyphs.incognito, size: 20),
                 title: const Text('无痕浏览模式'),
                 subtitle: const Text('开启后不再记录进吧、看帖、阅读进度与搜索历史'),
                 trailing: Switch(
@@ -244,17 +121,18 @@ class SettingsHabitPage extends StatelessWidget {
                     settings.setIncognitoMode(!settings.incognitoMode),
               ),
               FrostedListRow(
+                leading: const GlyphIcon(ActionGlyphs.bookmark, size: 20),
                 title: const Text('收藏进贴默认只看楼主'),
                 subtitle: const Text('从收藏夹打开帖子时默认开启只看楼主（默认关闭）'),
                 trailing: Switch(
                   value: settings.storeDefaultSeeLz,
                   onChanged: settings.setStoreDefaultSeeLz,
                 ),
-                onPressed: () => settings.setStoreDefaultSeeLz(
-                  !settings.storeDefaultSeeLz,
-                ),
+                onPressed: () =>
+                    settings.setStoreDefaultSeeLz(!settings.storeDefaultSeeLz),
               ),
               FrostedListRow(
+                leading: const GlyphIcon(ActionGlyphs.link, size: 20),
                 title: const Text('剪贴板贴吧链接快跳'),
                 subtitle: const Text('切回应用时识别剪贴板里的帖子 / 贴吧 / 用户链接并提示直达'),
                 trailing: Switch(
@@ -266,6 +144,7 @@ class SettingsHabitPage extends StatelessWidget {
                 ),
               ),
               FrostedListRow(
+                leading: const GlyphIcon(ActionGlyphs.openExternal, size: 20),
                 title: const Text('智能识别正文外链与 B站 BV/av 号'),
                 subtitle: const Text('将纯文本中的网址及 B站视频号渲染为可点击链接'),
                 trailing: Switch(
@@ -276,7 +155,45 @@ class SettingsHabitPage extends StatelessWidget {
                     settings.setSmartTextLinks(!settings.smartTextLinks),
               ),
               FrostedListRow(
+                leading: const GlyphIcon(ActionGlyphs.info, size: 20),
+                title: const Text('发贴回贴风险提示'),
+                subtitle: const Text('提交前提示第三方客户端的风险，可一键改用官方客户端'),
+                trailing: Switch(
+                  value: settings.postOrReplyWarning,
+                  onChanged: settings.setPostOrReplyWarning,
+                ),
+                onPressed: () => settings.setPostOrReplyWarning(
+                  !settings.postOrReplyWarning,
+                ),
+              ),
+              FrostedListRow(
+                leading: const GlyphIcon(ActionGlyphs.info, size: 20),
+                title: const Text('发私信风险提示'),
+                subtitle: const Text('发送前提示第三方客户端的风险，可一键改用官方客户端'),
+                trailing: Switch(
+                  value: settings.privateMessageWarning,
+                  onChanged: settings.setPrivateMessageWarning,
+                ),
+                onPressed: () => settings.setPrivateMessageWarning(
+                  !settings.privateMessageWarning,
+                ),
+              ),
+              FrostedListRow(
+                leading: const GlyphIcon(ActionGlyphs.people, size: 20),
+                title: const Text('长按底栏「我的」快速切号'),
+                subtitle: const Text('在底栏头像上长按直接切换账号'),
+                trailing: Switch(
+                  value: settings.quickSwitchAccount,
+                  onChanged: settings.setQuickSwitchAccount,
+                ),
+                onPressed: () => settings.setQuickSwitchAccount(
+                  !settings.quickSwitchAccount,
+                ),
+              ),
+              FrostedListRow(
+                leading: const GlyphIcon(ActionGlyphs.person, size: 20),
                 title: const Text('底栏「我的」显示头像'),
+                subtitle: const Text('用当前账号头像替换「我的」图标'),
                 trailing: Switch(
                   value: settings.profileTabAvatar,
                   onChanged: settings.setProfileTabAvatar,
@@ -301,6 +218,7 @@ class SettingsHabitPage extends StatelessWidget {
           FrostedSettingsGroup(
             children: [
               FrostedListRow(
+                leading: const GlyphIcon(ActionGlyphs.emoji, size: 20),
                 title: const Text('管理本地表情包分组'),
                 subtitle: const Text('从相册批量导入，在回复与私信面板直接选用'),
                 trailing: const GlyphIcon(Glyphs.chevronForward, size: 16),
@@ -314,8 +232,6 @@ class SettingsHabitPage extends StatelessWidget {
   }
 }
 
-/// 评论区排序选项：与帖子页底栏的 `_sortOptions` 保持一致
-/// （0=正序 / 1=倒序 / 2=最热），两处文案必须一样，否则用户会以为是两套东西。
 const List<(int, String)> _commentSortSegments = [
   (0, '正序'),
   (1, '倒序'),

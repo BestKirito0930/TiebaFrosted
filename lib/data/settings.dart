@@ -439,6 +439,9 @@ class FrostedSettings extends ChangeNotifier {
   bool notifySystem = true;
   NotifyInterval notifyInterval = NotifyInterval.fifteen;
 
+  /// 冷启动时是否自动检查应用更新。
+  bool autoCheckUpdates = true;
+
   // 自定义与杂项
   int defaultSortType = 0; // 0 按回复时间 / 1 按发帖时间 / 2 吧内热门
   String feedAnchor = '';
@@ -562,14 +565,13 @@ class FrostedSettings extends ChangeNotifier {
     final styleIdx = _readInt('color_style', ColorStyle.soft.index);
     colorStyle =
         ColorStyle.values[styleIdx.clamp(0, ColorStyle.values.length - 1)];
-    final glassIdx =
-        _readInt('liquid_glass', LiquidGlassLevel.standard.index);
+    final glassIdx = _readInt('liquid_glass', LiquidGlassLevel.standard.index);
     liquidGlass = LiquidGlassLevel
         .values[glassIdx.clamp(0, LiquidGlassLevel.values.length - 1)];
-    cornerScale = _readDouble('corner_scale', 1.0).clamp(
-      AppCorners.minScale,
-      AppCorners.maxScale,
-    );
+    cornerScale = _readDouble(
+      'corner_scale',
+      1.0,
+    ).clamp(AppCorners.minScale, AppCorners.maxScale);
     reduceMotion = _readBool('reduce_motion', false);
     topBarGlassEdge = _readBool('top_bar_glass_edge', false);
     final dockIdx = _readInt('dock_glass_style', DockGlassPreset.prism.index);
@@ -606,8 +608,10 @@ class FrostedSettings extends ChangeNotifier {
     incognitoMode = _readBool('incognito_mode', false);
     dimReadThreads = _readBool('dim_read_threads', true);
     hideIpAddress = _readBool('hide_ip_address', false);
-    showBothUsernameAndNickname =
-        _readBool('show_both_username_and_nickname', false);
+    showBothUsernameAndNickname = _readBool(
+      'show_both_username_and_nickname',
+      false,
+    );
     showThreadAbstract = _readBool('show_thread_abstract', true);
     showSingleLineTitle = _readBool('show_single_line_title', false);
     hideForumSortTip = _readBool('hide_forum_sort_tip', false);
@@ -632,10 +636,10 @@ class FrostedSettings extends ChangeNotifier {
     final commentIdx = _readInt('comment_style', CommentStyle.card.index);
     commentStyle = CommentStyle
         .values[commentIdx.clamp(0, CommentStyle.values.length - 1)];
-    commentSpacing = _readDouble('comment_spacing', 1.0).clamp(
-      minCommentSpacing,
-      maxCommentSpacing,
-    );
+    commentSpacing = _readDouble(
+      'comment_spacing',
+      1.0,
+    ).clamp(minCommentSpacing, maxCommentSpacing);
     swipeSwitchFeed = _readBool('swipe_switch_feed', true);
     autoHideBars = _readBool('auto_hide_bars', true);
     autoHideBottomBar = _readBool('auto_hide_bottom_bar', false);
@@ -702,6 +706,7 @@ class FrostedSettings extends ChangeNotifier {
     notifyInterval = NotifyInterval.fromMinutes(
       _readIntOrNull('notify_interval'),
     );
+    autoCheckUpdates = _readBool('auto_check_updates', true);
 
     defaultSortType = _readInt('default_sort_type', 0).clamp(0, 2);
     feedAnchor = _readString('feed_anchor', '');
@@ -1549,6 +1554,13 @@ class FrostedSettings extends ChangeNotifier {
     notifyInterval = value;
     notifyListeners();
     await _prefs.setInt('notify_interval', value.minutes);
+  }
+
+  Future<void> setAutoCheckUpdates(bool value) async {
+    if (autoCheckUpdates == value) return;
+    autoCheckUpdates = value;
+    notifyListeners();
+    await _prefs.setBool('auto_check_updates', value);
   }
 
   Future<void> setDefaultSortType(int value) async {

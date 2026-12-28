@@ -188,20 +188,13 @@ void main() {
     var subPosts = 0;
     await _host(
       tester,
-      PostTile(
-        post: _post,
-        onSubPostsTap: () => subPosts++,
-        onMoreTap: () {},
-      ),
+      PostTile(post: _post, onSubPostsTap: () => subPosts++, onMoreTap: () {}),
       style: CommentStyle.merged,
     );
 
     expect(find.byType(FrostedCard), findsNothing);
     expect(find.textContaining('陕西'), findsOneWidget);
-    expect(
-      find.text('查看全部 ${_post.subPostNumber} 条回复'),
-      findsOneWidget,
-    );
+    expect(find.text('查看全部 ${_post.subPostNumber} 条回复'), findsOneWidget);
     // 融合样式与卡片样式同样带等级徽标（少了卡面，不该少了信息）。
     expect(find.text('Lv.12'), findsOneWidget);
 
@@ -215,7 +208,10 @@ void main() {
       FontWeight.w600,
     );
     expect(
-      tester.widget<TiebaRichContent>(find.byType(TiebaRichContent)).style?.fontSize,
+      tester
+          .widget<TiebaRichContent>(find.byType(TiebaRichContent))
+          .style
+          ?.fontSize,
       closeTo(15.0, 0.01),
     );
     // 元信息（@ID · 楼层 · 时间 · IP属地）与卡片样式同字号：footnote 13pt。
@@ -233,9 +229,7 @@ void main() {
     expect(subPosts, 1);
   });
 
-  testWidgets('融合样式：与卡片模式一样在一级楼层直接展示楼中楼预览与查看全部', (
-    tester,
-  ) async {
+  testWidgets('融合样式：与卡片模式一样在一级楼层直接展示楼中楼预览与查看全部', (tester) async {
     var subPosts = 0;
     final settings = await _host(
       tester,
@@ -250,10 +244,7 @@ void main() {
     );
 
     expect(find.byType(FrostedCard), findsNothing);
-    expect(
-      find.textContaining('楼主补一句楼中楼', findRichText: true),
-      findsOneWidget,
-    );
+    expect(find.textContaining('楼主补一句楼中楼', findRichText: true), findsOneWidget);
     expect(find.textContaining('[楼主]', findRichText: true), findsOneWidget);
     expect(
       find.textContaining('鲍勃 @bob_id：附议 [图片]', findRichText: true),
@@ -340,9 +331,7 @@ void main() {
     expect(card.fill, monetSubPostSurface(scheme, SurfaceLevel.card));
   });
 
-  testWidgets('融合样式：全部楼中楼已在预览中展示时不重复显示查看全部，且仍可点击进入', (
-    tester,
-  ) async {
+  testWidgets('融合样式：全部楼中楼已在预览中展示时不重复显示查看全部，且仍可点击进入', (tester) async {
     var subPosts = 0;
     final postAllVisible = _postWithSubPosts.copyWith(subPostNumber: 2);
     await _host(
@@ -376,14 +365,8 @@ void main() {
     await store.init();
     final api = TiebaApi(
       device: TiebaDevice.ephemeral(),
-      credentialProvider: () => (
-        bduss: '',
-        stoken: '',
-        tbs: '',
-        uid: '',
-        zid: '',
-        webCookie: '',
-      ),
+      credentialProvider: () =>
+          (bduss: '', stoken: '', tbs: '', uid: '', zid: '', webCookie: ''),
     );
     final repo = _FakeMergedThreadRepo(
       api: api,
@@ -422,10 +405,7 @@ void main() {
     // 首楼保持一张卡片，普通回复铺在页面上并直接展示楼中楼回复预览。
     expect(find.byType(FrostedCard), findsOneWidget);
     expect(find.text('带楼中楼预览的回复'), findsOneWidget);
-    expect(
-      find.textContaining('楼主补一句楼中楼', findRichText: true),
-      findsOneWidget,
-    );
+    expect(find.textContaining('楼主补一句楼中楼', findRichText: true), findsOneWidget);
     expect(
       find.textContaining('鲍勃：附议 [图片]', findRichText: true),
       findsOneWidget,
@@ -451,7 +431,10 @@ void main() {
       closeTo(15.0, 0.01),
     );
     expect(
-      tester.widget<TiebaRichContent>(find.byType(TiebaRichContent)).style?.fontSize,
+      tester
+          .widget<TiebaRichContent>(find.byType(TiebaRichContent))
+          .style
+          ?.fontSize,
       closeTo(15.0, 0.01),
     );
     expect(
@@ -462,7 +445,10 @@ void main() {
     await settings.adjustFontTuning(FontCategory.subpost, scaleSteps: 2);
     await tester.pump();
     expect(
-      tester.widget<TiebaRichContent>(find.byType(TiebaRichContent)).style?.fontSize,
+      tester
+          .widget<TiebaRichContent>(find.byType(TiebaRichContent))
+          .style
+          ?.fontSize,
       closeTo(15.0 * 1.1, 0.01),
     );
   });
@@ -485,9 +471,7 @@ void main() {
     expect(find.textContaining('陕西'), findsOneWidget);
   });
 
-  testWidgets('楼中楼页顶部那块普通楼层跟随融合排版且不重复展开楼中楼预览', (
-    tester,
-  ) async {
+  testWidgets('PostTile 以融合样式单独渲染时仍铺平且不重复展开楼中楼预览', (tester) async {
     await _host(
       tester,
       PostTile(
@@ -499,12 +483,11 @@ void main() {
       style: CommentStyle.merged,
     );
 
+    // PostTile 自身保持「融合即铺页面」的语义；楼中楼展开页的首层卡片由
+    // SubPostsPage 显式传卡片样式承载，见 merged_subpost_card_test.dart。
     expect(find.byType(FrostedCard), findsNothing);
     expect(find.text('带楼中楼预览的回复'), findsOneWidget);
-    expect(
-      find.textContaining('楼主补一句楼中楼', findRichText: true),
-      findsNothing,
-    );
+    expect(find.textContaining('楼主补一句楼中楼', findRichText: true), findsNothing);
     expect(find.text('查看全部 5 条回复'), findsNothing);
   });
 
@@ -518,15 +501,7 @@ void main() {
   });
 
   testWidgets('融合样式的 ID、时间、IP 与卡片样式同文案、同字号、同位置', (tester) async {
-    Future<
-      ({
-        String text,
-        double? size,
-        Rect meta,
-        Rect name,
-        Rect body,
-      })
-    >
+    Future<({String text, double? size, Rect meta, Rect name, Rect body})>
     readMeta(CommentStyle style) async {
       await _host(
         tester,
@@ -677,7 +652,10 @@ void main() {
     expect(replies, 1);
     // 与点赞同一行，且在点赞左边。
     final like = find.text('赞');
-    expect(tester.getRect(reply).right, lessThanOrEqualTo(tester.getRect(like).left));
+    expect(
+      tester.getRect(reply).right,
+      lessThanOrEqualTo(tester.getRect(like).left),
+    );
   });
 
   testWidgets('融合样式在隐藏回帖时不显示回复按钮', (tester) async {
@@ -754,10 +732,7 @@ void main() {
 
     await settings.setCommentStyle(CommentStyle.merged);
     expect(prefs.getInt('comment_style'), CommentStyle.merged.index);
-    expect(
-      FrostedSettings(prefs).commentStyle,
-      CommentStyle.merged,
-    );
+    expect(FrostedSettings(prefs).commentStyle, CommentStyle.merged);
   });
 
   test('楼中楼分页：has_more 为 0 时仍按 total_page 继续翻页', () {

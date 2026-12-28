@@ -1,4 +1,4 @@
-﻿<div align="center">
+<div align="center">
 
 <img src="docs/assets/icon-192.png" width="88" height="88" alt="TiebaFrosted Logo" />
 
@@ -8,7 +8,7 @@
 
 采用 **MD Glass** 设计体系（Prism 液态玻璃 × Material 3 Expressive），Flutter 编写，所有账号凭据只存在你自己的设备本地。
 
-[🌐 项目主页](https://ashshay.github.io/TiebaFrosted/) · [📦 下载最新版 v2.0.3](https://github.com/ashshay/TiebaFrosted/releases/latest) · [📝 更新日志](docs/release-notes-v2.0.3.md)
+[🌐 项目主页](https://ashshay.github.io/TiebaFrosted/) · [📦 下载最新版 v2.0.4](https://github.com/ashshay/TiebaFrosted/releases/latest) · [📝 更新日志](docs/release-notes-v2.0.4.md)
 
 </div>
 
@@ -114,12 +114,12 @@
 
 **Android**
 
-- **通用包** `TiebaFrosted-2.0.3-all.apk`：包含 `arm64-v8a` / `armeabi-v7a` / `x86_64`，手机、平板、模拟器都能直接装（拿不准选这个）。
-- **精简包** `TiebaFrosted-2.0.3-arm64.apk`：仅 `arm64-v8a`，体积更小，适合绝大多数近几年的安卓手机和平板。
+- **通用包** `TiebaFrosted-2.0.4-all.apk`：包含 `arm64-v8a` / `armeabi-v7a` / `x86_64`，手机、平板、模拟器都能直接装（拿不准选这个）。
+- **精简包** `TiebaFrosted-2.0.4-arm64.apk`：仅 `arm64-v8a`，体积更小，适合绝大多数近几年的安卓手机和平板。
 - 系统要求：Android 7.0（API 24）及以上，包名 `com.tiebafrosted.app`，可和官方贴吧、TiebaLite 并存。
 - 说明：发布包目前使用 debug 签名仅供测试，正式分发请自行签名。
 
-**Windows 桌面版（1.4.1 新增，2.0.0 继续维护；2.0.1 / 2.0.2 / 2.0.3 未重新出包，沿用 2.0.0 产物）**
+**Windows 桌面版（1.4.1 新增，2.0.0 继续维护；2.0.1 / 2.0.2 / 2.0.3 / 2.0.4 未重新出包，沿用 2.0.0 产物）**
 
 - **免安装包** `TiebaFrosted-2.0.0-win-x64.zip`：解压后双击 `tieba_frosted.exe`。需要 Windows 10 1809+ / Windows 11 与 WebView2 运行时（Win11 自带）。
 - **MSIX**：本次没有签出（本机没有 `CN=TiebaFrosted Dev` 的 pfx 证书）；需要 MSIX 的话先用免安装 zip，或自行 `dart run msix:create`。
@@ -188,7 +188,7 @@ flutter run -d windows
 ### 发版前必读
 
 版本号与出包流程写在 [`docs/版本号与发布规则.md`](docs/版本号与发布规则.md)：
-**build number 只增不减**（当前下限 2043）、两个 APK 必须同源出包、出包后要用
+**build number 只增不减**（当前下限 2044）、两个 APK 必须同源出包、出包后要用
 `aapt2` + `adb install -r` 复验。`test/version_code_test.dart` 会拦住把构建号写小的操作。
 
 </details>
