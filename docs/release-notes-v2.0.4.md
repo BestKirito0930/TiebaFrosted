@@ -52,7 +52,7 @@ adb install -r TiebaFrosted-2.0.4-all.apk
 
 ### 关于 Windows 与 iOS
 
-本版仅发布 Android。Windows 免安装包继续沿用 v2.0.0 产物；iOS 未签名 IPA 由 tag 触发 GitHub Actions 自动构建（未经过 iOS 真机验证）。
+本版仅发布 Android。Windows 免安装包继续沿用 v2.0.0 产物；iOS 未签名 IPA 本次 CI 在 macOS runner 上长时间排队，tag 构建被取消、重试也未进入执行，因此本次 Release 不包含 iOS 安装包。
 
 ## 测试情况
 
