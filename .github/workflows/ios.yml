@@ -11,6 +11,19 @@ on:
       - "tool/**"
       - "dist/**"
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "把 IPA 附加到已存在的 Release（如 v2.0.4）；留空则只产出 Actions artifact"
+        required: false
+        type: string
+      runner:
+        description: "macOS 26 runner 规格"
+        required: false
+        default: macos-26
+        type: choice
+        options:
+          - macos-26
+          - macos-26-intel
 
 permissions:
   contents: write
@@ -25,12 +38,26 @@ env:
 jobs:
   build:
     name: Build unsigned IPA
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 90
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Validate dispatch release target
+        if: inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          case "$RELEASE_TAG" in
+            v*) ;;
+            *) echo "release_tag 必须以 v 开头：$RELEASE_TAG" >&2; exit 1 ;;
+          esac
+          gh release view "$RELEASE_TAG" --json tagName --jq '.tagName'
+          echo "Will attach IPA to existing release $RELEASE_TAG"
 
       # 插件（video_player_avfoundation 2.12 等）用了 iOS 26 SDK 的 Swift 6.2 接口，
       # 镜像默认的 Xcode 16.4 编译不过，这里挑机器上最高的 Xcode 26。
@@ -131,3 +158,13 @@ jobs:
             ${{ env.IPA_NAME }}
             ${{ env.IPA_NAME }}.sha256
           fail_on_unmatched_files: true
+
+      # 手动触发时只向已存在的 Release 追加附件，不改标题、说明或 tag。
+      - name: Attach IPA to dispatch release
+        if: inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          gh release upload "$RELEASE_TAG" "$IPA_NAME" "$IPA_NAME.sha256" --clobber

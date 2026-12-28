@@ -24,6 +24,9 @@ TiebaFrosted-<版本>-unsigned.ipa.sha256
 
 下载位置：仓库 Actions → 对应 run → Artifacts → `TiebaFrosted-iOS-unsigned`。
 推送 `v*` 标签时，IPA 会同时附加到对应的 GitHub Release。
+也可以手动运行 `iOS IPA` 工作流，填写 `release_tag`（例如 `v2.0.4`）把本次构建附加到已有 Release；
+`runner` 默认 `macos-26`，排队紧张时可改选 `macos-26-intel`。手动触发只追加 IPA 与 `.sha256`，
+不改 Release 标题、说明或 tag。
 
 ## 本地 / 手动构建
 
