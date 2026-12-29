@@ -2378,10 +2378,13 @@ class _BottomReplyBar extends StatelessWidget {
           )
         : null;
 
-    return FrostedBlurBar(
+    return FrostedFloatingGlassBar(
       isBottomBar: true,
       child: Padding(
-        padding: EdgeInsets.fromLTRB(10, 8, 10, bottom + 8),
+        padding: const EdgeInsets.symmetric(
+          horizontal: 10,
+          vertical: 8,
+        ),
         child: LayoutBuilder(
           builder: (context, constraints) {
             final wide = constraints.maxWidth >= _singleRowMinWidth;
