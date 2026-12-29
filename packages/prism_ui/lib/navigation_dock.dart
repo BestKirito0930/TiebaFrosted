@@ -569,8 +569,8 @@ const double _fixedItemPadding = 5;
 /// The frosted haze a liquid-glass dock keeps even when its frost slider is
 /// at zero: the capsule should read as glass over the page, not as a clear
 /// window, and the top bar keeps the same floor.
-const double _dockHaze = 0.12;
-const double _dockHazeBlur = 4;
+const double _dockHaze = 0.05;
+const double _dockHazeBlur = 1;
 
 /// The dock pinned across the foot: the same destinations as the floating
 /// pill, spread over the full width on a surface that meets the bottom and
