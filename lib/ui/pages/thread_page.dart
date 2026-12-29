@@ -2345,7 +2345,7 @@ class _BottomReplyBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
-    final bottom = MediaQuery.paddingOf(context).bottom;
+    /// final bottom = MediaQuery.paddingOf(context).bottom;
     final sortValue = this.sortValue;
 
     final replyBox = replyEnabled
