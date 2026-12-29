@@ -452,6 +452,91 @@ class FrostedBlurBar extends StatelessWidget {
   }
 }
 
+class FrostedFloatingGlassBar extends StatelessWidget {
+  const FrostedFloatingGlassBar({
+    super.key,
+    required this.child,
+  });
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    final blurEnabled = context.select<FrostedSettings, bool>(
+      (s) => s.blurEffects,
+    );
+
+    final glassEnabled =
+        LiquidGlassScope.of(context) && blurEnabled;
+
+    final radius = BorderRadius.circular(28);
+
+    final Widget surface;
+
+    if (glassEnabled) {
+      surface = LiquidGlass(
+        style: LiquidGlassStyle.crystalBar(
+          scheme,
+          frost: 0.12,
+          refraction: 0.85,
+          haze: 0.12,
+          hazeBlur: 4,
+        ),
+        borderRadius: radius,
+        shadows: [
+          BoxShadow(
+            color: scheme.shadow.withValues(
+              alpha: scheme.brightness == Brightness.dark
+                  ? 0.24
+                  : 0.10,
+            ),
+            blurRadius: 18,
+            offset: const Offset(0, 5),
+          ),
+        ],
+        child: child,
+      );
+    } else {
+      surface = ClipRRect(
+        borderRadius: radius,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(
+            sigmaX: 4,
+            sigmaY: 4,
+          ),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: scheme.surface.withValues(
+                alpha: scheme.brightness == Brightness.dark
+                    ? 0.34
+                    : 0.38,
+              ),
+              border: Border.all(
+                color: scheme.outlineVariant.withValues(alpha: 0.20),
+              ),
+            ),
+            child: child,
+          ),
+        ),
+      );
+    }
+
+    final bottom = MediaQuery.paddingOf(context).bottom;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        12,
+        8,
+        12,
+        bottom + 12,
+      ),
+      child: surface,
+    );
+  }
+}
+
+
 /// 顶栏的液态玻璃壳：与底栏共用同一套档位、风格、磨砂与折射。
 ///
 /// Material 3 Expressive 下绕过液态玻璃与模糊，直接走 Scrolled-Under Tonal 变色。
