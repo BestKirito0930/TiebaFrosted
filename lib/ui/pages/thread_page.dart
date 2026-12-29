@@ -2379,7 +2379,6 @@ class _BottomReplyBar extends StatelessWidget {
         : null;
 
     return FrostedFloatingGlassBar(
-      isBottomBar: true,
       child: Padding(
         padding: const EdgeInsets.symmetric(
           horizontal: 10,
